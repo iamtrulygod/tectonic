@@ -1,0 +1,445 @@
+//! Where heat goes. Every place keeps part of its sunlight, radiates to space, and trades heat with its neighbours through moving
+//! air, so the planet's heat is starting heat + sunlight + what comes from inside - what space gets, and nothing else.
+//!
+//! This is the energy balance of North, Mengel & Short (1983) on a coarse global grid, for the yearly mean and for the cycle of the
+//! year around it:  C dT/dt = sunlight kept - R(T) + div(D grad m) - div(u m).  The air carries warmth and vapour together, so m
+//! counts both: heat that evaporation takes from one place comes out where the vapour rains out (Flannery 1984). Storms mix m and the
+//! prevailing winds sweep it along, so west coasts of cool seas are mild and east coasts are not. What one place loses its neighbour
+//! gains, to the last digit.
+//!
+//! Air that rises in the tropics is left out on purpose. It gives off a great deal of heat as it rains, but carries nearly as much
+//! away again at height, and the sum is small. So only vapour moved by storms and by winds along the parallels counts here.
+use super::climate::{co_albedo, radiates, KELVIN};
+use super::winds::{self, Belts};
+use super::*;
+
+/// Mixing of warmth by storms and ocean, W/m^2 per degree over the planet's radius squared, falling off towards the poles. This, `LAYER`,
+/// `SEA` and `LAND` were fitted to today's Earth: the yearly means and swings of 41 places and the means by latitude (earth.rs).
+const MIX: f32 = 0.55;
+fn mixing(y: f32) -> f32 {
+    MIX * (1.0 - 0.8 * y * y + 0.2 * y.powi(4))
+}
+/// Warmth of the layer of air that the prevailing winds move, W yr/m^2 per degree: 2.5 km deep.
+const LAYER: f32 = 0.08;
+/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea, or a column of air with 1 m of soil. Under sea ice a metre melts
+/// and freezes again each year, which holds back as much warmth again (roughly).
+const SEA: f32 = 7.2;
+const LAND: f32 = 0.38;
+const ICE: f32 = 0.8;
+/// Heat that turns a metre of water a year to vapour, W/m^2.
+pub(super) const LATENT: f32 = 77.6;
+/// Vapour in saturated air grows by this share per degree.
+const MOIST: f32 = 0.062;
+/// Yearly cycle of sunlight at the top of the air, W/m^2, times the sine of latitude (North 1975: 0.796 x 340).
+const CYCLE: f32 = 271.0;
+
+/// Edges of the cells of the coarse grid, as the operator needs them.
+#[derive(Clone, Default)]
+pub struct Edges {
+    /// Latitude of the corner before and after each neighbour, counter-clockwise, 0 to 1 from pole to pole.
+    ends: Vec<[(f32, f32); 6]>,
+    /// Length over distance and area, times the radius of the planet squared.
+    tie: Vec<[f32; 6]>,
+}
+impl Edges {
+    pub fn new(g: &Grid) -> Edges {
+        let mut e = Edges { ends: vec![[(0.0, 0.0); 6]; g.n], tie: vec![[0.0; 6]; g.n] };
+        for i in 0..g.n {
+            let m = g.nn[i] as usize;
+            let corner = |k: usize| {
+                let (a, b) = (g.pos[g.ring[i][k] as usize], g.pos[g.ring[i][(k + 1) % m] as usize]);
+                let c = (a - g.pos[i]).cross(b - g.pos[i]).norm();
+                let y = (if c.dot(g.pos[i]) < 0.0 { -c } else { c }).y;
+                y.clamp(-1.0, 1.0).asin() / std::f32::consts::PI + 0.5
+            };
+            for k in 0..m {
+                e.ends[i][k] = (corner((k + m - 1) % m), corner(k));
+                e.tie[i][k] = g.elen[i][k] / (g.dist[i][k] * g.area[i]) * R_EARTH * R_EARTH;
+            }
+        }
+        e
+    }
+}
+
+/// Warmth of the air at sea level on the coarse grid.
+#[derive(Clone, Default)]
+pub struct Warmth {
+    /// Yearly mean, C.
+    pub mean: Vec<f32>,
+    /// The year's cycle around it, C: the part in step with the northern summer, and the part a quarter of a year behind.
+    pub cycle: Vec<[f32; 2]>,
+    /// Sunlight kept, heat from inside and heat radiated to space by the whole planet, W/m^2.
+    pub books: [f32; 3],
+}
+/// What lies under the air in each cell of the coarse grid.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Under {
+    /// Share of land, and of land under ice sheets and under forest.
+    pub land: f32,
+    pub sheet: f32,
+    pub wood: f32,
+    /// Extra share of sunlight sent back and extra heat kept in, as in shine.rs but over the whole cell.
+    pub glare: f32,
+    pub kept: f32,
+    /// Vapour above, m of water.
+    pub vapour: f32,
+}
+
+/// How strongly each cell is tied to its neighbours.
+struct Ties {
+    /// W/m^2 per degree in the neighbour, for each neighbour, and per degree here.
+    near: Vec<[f32; 6]>,
+    here: Vec<f32>,
+    /// Heat that comes with the vapour there is, beyond what follows from the degrees, W/m^2.
+    rest: Vec<f32>,
+}
+impl Ties {
+    /// `belts` for the winds along the parallels.
+    fn new(g: &Grid, e: &Edges, belts: &Belts, under: &[Under], warm: &[f32]) -> Ties {
+        // Air that crosses an edge between two latitudes: the wind summed over the latitudes between. It flows in a closed ring, so as
+        // much leaves a cell as enters.
+        const N: usize = 180;
+        let mut sum = [0f32; N + 1];
+        for k in 0..N {
+            let lat = (k as f32 + 0.5) / N as f32 * 180.0 - 90.0;
+            sum[k + 1] = sum[k] + belts.along(lat) * std::f32::consts::PI / N as f32;
+        }
+        let through = |lat: f32| {
+            let x = lat * N as f32;
+            let k = (x as usize).min(N - 1);
+            lerp(sum[k], sum[k + 1], x - k as f32)
+        };
+        const MS: f32 = 31557.0;
+        let mut t = Ties { near: vec![[0.0; 6]; g.n], here: vec![0.0; g.n], rest: vec![0.0; g.n] };
+        for i in 0..g.n {
+            for (k, &j) in g.nb(i).iter().enumerate() {
+                let j = j as usize;
+                let (a, b) = e.ends[i][k];
+                let flow = (through(b) - through(a)) * R_EARTH * MS / g.area[i];
+                let heat = mixing(0.5 * (g.pos[i].y + g.pos[j].y)) * e.tie[i][k];
+                let damp = LATENT * water::EDDY * 31.557 / (R_EARTH * R_EARTH) * e.tie[i][k];
+                // Vapour follows the temperature within the step. Were it a step behind, hot planets would overshoot ever further.
+                let (wi, wj) = (under[i].vapour, under[j].vapour);
+                let carried = damp - 0.5 * LATENT * flow;
+                t.near[i][k] = heat - 0.5 * LAYER * flow + carried * MOIST * wj;
+                t.here[i] += heat + damp * MOIST * wi;
+                t.rest[i] += carried * wj * (1.0 - MOIST * warm[j]) - damp * wi * (1.0 - MOIST * warm[i]);
+            }
+        }
+        t
+    }
+}
+
+/// What the solver needs of a number: plain ones for the yearly mean, complex ones for the cycle.
+trait Number: Copy + Default + std::ops::Add<Output = Self> + std::ops::Sub<Output = Self> + std::ops::Mul<Output = Self> + std::ops::Div<Output = Self> {
+    fn real(x: f32) -> Self;
+    fn times(self, x: f32) -> Self;
+    fn size(self) -> f32;
+    /// Sum of a* b.
+    fn dot(a: &[Self], b: &[Self]) -> Self;
+}
+impl Number for f32 {
+    fn real(x: f32) -> f32 {
+        x
+    }
+    fn times(self, x: f32) -> f32 {
+        self * x
+    }
+    fn size(self) -> f32 {
+        self.abs()
+    }
+    fn dot(a: &[f32], b: &[f32]) -> f32 {
+        a.iter().zip(b).map(|(a, b)| (a * b) as f64).sum::<f64>() as f32
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+struct Complex(f32, f32);
+impl std::ops::Add for Complex {
+    type Output = Complex;
+    fn add(self, b: Complex) -> Complex {
+        Complex(self.0 + b.0, self.1 + b.1)
+    }
+}
+impl std::ops::Sub for Complex {
+    type Output = Complex;
+    fn sub(self, b: Complex) -> Complex {
+        Complex(self.0 - b.0, self.1 - b.1)
+    }
+}
+impl std::ops::Mul for Complex {
+    type Output = Complex;
+    fn mul(self, b: Complex) -> Complex {
+        Complex(self.0 * b.0 - self.1 * b.1, self.0 * b.1 + self.1 * b.0)
+    }
+}
+impl std::ops::Div for Complex {
+    type Output = Complex;
+    fn div(self, b: Complex) -> Complex {
+        let d = b.0 * b.0 + b.1 * b.1;
+        Complex((self.0 * b.0 + self.1 * b.1) / d, (self.1 * b.0 - self.0 * b.1) / d)
+    }
+}
+impl Number for Complex {
+    fn real(x: f32) -> Complex {
+        Complex(x, 0.0)
+    }
+    fn times(self, x: f32) -> Complex {
+        Complex(self.0 * x, self.1 * x)
+    }
+    fn size(self) -> f32 {
+        self.0.hypot(self.1)
+    }
+    fn dot(a: &[Complex], b: &[Complex]) -> Complex {
+        let (mut re, mut im) = (0f64, 0f64);
+        for (a, b) in a.iter().zip(b) {
+            re += (a.0 * b.0 + a.1 * b.1) as f64;
+            im += (a.0 * b.1 - a.1 * b.0) as f64;
+        }
+        Complex(re as f32, im as f32)
+    }
+}
+
+/// Solve (own + ties) x = rhs by stabilised biconjugate gradients (van der Vorst 1992), starting from `x`, until no row is off by more
+/// than `close` in units of `x`. Returns how many rounds that took.
+fn solve<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], close: f32) -> usize {
+    let n = g.n;
+    let zero = T::default();
+    // Every row is divided by its own weight, which evens out sea and land.
+    let one: Vec<T> = (0..n).map(|i| T::real(1.0) / (own[i] + T::real(t.here[i]))).collect();
+    let apply = |v: &[T], out: &mut [T]| {
+        for i in 0..n {
+            let from = g.nb(i).iter().zip(&t.near[i]).fold(zero, |s, (&j, &w)| s + v[j as usize].times(w));
+            out[i] = v[i] - from * one[i];
+        }
+    };
+    let mut v = vec![zero; n];
+    apply(x, &mut v);
+    let mut r: Vec<T> = (0..n).map(|i| rhs[i] * one[i] - v[i]).collect();
+    let r0 = r.clone();
+    let (mut p, mut s, mut w) = (r.clone(), vec![zero; n], vec![zero; n]);
+    let mut rho = T::dot(&r0, &r);
+    for round in 0..200 {
+        if r.iter().all(|r| r.size() < close) {
+            return round;
+        }
+        apply(&p, &mut v);
+        let alpha = rho / T::dot(&r0, &v);
+        for i in 0..n {
+            s[i] = r[i] - alpha * v[i];
+        }
+        apply(&s, &mut w);
+        let omega = T::dot(&w, &s) / T::real(T::dot(&w, &w).size().max(1e-30));
+        for i in 0..n {
+            x[i] = x[i] + alpha * p[i] + omega * s[i];
+            r[i] = s[i] - omega * w[i];
+        }
+        let next = T::dot(&r0, &r);
+        let beta = next / rho * (alpha / omega);
+        rho = next;
+        for i in 0..n {
+            p[i] = r[i] + beta * (p[i] - omega * v[i]);
+        }
+    }
+    200
+}
+
+impl Warmth {
+    pub fn new(g: &Grid) -> Warmth {
+        Warmth { mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: vec![[0.0; 2]; g.n], books: [0.0; 3] }
+    }
+    /// Move towards balance in `rounds` rounds. The sun gives `solar` times today's light, `forcing` W/m^2 are held back beyond today's
+    /// and `inner` come from below.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn settle(&mut self, g: &Grid, e: &Edges, belts: &Belts, under: &[Under], solar: f32, forcing: f32, inner: f32, rounds: usize) {
+        // Ice that spreads makes the cold worse, so a round falls short of the answer and never overshoots it. A little less than a full
+        // step keeps ice from flickering all the same.
+        const LAG: f32 = 0.2;
+        let sun = |i: usize| 340.2 * solar * (1.0 - 0.482 * 0.5 * (3.0 * g.pos[i].y.powi(2) - 1.0));
+        let mut ties = Ties::new(g, e, belts, under, &self.mean);
+        let mut drawn = self.mean.clone();
+        let mut x = self.mean.clone();
+        for _ in 0..rounds {
+            // Colder air holds less vapour. Follow the curve where the line drawn at the start no longer does.
+            if x.iter().zip(&drawn).any(|(x, t)| (x - t).abs() > 3.0) {
+                drawn.clone_from(&x);
+                let now: Vec<Under> = under.iter().zip(drawn.iter().zip(&self.mean)).map(|(u, (t, was))| Under { vapour: u.vapour * (MOIST * (t - was).min(30.0)).exp(), ..*u }).collect();
+                ties = Ties::new(g, e, belts, &now, &drawn);
+            }
+            let old = x.clone();
+            let (own, rhs): (Vec<f32>, Vec<f32>) = (0..g.n)
+                .map(|i| {
+                    let t = x[i];
+                    let (out, more) = radiates(t + KELVIN, forcing + under[i].kept);
+                    let light = sun(i) * co_albedo(g.pos[i].y, t, &under[i]);
+                    (more * (1.0 + LAG), light + inner + ties.rest[i] - out + more * (1.0 + LAG) * t)
+                })
+                .unzip();
+            solve(g, &ties, &own, &rhs, &mut x, 1e-3);
+            // Moving heat about changes nothing for the planet as a whole, so its mean must close the account by itself. The solver leaves
+            // that for last, and on a planet that is nearly out of heat it would never get there.
+            let (mut owed, mut per) = (0f64, 0f64);
+            for i in 0..g.n {
+                let a = g.area[i] as f64;
+                owed += a * ((rhs[i] - ties.rest[i]) as f64 - (own[i] * x[i]) as f64);
+                per += a * (own[i] * (x[i] + KELVIN)) as f64;
+            }
+            // As a share of kelvin, so that no place falls below zero.
+            let share = (owed / per).max(-0.5) as f32;
+            x.iter_mut().for_each(|x| *x += share * (*x + KELVIN));
+            if x.iter().zip(&old).all(|(a, b)| (a - b).abs() < 0.02) {
+                break;
+            }
+        }
+        self.mean.iter_mut().zip(&x).for_each(|(t, x)| *t = x.max(-KELVIN + 1.0));
+        // The year's cycle. Its size and lag follow from how much heat the ground can store.
+        const YEAR: f32 = 2.0 * std::f32::consts::PI;
+        // The rays reach furthest north when `y` is positive, so the cycle is in step with the northern summer.
+        let (mut own, mut rhs) = (Vec::with_capacity(g.n), Vec::with_capacity(g.n));
+        for i in 0..g.n {
+            let (u, t) = (&under[i], self.mean[i]);
+            // Sea ice cuts the sea off from the air.
+            let open = smooth(-9.0, -1.0, t);
+            let (_, more) = radiates(t + KELVIN, forcing + u.kept);
+            own.push(Complex(more, YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))));
+            rhs.push(Complex(CYCLE * solar * g.pos[i].y * co_albedo(g.pos[i].y, t, u), 0.0));
+        }
+        let mut cycle: Vec<Complex> = self.cycle.iter().map(|c| Complex(c[0], c[1])).collect();
+        solve(g, &ties, &own, &rhs, &mut cycle, 1e-2);
+        self.cycle = cycle.iter().map(|c| [c.0, c.1]).collect();
+        let (mut books, mut all) = ([0f64; 3], 0f64);
+        for i in 0..g.n {
+            let t = self.mean[i];
+            let a = g.area[i] as f64;
+            books[0] += a * (sun(i) * co_albedo(g.pos[i].y, t, &under[i])) as f64;
+            books[2] += a * radiates(t + KELVIN, forcing + under[i].kept).0 as f64;
+            all += a;
+        }
+        self.books = [(books[0] / all) as f32, inner, (books[2] / all) as f32];
+    }
+    /// How much warmer each place is this season than others at its latitude, beyond how it differs all year, C. `season` is +1 in the
+    /// half-year around northern midsummer and -1 in the other.
+    pub(super) fn beyond_latitude(&self, g: &Grid, season: f32) -> Vec<f32> {
+        let now = Warmth { mean: self.cycle.iter().map(|c| season * winds::HALF_YEAR * c[0]).collect(), ..Default::default() };
+        let (_, band) = now.bands::<{ climate::BANDS }>(g);
+        now.mean.iter().zip(&g.pos).map(|(t, p)| t - climate::along(&band, p.y)).collect()
+    }
+    /// Mean over the planet and over each latitude band, C.
+    pub fn bands<const N: usize>(&self, g: &Grid) -> (f32, [f32; N]) {
+        let (mut sum, mut all) = ([0f32; N], [0f32; N]);
+        for i in 0..g.n {
+            // A cell reaches into neighbouring bands.
+            let (y, half) = (g.pos[i].y, 0.5 * g.dx / R_EARTH * (1.0 - g.pos[i].y.powi(2)).max(0.0).sqrt());
+            let at = |y: f32| ((y + 1.0) * 0.5 * N as f32).clamp(0.0, N as f32 - 1e-3);
+            let (a, b) = (at(y - half), at(y + half).max(at(y - half) + 1e-3));
+            for k in a as usize..=(b as usize).min(N - 1) {
+                let w = g.area[i] * ((b.min(k as f32 + 1.0) - a.max(k as f32)) / (b - a)).max(0.0);
+                sum[k] += w * self.mean[i];
+                all[k] += w;
+            }
+        }
+        let mean = sum.iter().sum::<f32>() / all.iter().sum::<f32>();
+        (mean, std::array::from_fn(|k| if all[k] > 0.0 { sum[k] / all[k] } else { mean }))
+    }
+}
+
+/// A planet with land spread evenly over it.
+#[cfg(test)]
+pub(super) struct Even {
+    pub air: Warmth,
+    pub under: Vec<Under>,
+    edges: Edges,
+}
+#[cfg(test)]
+impl Even {
+    pub fn new(g: &Grid) -> Even {
+        // Vapour as over today's Earth, about 25 mm (from memory), most of it in the tropics.
+        let under = g.pos.iter().map(|p| Under { land: 0.29, vapour: 0.045 * (-3.0 * p.y * p.y).exp(), ..Default::default() }).collect();
+        Even { air: Warmth::new(g), under, edges: Edges::new(g) }
+    }
+    pub fn settle(&mut self, g: &Grid, c: &Climate, rounds: usize) {
+        self.air.settle(g, &self.edges, &Belts::new(24.0, 14.0, 0.0), &self.under, c.solar, c.forcing, c.inner, rounds);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planet::climate::Climate;
+
+    /// A patchwork of lands, ice, forest and vapour.
+    fn patchwork(g: &Grid) -> Vec<Under> {
+        g.pos.iter().map(|&p| {
+            let x = |k: u32| (0.5 + 1.2 * fbm(p * 1.7, k, 4)).clamp(0.0, 1.0);
+            let land = x(3);
+            Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
+        }).collect()
+    }
+    /// What winds, storms and rain take from one place they must bring to another.
+    #[test]
+    fn heat_that_leaves_one_place_arrives_in_another() {
+        let g = Grid::new(4);
+        let (e, under) = (Edges::new(&g), patchwork(&g));
+        let warm: Vec<f32> = g.pos.iter().map(|p| 28.0 - 50.0 * p.y * p.y + 10.0 * fbm(*p * 2.0, 9, 3)).collect();
+        for season in [0.0, 1.0] {
+            let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, season), &under, &warm);
+            let gets: Vec<f64> = (0..g.n)
+                .map(|i| {
+                    let from: f64 = g.nb(i).iter().enumerate().map(|(k, &j)| (t.near[i][k] * warm[j as usize]) as f64).sum();
+                    (from - (t.here[i] * warm[i]) as f64 + t.rest[i] as f64) * g.area[i] as f64
+                })
+                .collect();
+            let (net, moved) = (gets.iter().sum::<f64>(), gets.iter().map(|x| x.abs()).sum::<f64>());
+            eprintln!("{:.2} PW change places, {:.1e} of that is lost", moved * 0.5e-9, net / moved);
+            assert!(moved * 0.5e-9 > 5.0, "hardly any heat moves");
+            assert!((net / moved).abs() < 1e-4, "{net} of {moved}");
+        }
+        // Air that is equally warm and damp everywhere has nothing to trade.
+        let even = vec![Under { vapour: 0.03, ..Default::default() }; g.n];
+        let warm = vec![15.0; g.n];
+        let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, 0.0), &even, &warm);
+        for i in 0..g.n {
+            let from: f32 = g.nb(i).iter().enumerate().map(|(k, &j)| t.near[i][k] * warm[j as usize]).sum();
+            assert!((from - t.here[i] * warm[i] + t.rest[i]).abs() < 0.05, "a wind along the parallels piles up heat");
+        }
+    }
+    /// Sunlight + heat from inside = heat radiated to space, once settled.
+    #[test]
+    fn a_settled_planet_gives_to_space_what_it_gets() {
+        let g = Grid::new(4);
+        let (e, under) = (Edges::new(&g), patchwork(&g));
+        for (solar, forcing, inner) in [(1.0, 0.0, 0.09), (0.75, 40.0, 0.2), (0.7, 0.0, 0.1), (0.0, 0.0, 0.1)] {
+            let mut w = Warmth::new(&g);
+            for _ in 0..12 {
+                w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, solar, forcing, inner, 50);
+            }
+            let [light, inner, out] = w.books;
+            let mean = w.bands::<48>(&g).0;
+            eprintln!("sun {solar}: {light:.2} + {inner:.2} in, {out:.2} W/m2 out, {mean:.1} C");
+            assert!((light + inner - out).abs() < 0.02 + 1e-3 * out, "{light} + {inner} come in, {out} go out");
+            assert!(w.mean.iter().all(|t| *t > -KELVIN), "colder than absolute zero");
+        }
+    }
+    /// Rain gives back the heat that evaporation took, so a place with damp air next to a dry one is warmed by it.
+    #[test]
+    fn rain_brings_the_heat_that_evaporation_took() {
+        let g = Grid::new(4);
+        let e = Edges::new(&g);
+        let c = Climate::new(0.0);
+        let wet = |p: V3| p.x > 0.0;
+        let run = |vapour: &dyn Fn(V3) -> f32| {
+            let under: Vec<Under> = g.pos.iter().map(|&p| Under { vapour: vapour(p), ..Default::default() }).collect();
+            let mut w = Warmth::new(&g);
+            w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, c.solar, 0.0, 0.0, 100);
+            w
+        };
+        let side = |w: &Warmth, on: bool| {
+            let pick = || (0..g.n).filter(|&i| wet(g.pos[i]) == on);
+            pick().map(|i| w.mean[i] * g.area[i]).sum::<f32>() / pick().map(|i| g.area[i]).sum::<f32>()
+        };
+        let (even, split) = (run(&|_| 0.025), run(&|p| if wet(p) { 0.04 } else { 0.01 }));
+        // The sea on the damp side evaporates more than falls back on it, and the dry side gets the rest as rain.
+        let warmer = |w: &Warmth| side(w, false) - side(w, true);
+        assert!(warmer(&split) > warmer(&even) + 1.0, "{} {}", warmer(&split), warmer(&even));
+        assert!((split.bands::<48>(&g).0 - even.bands::<48>(&g).0).abs() < 1.0, "moving heat about should hardly change the planet's mean");
+    }
+}

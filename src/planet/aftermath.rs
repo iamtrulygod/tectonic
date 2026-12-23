@@ -25,7 +25,7 @@ const WOOD: f32 = 1e-5;
 const REGROW: f32 = 0.03;
 /// Share of an asteroid's energy that ends up as heat in the sea and air. A 440 km one then boils the ocean, as in Sleep
 /// et al. (1989). From memory.
-const HEAT: f32 = 0.25;
+pub(super) const HEAT: f32 = 0.25;
 const YEAR: f32 = 3.156e7;
 
 /// The extremes after one impact.
@@ -90,7 +90,12 @@ impl Sim {
         bands.ocean = (self.water / OCEAN_KM3) as f32;
         let boiling = (heat - 100.0 * climate::TOP).max(0.0) / 300.0;
         haze *= (-boiling / STAY).exp();
+        let before = self.clim.band.clone();
         let Winter { mean, land: on_land, sea, years, missed, froze } = self.clim.winter(&bands, haze, STAY, heat);
+        if froze {
+            let colder: Vec<f32> = self.clim.band.iter().zip(&before).map(|(a, b)| a - b).collect();
+            self.air.mean.iter_mut().zip(&self.cg.pos).for_each(|(t, p)| *t = (*t + climate::along(&colder, p.y)).max(1.0 - climate::KELVIN));
+        }
         self.clim.missed += missed;
 
         let dark = dark(haze);

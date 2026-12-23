@@ -7,6 +7,8 @@ different Earth-like planet, not a replay of our map.
 
 [How the model works, its sources, and how close it gets to Earth](docs/MODEL.md)
 
+[Interesting bugs: what went wrong, why, and which test guards against it](docs/interesting-bugs.md)
+
 ## Run it
 
 You need [Rust](https://rustup.rs) and a graphics card that supports Vulkan, DirectX 12 or Metal.

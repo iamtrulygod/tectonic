@@ -142,7 +142,7 @@ impl Frame {
                 x if x == F::Fjord as usize => g(&|i| s.fjord[i]),
                 x if x == F::Swamp as usize => g(&|i| s.swamp[i]),
                 x if x == F::Delta as usize => g(&|i| s.delta[i]),
-                x if x == F::Warmth as usize => g(&|i| s.ground_warmth(i)),
+                x if x == F::Warmth as usize => g(&|i| s.out_of_place(i)),
                 x if x == F::Peak as usize => g(&|i| s.summer_flow[i].max(1.0 - s.summer_flow[i])),
                 _ => g(&|i| s.melt[i]),
             }
@@ -586,7 +586,7 @@ mod tests {
     #[test]
     fn the_map_shows_water_that_lasts() {
         // Two planets with many lakes: many others at this size have next to none.
-        let all = [4, 6].map(lasting_water);
+        let all = [13, 16].map(lasting_water);
         let [lakes, blinks, kept, still]: [u32; 4] = std::array::from_fn(|k| all[0][k] + all[1][k]);
         assert!(blinks > 100 && lakes > 300, "too few to tell: {blinks} blinks, {lakes} lake cells");
         assert!(4 * still < blinks, "{still} of {blinks} blinks reach the map");

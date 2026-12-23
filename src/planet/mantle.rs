@@ -1,5 +1,9 @@
 //! Mantle: a global heat budget plus a two-layer model of lateral temperature anomalies that
 //! drives large-scale flow, dynamic topography and plumes.
+//!
+//! The planet's inside keeps one account of heat: what it started with + radioactivity + impacts - what leaves through the surface.
+//! The core is a store of its own that warms the mantle from below as fast as the two differ. A plate that sinks takes its cold with
+//! it, so it does not count as a loss: the heat left through the sea floor while the plate cooled.
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -32,7 +36,47 @@ pub struct Mantle {
     pub q_total: f32,
     pub q_mantle: f32,
     pub h_mantle: f32,
+    /// Heat from core to mantle, TW.
     pub q_core: f32,
+    /// Heat that melt carries up beyond what the plates let through, TW.
+    pub pipe: f32,
+    /// Temperature at the top of the core, degC.
+    pub core: f32,
+    pub heat: Heat,
+    /// What the temperatures in 32 bits leave out, degC.
+    small: [f64; 2],
+}
+/// The account of the planet's inside since the start, TW Myr.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Heat {
+    /// Radioactive heat, of the crust as well.
+    pub made: f64,
+    /// Heat of impacts that stayed in the rock, and what of it has yet to reach the mantle.
+    pub hits: f64,
+    pub due: f64,
+    pub lost: f64,
+}
+
+/// Heat that warms the mantle and the core by a degree, TW Myr. Rock and iron grow warmer with depth as they are squeezed, so a degree
+/// at the top is 1.27 on average in the mantle and 1.17 in the core. Together 8.2e27 J, close to the 7.2e27 of van Hunen & Moyen (2012).
+pub(super) const TW_MYR: f64 = 3.156e25;
+const MANTLE: f64 = 4.0e24 * 1250.0 * 1.27 / TW_MYR;
+const CORE: f64 = 1.93e24 * 840.0 * 1.17 / TW_MYR;
+/// Heat from core to mantle at today's temperatures, TW: estimates run from 5 to 15.
+const CORE_TODAY: f32 = 12.0;
+/// How much warmer the core is at its top than the rock above it, C: today (from ~4000 K at the top of the core, 2600 K in the lower mantle) and at the start. The
+/// latter is a choice.
+const GAP: f32 = 1400.0;
+const GAP0: f32 = 1540.0;
+/// Temperature at the foot of the mantle, C, below rock that would have `tp` at the surface.
+fn foot(tp: f32) -> f32 {
+    (tp + 273.0) * 1.6 - 273.0
+}
+/// Heat that crosses from core to mantle, TW: a layer of rock at the boundary thins until it turns over, so the flow grows with the 4/3
+/// power of the difference and with the cube root of how runny the hot rock is.
+fn from_core(core: f32, tp: f32) -> f32 {
+    let (gap, middle) = (core - foot(tp), 0.5 * (core + foot(tp)) + 273.0);
+    CORE_TODAY * (gap.max(0.0) / GAP).powf(4.0 / 3.0) * ((middle - 3300.0) / 900.0).clamp(-2.0, 2.0).exp()
 }
 
 /// Radiogenic heat relative to today. Isotope shares of present heat from McDonough & Sun (1995).
@@ -48,7 +92,20 @@ impl Mantle {
         let lo = cg.pos.iter().map(|&x| 90.0 * fbm(x * 1.1, s ^ 77, 3)).collect();
         Mantle {
             tp: p.tp0, up, lo, u: vec![V3::ZERO; cg.n], phi: vec![0.0; cg.n], slab_in: vec![0.0; cg.n],
-            plumes: vec![], q_total: 60.0, q_mantle: 50.0, h_mantle: 45.0, q_core: 15.0,
+            plumes: vec![], q_total: 60.0, q_mantle: 50.0, h_mantle: 45.0, q_core: 15.0, pipe: 0.0, core: foot(p.tp0) + GAP0,
+            heat: Heat::default(), small: [0.0; 2],
+        }
+    }
+    /// Heat in mantle and core above 0 C, TW Myr.
+    pub fn stored(&self) -> f64 {
+        (self.tp as f64 + self.small[0]) * MANTLE + (self.core as f64 + self.small[1]) * CORE
+    }
+    fn warm(&mut self, mantle: f64, core: f64) {
+        let [a, b] = &mut self.small;
+        for (t, small, by) in [(&mut self.tp, a, mantle / MANTLE), (&mut self.core, b, core / CORE)] {
+            let new = *t as f64 + *small + by;
+            *t = new as f32;
+            *small = new - *t as f64;
         }
     }
     pub(crate) fn add_slab(&mut self, cg: &Grid, x: V3, area: f32, lith: f32, ho: f32) {
@@ -91,17 +148,26 @@ impl Sim {
             })
             .reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
         let m = &mut self.mantle;
-        m.q_total = qt as f32;
         // Extra heat carried by melt when the mantle is far above its solidus (heat pipes and
         // intrusions). Set so a hot lid sheds its radiogenic heat near Tp ~1525 C at 4 Ga and
         // ~1475 C at 3 Ga, inside the 150-250 K Archean excess of van Hunen & Moyen (2012).
-        let pipe = 5.0 * ((tp - 1450.0) / 45.0).exp();
-        m.q_mantle = (qt - qc) as f32 + pipe;
+        m.pipe = 5.0 * ((tp - 1470.0) / 45.0).exp();
+        m.q_total = qt as f32 + m.pipe;
+        m.q_mantle = (qt - qc) as f32 + m.pipe;
         // Bulk silicate Earth makes ~20 TW today; continental crust holds its share.
-        m.h_mantle = 20.0 * rad - qc as f32;
-        m.q_core = 9.0 + 7.0 * smooth(0.0, -4500.0, t);
-        // 7.2e27 J/K for the whole Earth (van Hunen & Moyen 2012); 1 TW over 1 Myr = 3.156e25 J.
-        m.tp += (m.h_mantle + m.q_core - m.q_mantle) * 3.156e25 / 7.2e27 * dt;
+        let made = 20.0 * rad;
+        m.h_mantle = made - qc as f32;
+        m.q_core = from_core(m.core, tp);
+        let dt64 = dt as f64;
+        let hits = std::mem::take(&mut m.heat.due);
+        m.warm((made as f64 + m.q_core as f64 - qt - m.pipe as f64) * dt64 + hits, -(m.q_core as f64) * dt64);
+        m.heat.made += made as f64 * dt64;
+        m.heat.hits += hits;
+        m.heat.lost += (qt + m.pipe as f64) * dt64;
+
+        // The melt's heat leaves where the plates let most through.
+        let more = (m.pipe as f64 / (qt - qc).max(1.0)) as f32;
+        let crustal = |i: usize| if col[i].cont() { 0.9 * col[i].hc * rad } else { 0.0 };
 
         // Mean surface heat loss and lithosphere cover on the coarse grid.
         let mut qsum = vec![0f32; cg.n];
@@ -110,11 +176,12 @@ impl Sim {
             let (id, w) = &self.c2f[i];
             for k in 0..3 {
                 let a = w[k] * g.area[i];
-                let q = if col[i].cont() { self.heat[i] - 0.9 * col[i].hc * rad } else { self.heat[i] };
+                let q = self.heat[i] - crustal(i);
                 qsum[id[k] as usize] += q.min(250.0) * a;
                 wsum[id[k] as usize] += a;
             }
         }
+        self.heat.par_iter_mut().with_min_len(1024).enumerate().for_each(|(i, q)| *q += more * (*q - crustal(i)));
         let qbar: f32 = qsum.iter().sum::<f32>() / wsum.iter().sum::<f32>();
 
         // Anomaly budget: slabs cool, thick plates insulate, everything sinks/rises and mixes.
@@ -179,7 +246,7 @@ impl Sim {
 
         // Plumes rise from hot lower mantle.
         let life = 110.0;
-        let want = 24.0 * (self.mantle.q_core / 9.0) * self.p.plumes;
+        let want = 24.0 * (self.mantle.q_core / CORE_TODAY) * self.p.plumes;
         for _ in 0..self.rng.poisson(want / life * dt) {
             let mut best = (V3::ZERO, f32::MIN);
             for _ in 0..12 {
@@ -225,5 +292,39 @@ impl Sim {
         let (id, w) = &self.c2f[i];
         let f = |v: &[f32]| v[id[0] as usize] * w[0] + v[id[1] as usize] * w[1] + v[id[2] as usize] * w[2];
         (f(&self.mantle.up), f(&self.mantle.lo))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The core's heat was once set by a formula of time and came from nowhere, and the heat of melt went nowhere.
+    #[test]
+    fn inner_heat_is_what_it_was_plus_what_came_less_what_left() {
+        let mut s = Sim::new(Params { level: 4, seed: 3, ..Default::default() });
+        let (start, core) = (s.mantle.stored(), s.mantle.core);
+        for k in 0..150 {
+            if k % 40 == 5 {
+                s.pending_impacts.push((s.g.pos[k], 2500.0));
+            }
+            s.step();
+            let from_sky = s.clim.inner * 510.0 / s.mantle.q_total;
+            assert!((from_sky - 1.0).abs() < 1e-3, "{} TW leave the ground, {} reach the air", s.mantle.q_total, s.clim.inner * 510.0);
+            let shown: f64 = s.heat.iter().zip(&s.g.area).map(|(q, a)| (q * a) as f64 * 1e-9).sum();
+            assert!((shown / s.mantle.q_total as f64 - 1.0).abs() < 1e-3, "{shown} TW on the map, {} in all", s.mantle.q_total);
+        }
+        let (now, h) = (s.mantle.stored(), s.mantle.heat);
+        let off = now - start - (h.made + h.hits - h.lost);
+        eprintln!("{h:?} stored {start:.0} -> {now:.0}, off by {off:.4}, core {core:.0} -> {:.0} C, {:.1} TW", s.mantle.core, s.mantle.q_core);
+        assert!(h.made > 0.0 && h.hits > 0.0 && h.lost > 0.0);
+        assert!(off.abs() < 1e-6 * h.lost, "{off} TW Myr came from nowhere");
+        assert!(s.mantle.core < core, "a core that warms the mantle has to cool");
+    }
+    #[test]
+    fn a_core_as_cold_as_the_rock_above_gives_no_heat() {
+        assert!((from_core(foot(1350.0) + GAP, 1350.0) / CORE_TODAY - 1.0).abs() < 0.03);
+        assert!(from_core(foot(1350.0), 1350.0) == 0.0 && from_core(2000.0, 1500.0) == 0.0);
+        assert!((15.0..28.0).contains(&from_core(foot(1570.0) + GAP0, 1570.0)), "{}", from_core(foot(1570.0) + GAP0, 1570.0));
     }
 }

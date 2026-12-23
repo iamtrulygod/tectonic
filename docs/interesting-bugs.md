@@ -1,0 +1,199 @@
+# Interesting bugs
+
+Bugs worth remembering, newest first: how each one showed itself, what was really wrong, and which test now guards against it.
+Typos, compile errors and plain mistuning are left out. Tests live in `src/`, next to the code they check; run one with
+`cargo test --release --lib -- <name>`.
+
+## What keeps coming back
+
+- **Something acts on last step's value, and nobody checks it again.** Lakes, strait mud, evaporation and wave shelter all ran away or leaked this way.
+- **A rule per cell or per step** changes the physics when the grid or the step does. Write rules per km² and per Myr.
+- **A formula used outside the range it was fitted to** turns round and pushes the wrong way (evaporation, heat loss, ground heat).
+- **Whatever is not counted leaks.** Mass, water and now heat each have an account with a test, and each account found bugs nobody had seen.
+- **The first explanation is often wrong.** Several bugs below had two plausible causes that were real but small. Measure before believing.
+- **A test that has never failed proves nothing.** Put the bug back and see whether the test notices.
+
+## Heat
+
+### The mantle was warmed by a core that never cooled
+- **Seen:** nothing looked wrong. Someone asked where the heat goes.
+- **Cause:** the core's heat came from a formula of time, so it came from nowhere. The heat that melt carried up left the mantle but never reached the surface: ~50 TW at 3.75 billion years ago, half of all heat loss. The core's own warmth was also counted as the mantle's.
+- **Fix:** the core is a store of its own that cools as it gives heat. Start + radioactivity + impacts − loss is one account.
+- **Test:** `inner_heat_is_what_it_was_plus_what_came_less_what_left`
+
+### Evaporation took heat and rain never gave it back
+- **Seen:** the same question.
+- **Cause:** temperature was worked out by latitude, with local corrections on top. Drying ground warmed a place and evaporation cooled it, but the heat in the vapour was dropped, and a cold place did not cool its neighbours beyond a fixed distance.
+- **Fix:** one balance for the whole map: each place's sunlight, heat to space, and trade with its neighbours through storms, winds and vapour. Against 41 real places the typical error of the summer–winter swing fell from 4.8 to 3.0 °C.
+- **Tests:** `heat_that_leaves_one_place_arrives_in_another`, `a_settled_planet_gives_to_space_what_it_gets`, `rain_brings_the_heat_that_evaporation_took`, `real_places_have_about_their_real_climates`
+
+### A planet without a sun was reported at 60 K when it should have been 48 K
+- **Seen:** while testing the balance above: more heat left than came in, for good.
+- **Cause:** two. The solver stops when each cell is nearly right, but a nearly frozen planet as a whole can then still be 15 K off. And the vapour in the air was drawn as a straight line in temperature, which goes below nothing after 100 °C of cooling and then carries heat backwards.
+- **Fix:** the planet's mean closes its own account every round, and vapour follows its real curve.
+- **Test:** `a_settled_planet_gives_to_space_what_it_gets`
+
+### −106,000 °C
+- **Seen:** one cell, in one of many test planets.
+- **Cause:** the formula for heat that the ground radiates was made for today's climates. In hot, damp air it turns negative, so the ground heated itself. A new coast also kept the sea's evaporation for a step, and lakes could evaporate without limit (next entry); that cooled the cell far past absolute zero.
+- **Fix:** ground always loses some heat; land evaporates no more than the air takes up. The first fix only capped the cooling and left the real cause, the lakes, in place until it crashed the program.
+- **Tests:** `heat_leaves_the_ground_in_any_climate`, `land_never_evaporates_more_than_the_air_takes_up`
+
+### Colder than absolute zero
+- **Seen:** asked for: "temperature can only approach absolute zero, never go below it".
+- **Cause:** heat loss was a straight line in temperature, which is good near 15 °C but still positive at 0 K.
+- **Fix:** below about −30 °C it follows the fourth power of temperature. The limit now follows from the law instead of a clamp.
+- **Tests:** `heat_loss_ends_at_absolute_zero`, `a_place_drained_of_heat_nears_absolute_zero_but_never_gets_there`, `a_planet_without_a_sun_stays_above_absolute_zero`
+
+## Water
+
+### A lake that evaporated 750 trillion metres a year
+- **Seen:** the program crashed at −1011 Myr, on the 120 km grid only, with one planet only.
+- **Cause:** a lake without an outlet was sized for the water that reached it when it was found. Closing one lake can send more water to the next, which was not looked at again and evaporated whatever arrived, however small it was. The vapour fell as rain on the same land, came back as a larger river, and so on to infinity.
+- **Fix:** each round compares every closed lake with the water that now arrives, and grows, merges or overflows it. The old rule evaporated up to 48 times what the air takes up; now 1.004 times at most.
+- **Test:** `lakes_never_evaporate_more_than_the_air_takes_up`
+- **Lesson:** suspicion fell first on the sand, the air and the grid's twelve pentagons. Copying the planet from just before the crash and printing every step found it.
+
+### Rivers ran uphill
+- **Seen:** one stretch in twenty climbed, some by over a kilometre.
+- **Cause:** rivers in closed basins ran on across the lake to a rim its water never reached.
+- **Tests:** `rivers_never_climb`, `rivers_run_downhill_and_may_start_and_end_in_lakes`
+
+### A fifth of the water on continents stood in pockets no ocean could reach
+- **Cause:** everything below sea level counted as sea, like Death Valley.
+- **Test:** `hollows_the_ocean_cannot_reach_are_land`
+
+### Every dent in a plain was a lake for good
+- **Cause:** overflowing lakes never cut an outlet. A tenth of all continents lay under them.
+- **Test:** `overflowing_lakes_cut_a_way_out`
+
+### Polar continents without ice
+- **Cause:** the cold wind off the poles carried away all the vapour that storms had brought, leaving 2 cm of snow a year. In reality that wind is shallow and other air returns above it. Suspicion fell first on the rain formula.
+- **Test:** `storms_bring_snow_to_the_poles`
+
+### The monsoon blew twice
+- **Cause:** hot land both shifted the wind belts and pulled air by itself. These are two descriptions of one wind.
+- **Test:** `summer_monsoon_blows_onto_a_warm_continent`
+
+### Westerlies over the Sahara
+- **Cause:** the wind belts sat 15 degrees off.
+- **Test:** `winds_blow_the_right_way`
+
+### Ice on anything below −4 °C
+- **Seen:** ice sheets locked away a tenth of the ocean.
+- **Cause:** ice followed the yearly mean. Siberia is colder than that and has no ice sheet, because its summers melt the snow. Snow on ice also ran straight to the sea as if it were rain.
+- **Tests:** `ice_needs_cold_summers_and_snow`, `glaciers_give_back_their_snow`
+
+## Rock and mud
+
+### Canyon floors a kilometre below the sea
+- **Seen:** a list of the deepest canyons in a finished history. One river ran 0.95 km below the sea it flowed into.
+- **Cause:** when a high plateau sinks, its canyon keeps its depth. Rivers can lower their beds but only mud raises them, and little arrived. Only valleys wholly under the sea silted up.
+- **Fix:** the part of a valley that lies below the river's mouth is drowned, and silts up like any other drowned valley.
+- **Test:** `canyons_in_sinking_land_do_not_stay_below_the_sea` (1.4 km below the sea with the old rule)
+
+### Mud was teleported to the deep sea, and continents shrank
+- **Seen:** planets on the fine grid lost a quarter to a third of their continents.
+- **Cause:** mud that met a full hollow on a shelf was spread over the deep sea instead of spilling over the rim, and from there it sinks into trenches. Fine grids have more hollows.
+- **Fix:** mud is routed from basin to basin, through straits, to the edge of the shelf.
+- **Tests:** `mud_settles_in_the_same_places_on_any_grid`, `mud_leaves_a_full_basin_through_its_strait`, `full_history_on_the_fine_grid_ends_near_earth`
+- **Lesson:** only the coarse grid had been checked, while the app starts with the fine one. Pictures labelled "120 km" were really 240 km as well: a script read its options in the wrong order and ignored them.
+
+### Mud vanished where two seas touch
+- **Cause:** where straits of two separate seas touched, mud crossed into a cell that had already been dealt with. The first suspect was the depth of the strait.
+- **Test:** `no_mud_is_lost_among_islands_and_straits`
+
+### Rock from nowhere, rock to nowhere
+- **Seen:** thin crust stood 0.3 km above the sea, buried in mud without end.
+- **Cause:** seven leaks at once. Buried sediment vanished, rifts got crust and sediment from nothing, holes between plates were patched with a copy of the crust next to them, trench mud was counted twice, continents hidden under others were lost when plates merged, rivers carried rock nobody had eroded, and plankton rained out of nothing.
+- **Fix:** one ledger for rock, which every process must balance to about one part in 100 million per step.
+- **Tests:** `no_rock_is_made_or_lost`, `rifting_neither_makes_nor_loses_crust`, `patches_and_plate_edges_conserve_rock`, `neighbours_settle_what_a_column_cannot`
+
+### Erosion that fed itself
+- **Seen:** rivers delivered 70 times what the land's uplift supplied.
+- **Cause:** laying mud down raised the river bed three times as much as taking the same mass had lowered it.
+- **Test:** `slopes_reach_the_theoretical_steady_state`, against a published solution.
+
+### Deep-sea mud in dry hollows
+- **Cause:** any place a kilometre below sea level got deep-sea mud, even on dry land. The rock ledger caught it.
+- **Test:** `deep_sea_mud_stays_in_the_sea`
+
+### A dry canyon filled itself
+- **Cause:** a canyon whose river dried up closed at once, with mud that did not exist.
+- **Test:** `a_dry_canyon_fills_only_with_the_mud_there_is`
+
+### Coasts that flipped between two worlds
+- **Seen:** the drowned share of the continents jumped between 5% and 40% for a tiny change in wave strength.
+- **Cause:** a coast without a shelf felt every wave and wore away, which left it still more open; one with a shelf felt none.
+- **Test:** `wide_shelves_shelter_the_coast`
+
+## Plates and impacts
+
+### Whole continents jumped up 800 m
+- **Seen:** in the replay, a plate would rise all at once and then erode.
+- **Cause:** three. Moving a plate onto another's grid lost rock at its rim, and the whole plate was scaled up by some 15% to make up for it. A continent hidden under another weighed nothing until the two merged, and then lifted the ground by up to 4 km. A plume thinned a plate by a fixed amount per step.
+- **Tests:** `welding_does_not_lift_a_whole_continent`, `hidden_continents_lift_the_ground_before_they_are_welded`, `a_plume_thins_the_plate_as_much_whatever_the_step`
+- **Lesson:** the first two explanations (less water on top, buried crust) were each true and together too small.
+
+### Craters that were mountains
+- **Seen:** strikes left domes up to 3 km high.
+- **Cause:** a strike thinned the plate far more than it could melt, and thin plates float higher. On the sea floor no hole was dug at all. Holes near the size of a cell lost up to half their volume.
+- **Tests:** `craters_are_hollows_on_land_and_seafloor`, `every_grid_digs_the_same_hole_and_loses_no_rock`
+
+### The planet that stopped
+- **Seen:** plates froze into a single motionless lid in every run.
+- **Cause:** a plate could only break if the push on it was stronger than any push the model allowed.
+- **Test:** `young_planet_keeps_its_plates_moving`
+
+### A supercontinent that lasted 2.2 billion years
+- **Cause:** thin land bridges joined scattered continents into "one".
+- **Test:** `narrow_necks_do_not_join_continents`
+
+### Island arcs hid drowned continents
+- **Cause:** the drowned share was worked out as continent minus land, so every volcanic island cancelled some drowned continent.
+- **Test:** `island_arcs_do_not_hide_flooded_continents`
+
+## Pictures and replay
+
+### Lakes pulsed four times a second
+- **Cause:** between two stored moments every neighbour of a lake held a little of its water, so lakes swelled to 2.4 times their size and shrank again.
+- **Tests:** `lakes_keep_their_size_between_stored_moments`, `the_map_shows_water_that_lasts`
+
+### Island arcs that came and went
+- **Cause:** the front of a plate riding over another was cut off until halfway to the next stored moment.
+- **Test:** `an_arc_stays_whole_as_it_rides_over_the_ocean_floor`
+
+### Ponds and islands that only existed in the picture
+- **Cause:** decorative relief of 150 m on plains lower than that, and steep slopes drawn on past the next cell.
+- **Tests:** `decoration_does_not_turn_land_into_water`, `slopes_do_not_turn_land_into_water`
+
+### Maps mirrored against clicks
+- **Cause:** the shader and the click handler disagreed on where longitude starts.
+- **Test:** `shader_draws_each_place_where_clicks_land`
+
+### The play button was an empty box
+- **Cause:** the font has no such symbol. The test existed and failed, but only the library's tests were being run.
+- **Test:** `every_symbol_in_the_interface_has_a_glyph`
+
+## Tools and tests
+
+### The test run that never ended
+- **Seen:** once, the whole quick suite stood still for ten minutes, using no processor time.
+- **Cause:** likely but not proven. The four tests that draw on the graphics card each opened its driver, all at the same moment, and all four were waiting inside it. Twelve more tries did not repeat it.
+- **Fix:** the tests share one connection to the card.
+
+### A copy with a bug in it was tested in place of the real code
+- **Cause:** a copy used for putting bugs back shared the project's build folder, so each tested the other's program.
+- **Fix:** every copy gets its own build folder.
+
+### Twelve cells with a 14% error
+- **Seen:** slopes at the grid's twelve pentagons were wrong.
+- **Cause:** cell corners were the middles of the triangles rather than the points equally far from all three centres.
+- **Test:** `lookup_and_geometry`
+
+### A number in a comment that nobody had measured
+- **Seen:** while rereading. A test's comment said that the old climate was 4.8 °C off by latitude. The old program's own output gives 8.3.
+- **Lesson:** a comment with a number in it needs a source as much as the code does.
+
+### Tests that could not fail
+- The first test for sand moved by strikes struck ground without any mud, so it passed with the bug put back. The first grid test was too short to notice the rule it was written for. Both noticed once changed.

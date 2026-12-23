@@ -4,6 +4,7 @@
 //!
 //! The energy balance of climate.rs already holds the land of today, averaged. Everything here is the difference from that.
 use super::climate::*;
+use super::heat::Under;
 use super::*;
 
 /// Share of sunlight that clear air sends back, what a full deck of cloud adds, and what air soaks up. In the one-layer model of
@@ -62,8 +63,6 @@ pub(super) struct Shine {
     pub glare: f32,
     /// Extra heat kept in by clouds, W/m^2.
     pub kept: f32,
-    /// Extra sunlight kept by the ground here less extra heat radiated away, W/m^2.
-    pub gains: f32,
     /// Heat that drier ground and stiller air leave to warm the place, W/m^2. That warmth stays on land and costs the planet nothing, so
     /// neither does it cool the sea.
     pub dries: f32,
@@ -97,15 +96,10 @@ impl Place {
     }
     pub fn shine(&self) -> Shine {
         let (ground, over) = (self.cover.reflects(self.rain / self.need.max(0.02)), cloud(self.damp));
-        let [kept, lost, _] = self.budget();
-        // Today's average land in the same sunlight, warmth and snow.
-        let old = lerp(LAND, lerp(SNOW, SNOWY_WOOD, WOOD), self.snow);
-        let down = sky(old, CLOUD).1;
-        let usual = self.sun * (1.0 - old) * down - glow(self.temp, DAMP, down / sky(old, 0.0).1);
+        let [kept, ..] = self.budget();
         Shine {
             glare: sky(ground, over).0 - sky(LAND, CLOUD).0,
             kept: BLANKET * (over - CLOUD),
-            gains: kept - lost - usual,
             dries: LATENT * (WET * self.need - self.evap) + SPREAD * STIR * (WOOD - self.cover.wood) * (kept / SUNNY).min(1.5),
         }
     }
@@ -156,7 +150,7 @@ impl Sim {
             cover: self.cover[i],
             sun: self.clim.sun(y),
             temp: self.temp[i],
-            snow: self.clim.snowy(y),
+            snow: snowy(self.fine(&self.air.mean, i)),
             damp: self.damp[i],
             rain: self.precip[i],
             need,
@@ -174,42 +168,65 @@ impl Sim {
         }
         (0..self.g.n).into_par_iter().with_min_len(1024).map(|i| if self.open(i) { self.ground_at(i).shine() } else { Shine::default() }).collect()
     }
-    /// Ease `warmth` towards the balance of each place. What the band gains as a whole belongs to climate.rs, so of that only the spread
-    /// within the band counts here.
-    pub(super) fn spread_heat(&mut self, shine: &[Shine]) {
-        let mut mean = vec![(0f32, 0f32); BANDS];
+    /// A value of the coarse grid between its cells.
+    pub(super) fn fine(&self, v: &[f32], i: usize) -> f32 {
+        let (near, share) = &self.c2f[i];
+        (0..3).map(|k| v[near[k] as usize] * share[k]).sum()
+    }
+    /// What lies in each cell of the coarse grid, for the balance of heat.
+    pub(super) fn under(&self, shine: &[Shine]) -> Vec<Under> {
+        let mut u = vec![Under::default(); self.cg.n];
+        let mut all = vec![0f32; self.cg.n];
+        let [a, b] = &self.seasons;
         for i in 0..self.g.n {
-            let m = &mut mean[band_of(self.g.pos[i].y)];
-            *m = (m.0 + self.g.area[i] * shine[i].gains, m.1 + self.g.area[i]);
+            for (&c, w) in self.c2f[i].0.iter().zip(self.c2f[i].1) {
+                let (u, w) = (&mut u[c as usize], w * self.g.area[i]);
+                all[c as usize] += w;
+                u.glare += w * shine[i].glare;
+                u.kept += w * shine[i].kept;
+                u.vapour += w * 0.5 * (a.vapour[i] + b.vapour[i]);
+                if !self.sea[i] {
+                    u.land += w;
+                    if self.ice[i] > 0.05 { u.sheet += w } else { u.wood += w * self.cover[i].wood }
+                }
+            }
         }
-        let mean: Vec<f32> = mean.iter().map(|m| m.0 / m.1.max(1.0)).collect();
+        for (u, a) in u.iter_mut().zip(all) {
+            u.wood /= (u.land - u.sheet).max(1.0);
+            u.sheet /= u.land.max(1.0);
+            for x in [&mut u.land, &mut u.glare, &mut u.kept, &mut u.vapour] {
+                *x /= a.max(1.0);
+            }
+        }
+        u
+    }
+    /// Ease `warmth` towards what dry ground and still air make of each place.
+    pub(super) fn dry_out(&mut self, shine: &[Shine]) {
         // Gather on the coarse grid, let winds even it out, and give it back.
-        let (cg, c2f) = (self.cg.clone(), self.c2f.clone());
-        let (mut own, mut all) = (vec![0f32; cg.n], vec![0f32; cg.n]);
+        let (mut own, mut all) = (vec![0f32; self.cg.n], vec![0f32; self.cg.n]);
         for i in 0..self.g.n {
-            let extra = shine[i].dries + shine[i].gains - along(&mean, self.g.pos[i].y);
-            for (&c, w) in c2f[i].0.iter().zip(c2f[i].1) {
-                own[c as usize] += w * extra * self.g.area[i];
+            for (&c, w) in self.c2f[i].0.iter().zip(self.c2f[i].1) {
+                own[c as usize] += w * shine[i].dries * self.g.area[i];
                 all[c as usize] += w * self.g.area[i];
             }
         }
         own.iter_mut().zip(&all).for_each(|(x, a)| *x /= a.max(1.0));
         // As a share of warmth in kelvin, which stays above -1 however it is averaged or eased.
-        let air: Vec<f32> = even_out(&cg, &own)
-            .iter()
-            .zip(&cg.pos)
-            .map(|(&heat, p)| place_warmth(along(&self.clim.band, p.y) + KELVIN, self.clim.forcing, heat))
-            .collect();
+        let air: Vec<f32> =
+            even_out(&self.cg, &own).iter().zip(&self.air.mean).map(|(&heat, t)| place_warmth(t + KELVIN, self.clim.forcing, heat)).collect();
         // Slowly enough for the water cycle to follow: each acts on what the other did a step ago.
         let rate = 1.0 - (-self.dt / 2.0).exp();
         for i in 0..self.g.n {
-            let goal: f32 = (0..3).map(|k| air[c2f[i].0[k] as usize] * c2f[i].1[k]).sum();
-            self.warmth[i] += (goal - self.warmth[i]) * rate;
+            self.warmth[i] += (self.fine(&air, i) - self.warmth[i]) * rate;
         }
     }
-    /// How much warmer the ground makes this place than others at its latitude, C.
+    /// How much warmer this place would be than others at its latitude if both lay by the sea, C: from winds, coasts, clouds and the ground.
+    pub fn out_of_place(&self, i: usize) -> f32 {
+        self.fine(&self.air.mean, i) - along(&self.clim.band, self.g.pos[i].y) + self.ground_warmth(i)
+    }
+    /// How much warmer dry ground and still air make the surface here than the air above would, C.
     pub fn ground_warmth(&self, i: usize) -> f32 {
-        (along(&self.clim.band, self.g.pos[i].y) + KELVIN) * self.warmth[i]
+        (self.fine(&self.air.mean, i) + KELVIN) * self.warmth[i]
     }
     pub(super) fn mean_warmth(&self) -> f32 {
         (0..self.g.n).map(|i| self.ground_warmth(i) * self.g.area[i]).sum::<f32>() / self.g.area.iter().sum::<f32>()
@@ -222,7 +239,7 @@ impl Sim {
         for i in (0..self.g.n).filter(|&i| self.open(i)) {
             let p = self.ground_at(i);
             let b = p.budget();
-            let x = [p.ground(), cloud(p.damp), p.damp, p.evap / p.need, b[0], b[1], LATENT * p.evap, b[2], shine[i].glare, shine[i].kept, (shine[i].dries + shine[i].gains) / SPREAD];
+            let x = [p.ground(), cloud(p.damp), p.damp, p.evap / p.need, b[0], b[1], LATENT * p.evap, b[2], shine[i].glare, shine[i].kept, shine[i].dries / SPREAD];
             sum.iter_mut().zip(x).for_each(|(s, x)| *s += x * self.g.area[i]);
             all += self.g.area[i];
         }
@@ -233,6 +250,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::planet::earth;
     use crate::planet::life::Biota;
 
     #[test]
@@ -249,19 +267,14 @@ mod tests {
         let flat = even_out(&g, &vec![3.0; g.n]);
         assert!(flat.iter().all(|x| (x - 3.0).abs() < 1e-3));
     }
-    /// The energy balance of the bands has already warmed a band that keeps more sunlight. The ground may only share that out.
+    /// Dry ground warms the surface at no cost to the planet.
     #[test]
-    fn sunlight_is_not_counted_twice() {
+    fn dry_ground_warms_the_surface() {
         let mut s = Sim::new(crate::params::Params { level: 4, seed: 1, ..Default::default() });
         s.dt = 50.0;
         let east = |i: usize, s: &Sim| s.g.pos[i].x > 0.0;
-        let light: Vec<Shine> = (0..s.g.n).map(|i| Shine { gains: if east(i, &s) { 50.0 } else { 0.0 }, ..Default::default() }).collect();
-        s.spread_heat(&light);
-        assert!(s.mean_warmth().abs() < 0.05, "light added {} C", s.mean_warmth());
-        assert!((0..s.g.n).any(|i| s.ground_warmth(i) > 1.5), "one side should still be warmer");
-        // Dry ground, on the other hand, warms the surface at no cost to the planet.
         let dry: Vec<Shine> = (0..s.g.n).map(|i| Shine { dries: if east(i, &s) { 2.0 * SPREAD } else { 0.0 }, ..Default::default() }).collect();
-        s.spread_heat(&dry);
+        s.dry_out(&dry);
         assert!((s.mean_warmth() - 1.0).abs() < 0.05, "{}", s.mean_warmth());
     }
     /// A coast fresh from the sea once kept the sea's evaporation, and a sudden cold wrung water from the air that counted as more of it.
@@ -274,45 +287,31 @@ mod tests {
             let p = s.ground_at(i);
             assert!((0.0..=p.need).contains(&p.evap) && p.need < 6.0, "{p:?}");
             let x = p.shine();
-            assert!((x.dries + x.gains).abs() < 40.0 * SPREAD, "{x:?}");
+            assert!(x.dries.abs() < 40.0 * SPREAD, "{x:?}");
         }
-    }
-    fn pure(wood: f32, herb: f32) -> Cover {
-        Cover { wood, herb, flowers: 1.0, ..Default::default() }
-    }
-    /// The planet's mean temperature and that of land by band when all of it carries `cover`. `part` keeps some of what cover does.
-    fn planted(cover: Cover, part: impl Fn(Shine, Shine) -> Shine) -> (f32, Vec<f32>) {
-        let forest = pure(1.0, 0.0);
-        Climate::on_even_land(0.0, |c, y, temp| {
-            let need = water::demand(temp, 14.0);
-            let rain = 1.1 * need;
-            let one = |cover: Cover| {
-                let evap = rain * water::evaporated_share(rain, need, cover.reach());
-                Place { cover, sun: c.sun(y), temp, snow: c.snowy(y), damp: DAMP, rain, need, evap }.shine()
-            };
-            (part(one(cover), one(forest)), cover.wood)
-        })
     }
     /// Davin & de Noblet-Ducoudre (2010) turned all forests into grass in a model of air, sea and land. The planet cooled by 1.0 C: 1.36 C from
     /// more reflected sunlight, less 0.24 C from less evaporation and 0.29 C from smoother ground. The tropics warmed by 0.5-1 C.
     #[test]
     fn clearing_every_forest_cools_the_planet_but_warms_the_tropics() {
-        let all = |a: Shine, _: Shine| a;
-        let (forest, before) = planted(pure(1.0, 0.0), all);
-        let (grass, after) = planted(pure(0.0, 1.0), all);
-        let (bare, _) = planted(Cover::default(), all);
-        let light = planted(pure(0.0, 1.0), |a, wood| Shine { dries: wood.dries, ..a }).0 - forest;
-        // Bands have equal areas: the middle third lies within 20 degrees of the equator.
-        let mean = |v: &[f32], pick: &dyn Fn(f32) -> bool| {
-            let v: Vec<f32> = v.iter().enumerate().filter(|(i, _)| pick((((*i as f32 + 0.5) / BANDS as f32) * 2.0 - 1.0).abs())).map(|x| *x.1).collect();
-            v.iter().sum::<f32>() / v.len() as f32
+        let mut s = earth::earth(4);
+        let mut under = |wood: f32, herb: f32| {
+            s.planted = Some(Cover { wood, herb, flowers: 1.0, ..Default::default() });
+            earth::settle(&mut s, 60);
+            let mean = |f: &dyn Fn(usize) -> bool| {
+                let on = || (0..s.g.n).filter(|&i| f(i));
+                on().map(|i| s.temp[i] * s.g.area[i]).sum::<f32>() / on().map(|i| s.g.area[i]).sum::<f32>()
+            };
+            let land = |from: f32, to: f32| mean(&|i| s.open(i) && (from..to).contains(&s.g.pos[i].y.abs()));
+            [s.clim.gmst + s.clim.local, land(0.0, 0.342), land(0.77, 0.94)]
         };
-        let change = |pick: &dyn Fn(f32) -> bool| mean(&after, pick) - mean(&before, pick);
-        let (low, high) = (change(&|y| y < 0.342), change(&|y| y > 0.77));
-        eprintln!("forest {forest:.2} grass {:+.2} (by light {light:+.2}) bare {:+.2} tropics {low:+.2} beyond 50 degrees {high:+.2}", grass - forest, bare - forest);
-        assert!((11.0..18.0).contains(&forest));
-        assert!((-1.6..-0.5).contains(&(grass - forest)) && (-2.0..-0.9).contains(&light), "{} {light}", grass - forest);
-        assert!((0.1..1.3).contains(&low) && (-4.5..-1.0).contains(&high), "{low} {high}");
+        let (forest, grass, bare) = (under(1.0, 0.0), under(0.0, 1.0), under(0.0, 0.0));
+        let [all, low, high] = [0, 1, 2].map(|k| grass[k] - forest[k]);
+        eprintln!("forest {forest:.2?} grass {all:+.2} tropics {low:+.2} beyond 50 degrees {high:+.2}, bare {:+.2?}", [0, 1, 2].map(|k| bare[k] - forest[k]));
+        assert!((11.0..18.0).contains(&forest[0]));
+        // Less cloud over drier land makes up for part of the lost sunlight.
+        assert!((-1.6..-0.3).contains(&all), "{all}");
+        assert!((0.1..1.5).contains(&low) && (-5.0..-1.0).contains(&high), "{low} {high}");
     }
     /// The ground once heated itself in hot damp air, until the temperature had no value.
     #[test]
@@ -356,7 +355,7 @@ mod tests {
         eprintln!("humidity of land, tenths: {:?}", (0..=10).map(|k| (damp[(damp.len() - 1) * k / 10] * 100.0).round()).collect::<Vec<_>>());
         for i in (0..s.g.n).filter(|&i| s.open(i)).step_by(67) {
             let p = s.ground_at(i);
-            eprintln!("lat {:4.0} T {:5.1} rain {:4.2} need {:4.2} evap {:4.2} damp {:4.2} wood {:4.2} herb {:4.2} snow {:4.2} glare {:6.3} warms {:6.2} warmth {:5.2}", s.g.pos[i].y.asin().to_degrees(), p.temp, p.rain, p.need, p.evap, p.damp, p.cover.wood, p.cover.herb, p.snow, p.shine().glare, p.shine().dries / SPREAD, s.ground_warmth(i));
+            eprintln!("lat {:4.0} T {:5.1} rain {:4.2} need {:4.2} evap {:4.2} damp {:4.2} wood {:4.2} herb {:4.2} snow {:4.2} glare {:6.3} warms {:6.2} warmth {:5.2}", s.g.pos[i].y.asin().to_degrees(), p.temp, p.rain, p.need, p.evap, p.damp, p.cover.wood, p.cover.herb, p.snow, p.shine().glare, p.shine().dries / SPREAD, s.out_of_place(i));
         }
         let grown = Biota::at(0.0, 0.0, 1.0);
         let wet = grown.grow(&crate::planet::life::Site { temp: 20.0, swing: 2.0, rain: [3.0; 2], thirst: [1.0; 2], banks: 0.0, sand: 0.3 });

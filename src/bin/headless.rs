@@ -53,6 +53,7 @@ fn run(p: Params, to: f64, every: f64, png: Option<String>, events: bool, flicke
     let start = std::time::Instant::now();
     let seed = p.seed;
     let mut s = Sim::new(p);
+    let at_first = s.mantle.stored();
     println!("{:>6} {:>5} {:>5} {:>3} {:>5} {:>5} {:>5} {:>5} {:>6} {:>5} {:>7} {:>5} {:>5} {:>4} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6} {:>5} {:>5} {:>6} {:>5} {:>5}",
         "t", "Tp", "Q", "pl", "v", "cont%", "vol", "land%", "sea", "T", "co2", "lgO2", "ice%", "age", "ridge", "sub", "volc", "ero", "super", "elev", "depth", "rain", "wood", "green", "runoff", "sed", "sol", "inland", "flood", "lakes");
     let mut next = s.t + every;
@@ -113,6 +114,10 @@ fn run(p: Params, to: f64, every: f64, png: Option<String>, events: bool, flicke
     let mean = |v: [f64; 3]| v.map(|x| format!("{:.4}%", x / s.steps as f64 * 100.0)).join(" ");
     println!("mass: worst process imbalance {:.1e}; rounding error removed per step (felsic, basalt, sediment): {} net, {} gross; mantle gained {:+.2e} Gt",
         b.worst, mean(b.fixed), mean(b.fixed_abs), b.mantle);
+    let (m, c) = (&s.mantle, &s.clim);
+    println!("heat inside, 1e30 J: {:.2} made by radioactivity, {:.3} left by impacts, {:.2} lost through the ground, so {:+.2} since the start (stored: {:+.2}); the core is at {:.0} C and gives {:.1} TW",
+        m.heat.made * 3.156e-5, m.heat.hits * 3.156e-5, m.heat.lost * 3.156e-5, (m.heat.made + m.heat.hits - m.heat.lost) * 3.156e-5, (m.stored() - at_first) * 3.156e-5, m.core, m.q_core);
+    println!("heat at the surface, W/m2: {:.2} of sunlight kept and {:.2} from inside, {:.2} radiated to space", c.kept, c.inner, c.lost);
     let share = |lo: f32, hi: f32| {
         let (mut a, mut z) = (0.0, 0.0);
         for i in (0..s.g.n).filter(|&i| s.col[i].hc >= lo && s.col[i].hc < hi) {

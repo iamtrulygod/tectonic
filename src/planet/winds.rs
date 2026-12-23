@@ -84,11 +84,9 @@ impl Belts {
         let x = if l < e1 { (l - m) / (e1 - m) } else if l < e2 { 1.0 + (l - e1) / (e2 - e1) } else { 2.0 + (l - e2) / (90.0 - e2) };
         (h, x)
     }
-    /// Low-level wind, m/s: trades, westerlies, polar easterlies.
-    pub fn wind(&self, x: V3) -> V3 {
-        let (e, n) = x.east_north();
-        let lat = x.y.clamp(-1.0, 1.0).asin().to_degrees();
-        let (h, c) = self.cell(lat, self.meet_at(x));
+    /// Wind to the east and away from where the trades meet, m/s, and the hemisphere.
+    fn blow(&self, lat: f32, meet: f32) -> (f32, f32, f32) {
+        let (h, c) = self.cell(lat, meet);
         let (zonal, merid) = if c < 1.0 {
             // Trades that cross the equator are turned the other way: the south-west monsoon.
             let turn = (lat * h / 5.0).clamp(-0.6, 1.0);
@@ -98,6 +96,16 @@ impl Belts {
         } else {
             (-2.5 * ((c - 2.0) * PI).sin(), -0.7 * ((c - 2.0) * PI).sin())
         };
+        (zonal, merid, h)
+    }
+    /// Mean wind along a parallel, m/s to the east.
+    pub(super) fn along(&self, lat: f32) -> f32 {
+        self.blow(lat, self.meet.iter().sum::<f32>() / SECTORS as f32).0
+    }
+    /// Low-level wind, m/s: trades, westerlies, polar easterlies.
+    pub fn wind(&self, x: V3) -> V3 {
+        let (e, n) = x.east_north();
+        let (zonal, merid, h) = self.blow(x.y.clamp(-1.0, 1.0).asin().to_degrees(), self.meet_at(x));
         e * zonal + n * (merid * h)
     }
     /// Part of the wind that is undone by air returning above it. The cold outflow from the poles is
@@ -124,7 +132,8 @@ fn sector(x: V3) -> f32 {
 }
 
 /// How warm the warmest month is above the yearly mean, degC, from latitude and the share of land
-/// within ~1000 km. Winters are colder by the same amount.
+/// within ~1000 km: a rough rule for tests. The simulation works it out in heat.rs.
+#[cfg(test)]
 pub(super) fn swing(y: f32, land: f32) -> f32 {
     y.abs() * (5.0 + 26.0 * land.powf(1.5))
 }
@@ -139,15 +148,13 @@ pub(super) fn landness(cg: &Grid, land: &[f32]) -> Vec<f32> {
 }
 
 /// Wind between air masses of unequal warmth, m/s, on the coarse grid: towards continents in summer,
-/// away from them in winter, and always off ice sheets (`icy`, share covered). The flow balances
+/// away from them in winter, and always off ice sheets (`icy`, share covered). `warm` is how much warmer each
+/// place is this season than others at its latitude, C, beyond how it differs all year. The flow balances
 /// `PULL` against drag and spin. The second value is the part undone above, as in `Belts::undone`.
 ///
 /// Heated land in the tropics is left out. There it already moves the line where the trades meet
 /// (`Belts::follow_land`), and that is the monsoon; pulling on the air as well would count it twice.
-pub(super) fn thermal(cg: &Grid, landness: &[f32], icy: &[f32], season: f32, spin: f32) -> Vec<(V3, V3)> {
-    let land: Vec<f32> = (0..cg.n)
-        .map(|i| season * cg.pos[i].y.signum() * HALF_YEAR * (swing(cg.pos[i].y, landness[i]) - swing(cg.pos[i].y, 0.0)))
-        .collect();
+pub(super) fn thermal(cg: &Grid, warm: &[f32], icy: &[f32], spin: f32) -> Vec<(V3, V3)> {
     (0..cg.n)
         .map(|i| {
             let outside = smooth(BELT_REACH, BELT_REACH + 14.0, cg.pos[i].y.clamp(-1.0, 1.0).asin().to_degrees().abs());
@@ -157,7 +164,7 @@ pub(super) fn thermal(cg: &Grid, landness: &[f32], icy: &[f32], season: f32, spi
                 (push * DRAG + push.cross(cg.pos[i]) * f) * (1.0 / (DRAG * DRAG + f * f))
             };
             let off_ice = flow(cg.grad(i, |j| icy[j]) * -10.0);
-            let v = flow(cg.grad(i, |j| land[j]) * outside) + off_ice;
+            let v = flow(cg.grad(i, |j| warm[j]) * outside) + off_ice;
             let gust = 8.0 / v.len().max(8.0);
             (v * gust, off_ice * (gust * (1.0 - SHALLOW)))
         })
@@ -167,6 +174,10 @@ pub(super) fn thermal(cg: &Grid, landness: &[f32], icy: &[f32], season: f32, spi
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn thermal(cg: &Grid, land: &[f32], icy: &[f32], season: f32, spin: f32) -> Vec<(V3, V3)> {
+        let warm = |i: usize| season * cg.pos[i].y.signum() * HALF_YEAR * (swing(cg.pos[i].y, land[i]) - swing(cg.pos[i].y, 0.0));
+        super::thermal(cg, &(0..cg.n).map(warm).collect::<Vec<_>>(), icy, spin)
+    }
     fn east(w: V3, p: V3) -> f32 {
         w.dot(p.east_north().0)
     }

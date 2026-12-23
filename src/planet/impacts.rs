@@ -228,6 +228,8 @@ impl Sim {
         self.impacts_total += 1;
         let force = energy(d);
         self.impact_energy += force;
+        // What the air and the sea do not get stays in the rock.
+        self.mantle.heat.due += (1.0 - aftermath::HEAT as f64) * force as f64 / mantle::TW_MYR;
         self.water += space::carried(d);
         self.from_space += space::carried(d);
         let c0 = g.nearest(x) as usize;

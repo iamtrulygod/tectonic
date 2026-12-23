@@ -22,6 +22,7 @@ mod rivers;
 mod shine;
 mod surface;
 mod glaciers;
+mod heat;
 pub mod space;
 mod tsunami;
 pub mod valleys;
@@ -265,7 +266,9 @@ pub struct Stat {
     pub t: f32,
     pub tp: f32,
     pub q_total: f32,
-    pub h_mantle: f32,
+    /// Radioactive heat of mantle and crust, and heat that the mantle gets from the core, TW.
+    pub made: f32,
+    pub q_core: f32,
     pub plates: f32,
     pub v_rms: f32,
     pub cont_area: f32,
@@ -400,7 +403,10 @@ pub struct Sim {
     seasons: [Season; 2],
     /// Summer's excess over the mean temperature, degC.
     pub swing: Vec<f32>,
-    /// How much warmer a place is than its latitude because of what its ground and sky do with sunlight, as a share of kelvin.
+    /// Temperature by the sea on the coarse grid, and how heat moves between its cells.
+    air: heat::Warmth,
+    edges: Arc<heat::Edges>,
+    /// How much warmer dry ground and still air make the surface than the air above would, as a share of kelvin.
     pub warmth: Vec<f32>,
     /// Tests can plant the same cover on all open land.
     #[cfg(test)]
@@ -501,14 +507,14 @@ impl Sim {
         let mantle = Mantle::new(&cg, &p, &mut rng);
         let clim = Climate::new(t);
         let mut s = Sim {
-            cg, c2f, t: t as f64, dt: 1.0, steps: 0,
+            c2f, t: t as f64, dt: 1.0, steps: 0,
             plates: vec![], next_id: 0, polarity: HashMap::new(), over: vec![],
             own: vec![0; n], col: vec![Col::default(); n], z: vec![0.0; n], btype: vec![0; n],
             conv: vec![0.0; n], overriding: vec![false; n], vel: vec![V3::ZERO; n],
             d: vec![Delta::default(); n], fcell: vec![V3::ZERO; n], drag: vec![0.0; n],
             mantle, clim, sea_level: 0.0, water: OCEAN_KM3 * p.water0 as f64, deep_water: OCEAN_KM3 * DEEP_WATER0, from_space: 0.0, to_space: 0.0,
             temp: vec![15.0; n], precip: vec![0.5; n], evap: vec![0.5; n], lake_evap: vec![0.0; n], spare: vec![0.0; n], damp: vec![0.7; n], banks: vec![0.0; n], plain: vec![0.0; n], rain_closure: 1.0,
-            seasons: std::array::from_fn(|_| Season { vapour: vec![0.02; n], ..Default::default() }), swing: vec![0.0; n], warmth: vec![0.0; n], #[cfg(test)] planted: None, snow: vec![0.0; n], melt: vec![0.0; n], ice_gain: 0.0, ice_melt: 0.0, calved: 0.0, wind: vec![V3::ZERO; n], cover: vec![Cover::default(); n], felled: vec![],
+            seasons: std::array::from_fn(|_| Season { vapour: vec![0.02; n], ..Default::default() }), swing: vec![0.0; n], air: heat::Warmth::new(&cg), edges: Arc::new(heat::Edges::new(&cg)), cg, warmth: vec![0.0; n], #[cfg(test)] planted: None, snow: vec![0.0; n], melt: vec![0.0; n], ice_gain: 0.0, ice_melt: 0.0, calved: 0.0, wind: vec![V3::ZERO; n], cover: vec![Cover::default(); n], felled: vec![],
             life_stage: life::STAGES.iter().filter(|s| s.0 < p.t_start).count(), ice: vec![0.0; n],
             discharge: vec![0.0; n], lake: vec![0.0; n], gorge: vec![0.0; n], valley: vec![Valley::default(); n], fjord: vec![0.0; n], swamp: vec![0.0; n], delta: vec![0.0; n], coal: 0.0, sand_flux: 0.0, ice_wear: 0.0, ice_age: vec![0.0; n], blur: vec![0.0; n], lake_water: 0.0, plant_water: 0.0, soil_water: 0.0, sea: vec![true; n], shelter: vec![0.0; n], summer_flow: vec![0.5; n], runoff: 0.0, sed_flux: 0.0, sol_flux: 0.0, inland: 0.0, flow: vec![6; n], erosion: vec![0.0; n], heat: vec![0.0; n], veg: vec![0.0; n],
             craters: vec![], known_done: 0, pending_impacts: vec![], impacts_total: 0,
@@ -669,7 +675,8 @@ impl Sim {
             t,
             tp: self.mantle.tp,
             q_total: self.mantle.q_total,
-            h_mantle: self.mantle.h_mantle,
+            made: 20.0 * mantle::radiogenic(t) * self.p.radiogenic,
+            q_core: self.mantle.q_core,
             plates: self.plates.len() as f32,
             v_rms: (a.v2 / tot).sqrt() as f32,
             cont_area: (a.cont / tot) as f32,

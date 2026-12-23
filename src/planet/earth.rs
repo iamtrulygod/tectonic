@@ -98,21 +98,27 @@ pub(super) fn settle(s: &mut Sim, steps: usize) {
     }
 }
 
+/// The planet as it should be: yearly means at the surface by 15 degrees of latitude from south to north, from memory.
+const BELTS: [f32; 12] = [-45.0, -17.0, 2.0, 13.0, 22.5, 26.0, 27.0, 24.5, 14.5, 4.0, -7.0, -16.0];
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The heat balance knows nothing of these places; only its few constants were fitted to them as a whole. With temperature worked out by
+    /// latitude alone, the errors were 5.3 C for the yearly mean, 4.8 C for the swing and 8.3 C by latitude. What is left is mostly the
+    /// North Atlantic, which a current that is not modelled keeps some 9 C warmer.
     #[test]
-    #[ignore = "prints a table"]
-    fn real_places() {
+    fn real_places_have_about_their_real_climates() {
         let mut s = earth(5);
-        settle(&mut s, 60);
+        settle(&mut s, 40);
         let area = |f: &dyn Fn(usize) -> bool, v: &dyn Fn(usize) -> f32| {
             let on = || (0..s.g.n).filter(|&i| f(i));
             on().map(|i| v(i) * s.g.area[i]).sum::<f32>() / on().map(|i| s.g.area[i]).sum::<f32>()
         };
         eprintln!("{:16} {:>13} {:>13} {:>13}", "", "mean C", "swing C", "rain m/yr");
         let mut sum = [0f32; 7];
+        let mut swings = HashMap::new();
         for (name, lat, lon, high, mean, swing, rain) in PLACES {
             let i = s.g.nearest(V3::from_lat_lon(lat, lon)) as usize;
             // Compare at the real height, since cells average over hills.
@@ -120,12 +126,25 @@ mod tests {
             eprintln!("{name:16} {mean:6.1} {t:6.1} {swing:6.1} {:6.1} {rain:6.2} {:6.2} {}", s.swing[i], s.precip[i], if s.sea[i] { "sea" } else { "" });
             let log = ((s.precip[i] + 0.05) / (rain + 0.05)).ln();
             for (a, x) in sum.iter_mut().zip([t - mean, (t - mean).powi(2), s.swing[i] - swing, (s.swing[i] - swing).powi(2), log, log * log, 1.0]) {
-                *a += x;
+                *a += x / PLACES.len() as f32;
             }
+            swings.insert(name, s.swing[i]);
         }
-        let n = sum[6];
-        eprintln!("mean: off by {:+.1}, typical error {:.1} C; swing: {:+.1}, {:.1} C; rain: x{:.2}, typical factor {:.2}", sum[0] / n, (sum[1] / n).sqrt(), sum[2] / n, (sum[3] / n).sqrt(), (sum[4] / n).exp(), (sum[5] / n).sqrt().exp());
-        eprintln!("planet {:.1} C, land {:.2}, rain on land {:.2} (0.8), at sea {:.2} (1.1), land evaporates {:.2} (0.5)", s.clim.gmst + s.clim.local, area(&|_| true, &|i| !s.sea[i] as u8 as f32), area(&|i| !s.sea[i], &|i| s.precip[i]), area(&|i| s.sea[i], &|i| s.precip[i]), area(&|i| !s.sea[i], &|i| s.evap[i]));
-        eprintln!("by latitude: {}", (0..12).map(|k| { let on = |i: usize| { let l = s.g.pos[i].y.asin().to_degrees(); (l >= -90.0 + 15.0 * k as f32) && l < -75.0 + 15.0 * k as f32 }; format!("{:.0}", area(&on, &|i| s.temp[i])) }).collect::<Vec<_>>().join(" "));
+        let (mean, swing) = (sum[1].sqrt(), sum[3].sqrt());
+        eprintln!("mean: off by {:+.1}, typical error {mean:.1} C; swing: {:+.1}, {swing:.1} C; rain: x{:.2}, typical factor {:.2}", sum[0], sum[2], sum[4].exp(), sum[5].sqrt().exp());
+        let globe = s.clim.gmst + s.clim.local;
+        eprintln!("planet {globe:.1} C, rain on land {:.2} (0.8), at sea {:.2} (1.1), land evaporates {:.2} (0.5)", area(&|i| !s.sea[i], &|i| s.precip[i]), area(&|i| s.sea[i], &|i| s.precip[i]), area(&|i| !s.sea[i], &|i| s.evap[i]));
+        let belts = BELTS.map(|_| 0.0f32);
+        let belts: Vec<f32> = (0..belts.len()).map(|k| area(&|i| ((s.g.pos[i].y.asin().to_degrees() + 90.0) / 15.0) as usize == k, &|i| s.temp[i])).collect();
+        eprintln!("by latitude: {}", belts.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join(" "));
+        let belt = (belts.iter().zip(BELTS).map(|(a, b)| (a - b).powi(2)).sum::<f32>() / 12.0).sqrt();
+        assert!(mean < 5.2 && sum[0].abs() < 1.5, "yearly means are typically {mean} C off");
+        assert!(swing < 3.7 && sum[2].abs() < 1.5, "swings are typically {swing} C off");
+        assert!(belt < 5.6 && (13.0..16.0).contains(&globe), "belts are {belt} C off, the planet has {globe} C");
+        // Winds from the sea keep western coasts mild; eastern coasts get their winds from the land.
+        for (west, east) in [("London", "Goose Bay"), ("Seattle", "Halifax"), ("Lisbon", "Beijing"), ("Los Angeles", "Shanghai")] {
+            assert!(swings[west] < 0.8 * swings[east], "{west} {} {east} {}", swings[west], swings[east]);
+        }
+        assert!(swings["Yakutsk"] > 20.0 && swings["Southern Ocean"] < 7.0 && swings["Singapore"] < 2.0);
     }
 }

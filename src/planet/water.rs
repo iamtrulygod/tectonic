@@ -10,7 +10,7 @@ use super::*;
 /// 1 m/s in km/yr.
 const MS: f32 = 31557.0;
 /// Mixing by storms, m^2/s.
-const EDDY: f32 = 2.0e6;
+pub(super) const EDDY: f32 = 2.0e6;
 /// Rain-out rate at 70% saturation, 1/yr: vapour stays up about nine days.
 const RAINOUT: f32 = 40.0;
 const FULL: f32 = 0.7;
