@@ -617,7 +617,7 @@ of the surface, land on 28–30%, a mean land height of 670–850 m and lakes on
 
 - **The 120 km grid wears its land down too fast**, 89–94 m per Myr, against 56–65 on the 240 km grid and about 50 on Earth, and keeps about a tenth less continent.
   Valleys over a kilometre deep cover 24–30% of its land, where 14–19% did before mountains got less rain. So `full_history_on_the_fine_grid_ends_near_earth` **fails** two of its
-  35 limits: erosion (94, limit 90) and deep valleys (29%, limit 25%). Harder rock does not solve it: at 0.7 times the wear, erosion is 43 but land stands 1280 m high and
+  33 limits: erosion (94, limit 90) and deep valleys (29%, limit 25%). Harder rock does not solve it: at 0.7 times the wear, erosion is 43 but land stands 1280 m high and
   deep valleys cover 36%.
 - **CO₂** is 1.4 to 2.7 times what it was before industry.
 - **Rivers** carry up to 1.4 times the water, up to 1.3 times the sediment, and almost twice the dissolved rock (7–8 Gt a year against 4).

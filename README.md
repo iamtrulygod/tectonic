@@ -64,4 +64,4 @@ the map flickers in each.
 
 `cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on
 the 240 and 120 km grids, which takes much longer. The one on the 120 km grid currently fails two of its
-35 limits, because rivers wear that grid down too fast; see "What does not match" in `docs/MODEL.md`.
+33 limits, because rivers wear that grid down too fast; see "What does not match" in `docs/MODEL.md`.

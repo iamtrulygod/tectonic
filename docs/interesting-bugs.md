@@ -17,7 +17,7 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 ## Heat
 
 ### A desert that heated itself
-- **Seen:** the four-billion-year test failed on one bound of 35: some place had been 11.9 °C off its surroundings, where 9 is the limit. The climate had just become drier.
+- **Seen:** the four-billion-year test failed on one bound of 33: some place had been 11.9 °C off its surroundings, where 9 is the limit. The climate had just become drier.
 - **Cause:** dry ground is warmer because it spends no heat on evaporation. That saving was worked out from how much water air *this warm* could take up, so warmth raised the
   saving and the saving raised the warmth. A dry supercontinent on the equator reached 43 °C as a yearly mean and claimed 157 W/m² where the sun left 85.
 - **Fix:** what wet land would have spent is now worked out at the temperature of the air, not at that of ground the drought has heated. It also cannot be more than the sun brings.
