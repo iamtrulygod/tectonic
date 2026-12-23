@@ -397,14 +397,9 @@ mod tests {
     /// check that every pixel shows the place `unproject` says it does.
     #[test]
     fn shader_draws_each_place_where_clicks_land() {
-        let inst = wgpu::Instance::default();
-        let Ok(ad) = pollster(inst.request_adapter(&Default::default())) else {
-            eprintln!("skipped: no graphics adapter");
-            return;
-        };
-        let (dev, queue) = pollster(ad.request_device(&Default::default())).unwrap();
+        let Some((dev, queue)) = card() else { return };
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut gpu = Gpu::new(&dev, format);
+        let mut gpu = Gpu::new(dev, format);
         let sim = crate::planet::Sim::new(crate::params::Params { level: 5, ..Default::default() });
         let frame = Frame::of(&sim);
         let (w, h) = (640u32, 400u32);
@@ -418,8 +413,8 @@ mod tests {
                 let layer = Layer { name: "", group: "", unit: "", about: "", lo: -1.0, hi: 1.0, log: false, ramp: &[[0; 3], [255; 3]], kind: Kind::Scalar, get };
                 let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0 };
                 let d = Draw { scene: Arc::new(painter.scene(&frame, &layer)), view, rect: r, show, pick: None };
-                d.upload(&mut gpu, &dev, &queue, 1.0);
-                let px = render(&gpu, &dev, &queue, format, w, h);
+                d.upload(&mut gpu, dev, queue, 1.0);
+                let px = render(&gpu, dev, queue, format, w, h);
                 let mut seen = 0;
                 for y in (3..h).step_by(13) {
                     for x in (3..w).step_by(13) {
@@ -506,22 +501,31 @@ mod tests {
     /// The colour of each point on a map in natural colours. None without a graphics adapter.
     fn photo(frame: &Frame, rivers: bool) -> Option<Vec<(V3, [u8; 3])>> {
         let scene = Arc::new(Painter::default().scene(frame, &crate::layers::LAYERS[0]));
-        let inst = wgpu::Instance::default();
-        let Ok(ad) = pollster(inst.request_adapter(&Default::default())) else {
-            eprintln!("skipped: no graphics adapter");
-            return None;
-        };
-        let (dev, queue) = pollster(ad.request_device(&Default::default())).unwrap();
+        let (dev, queue) = card()?;
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut gpu = Gpu::new(&dev, format);
+        let mut gpu = Gpu::new(dev, format);
         let (w, h) = (640u32, 400u32);
         let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
         let view = View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 };
         let show = Overlays { boundaries: false, rivers, graticule: false, coast: false, detail: true, relief: 1.0 };
-        Draw { scene, view, rect: r, show, pick: None }.upload(&mut gpu, &dev, &queue, 1.0);
-        let px = render(&gpu, &dev, &queue, format, w, h);
+        Draw { scene, view, rect: r, show, pick: None }.upload(&mut gpu, dev, queue, 1.0);
+        let px = render(&gpu, dev, queue, format, w, h);
         let at = |k: u32| view.unproject(r, Pos2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5));
         Some((0..w * h).filter_map(|k| at(k).map(|q| (q, px[k as usize * 4..][..3].try_into().unwrap()))).collect())
+    }
+
+    /// The graphics card, opened once for all tests. Each test once opened it for itself, and a run of all tests hung inside the
+    /// driver while four of them did so at the same moment.
+    fn card() -> Option<&'static (wgpu::Device, wgpu::Queue)> {
+        static CARD: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> = std::sync::OnceLock::new();
+        CARD.get_or_init(|| {
+            let Ok(ad) = pollster(wgpu::Instance::default().request_adapter(&Default::default())) else {
+                eprintln!("skipped: no graphics adapter");
+                return None;
+            };
+            Some(pollster(ad.request_device(&Default::default())).unwrap())
+        })
+        .as_ref()
     }
 
     /// Wait for a future that resolves without help from another task.
@@ -564,8 +568,11 @@ mod tests {
             size,
         );
         queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        // Another test's poll may be the one that finishes this read, a moment after ours returns.
+        let (done, ready) = std::sync::mpsc::channel();
+        buf.slice(..).map_async(wgpu::MapMode::Read, move |r| done.send(r).unwrap());
         dev.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        ready.recv().unwrap().unwrap();
         let v = buf.slice(..).get_mapped_range().unwrap().to_vec();
         v
     }
