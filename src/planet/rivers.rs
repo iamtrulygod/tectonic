@@ -1,19 +1,17 @@
 //! Rivers and lakes over one snapshot of the terrain.
 //!
-//! * Water: drainage by priority-flood (Barnes et al. 2014). Each cell shares its water among up to
-//!   three lower neighbours in proportion to slope^4, so rivers gather in valleys and fan out over
-//!   plains and deltas. A hollow holds a lake; if evaporation over its full extent would use up the
-//!   inflow it stays closed (Garcia-Castellanos 2006), otherwise it spills and cuts a gorge through its rim.
-//!   Both change where water goes, so the drainage is worked out again around each closed lake and
-//!   gorge until nothing changes. Rivers then end in closed lakes and leave full ones, always downhill.
+//! * Water: each cell shares its water among up to three lower neighbours in proportion to slope^4, so rivers gather in
+//!   valleys and fan out over plains and deltas. Hollows hold lakes (see `hollows`): one stays closed if evaporation uses up
+//!   the inflow (Garcia-Castellanos 2006), otherwise it spills and cuts a gorge through its rim. Rivers end in closed lakes and
+//!   leave full ones, always downhill.
 //! * Rock: rivers cut at K Q^m S and drop load at G r Qs / Q, the erosion-deposition law of Davy &
 //!   Lague (2009) and Yuan et al. (2019). Where a loaded river meets a gentle slope the second term
 //!   wins and a plain builds up until it is steep enough to carry the load across. Solved
 //!   implicitly from mouths upstream, iterating on the load as Yuan et al. do.
 use super::books::{RHO, SEDIMENT};
+use super::hollows::{Hollows, State};
 use super::*;
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
 
 /// Removing 1 km of crust lowers the surface only this much once the root rebounds.
 pub(super) const REBOUND: f32 = 0.1303;
@@ -25,10 +23,8 @@ pub(super) const DISSOLVED: f64 = 0.17;
 /// Lakes hundreds of kilometres long catch nearly all sediment that enters.
 const LAKE_TRAP: f64 = 0.95;
 const ITERATIONS: usize = 6;
-/// Most times the drainage is worked out again. Each round settles the hollows inside those of the last.
-const ROUNDS: usize = 8;
-/// A closed lake keeps its size while the water that reaches it stays within this factor of what it was sized for.
-const FITS: f32 = 1.01;
+/// Most times the drainage is worked out: with full lakes, with the levels they turned out to have, and with the last gorges.
+const PASSES: usize = 3;
 /// Depth of the gorge that a lake's overflow cuts through its rim, km. A valley is far narrower than a cell,
 /// so it is cut long before the rim as a whole wears down; big rivers deepen theirs by 100-300 m per
 /// Myr (assumed). Hollows shallower than this drain and leave a plain.
@@ -74,17 +70,17 @@ impl Ord for H {
 
 #[derive(Clone, Debug, Default)]
 pub struct Lake {
-    /// Cells of the hollow; the first is next to the outlet.
+    /// Cells whose ground is under water, from the outlet inwards. River valleys may join several parts of a lake.
     pub cells: Vec<u32>,
+    /// The cell that all its water passes last: next to the outlet or, without one, where water gathers.
+    pub mouth: u32,
     /// Nothing flows out: evaporation takes all the inflow.
     pub closed: bool,
     /// Water surface, km.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub level: f32,
     /// For a closed lake, all cells of the basin it lies in, lowest first.
     pub floor: Vec<u32>,
-    /// Water a closed lake was sized for, km^3/yr, and the height at which it would overflow, km.
-    inflow: f32,
-    rim: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -93,6 +89,7 @@ pub struct Out {
     pub share: f32,
     pub dist: f32,
 }
+pub(super) const NO_WAY: Out = Out { to: NONE, share: 0.0, dist: 1.0 };
 
 pub struct Rivers {
     /// Land cells from river mouths upstream.
@@ -145,39 +142,6 @@ pub struct Carried {
     pub sea_sand: Vec<f64>,
 }
 
-/// The lake that forms at the lowest of `cells`, a hollow whose rim is at `rim`, when it takes in `inflow`
-/// (km^3/yr) and none leaves. It spreads until the air takes up as much as comes in.
-fn pool(g: &Grid, z: &[f32], cells: &[u32], rim: f32, inflow: f32, thirst: impl Fn(u32) -> f32) -> Lake {
-    let mut floor = cells.to_vec();
-    floor.sort_by(|&a, &b| z[a as usize].total_cmp(&z[b as usize]).then(a.cmp(&b)));
-    let mut open: std::collections::HashSet<u32> = floor.iter().copied().collect();
-    let mut heap = BinaryHeap::from([H(z[floor[0] as usize], floor[0])]);
-    open.remove(&floor[0]);
-    let mut lake = Lake { closed: true, level: z[floor[0] as usize], inflow, rim, ..Default::default() };
-    let mut left = inflow;
-    while let Some(H(h, i)) = heap.pop() {
-        lake.level = lake.level.max(h);
-        lake.cells.push(i);
-        for &j in g.nb(i as usize) {
-            if open.remove(&j) {
-                heap.push(H(z[j as usize], j));
-            }
-        }
-        let use_ = thirst(i);
-        if left <= use_ {
-            // The last cell is only partly under water.
-            let next = heap.peek().map_or(rim, |x| x.0).max(lake.level);
-            lake.level = lerp(lake.level, next, if use_ > 0.0 { left / use_ } else { 0.0 });
-            break;
-        }
-        left -= use_;
-    }
-    // Water gathers at the first cell, which must come before the others in the flood.
-    lake.cells.sort_unstable();
-    lake.floor = floor;
-    lake
-}
-
 /// Lay `mass` (Gt) of sediment on `cells`, lowest first, so that it fills low ground up to one level.
 fn level_out(g: &Grid, z: &[f32], cells: &[u32], mass: f64, drop: &mut [f64]) {
     // Rise of the surface times area, km^3.
@@ -201,241 +165,259 @@ fn level_out(g: &Grid, z: &[f32], cells: &[u32], mass: f64, drop: &mut [f64]) {
     }
 }
 
+/// Water standing in a hollow.
+struct Pool {
+    level: f32,
+    /// Cells whose river beds are under water, from where the water leaves or gathers upstream, and the way it takes there.
+    cells: Vec<u32>,
+    to: Vec<Out>,
+    /// Those whose ground is under water too.
+    under: Vec<u32>,
+    /// All ground below the rim, lowest first.
+    floor: Vec<u32>,
+    /// Lowest cell of the rim, if it spills over it.
+    exit: Option<u32>,
+}
+
+/// The lakes that `h` ends up with. `need` is what the air can take from each cell, km^3/yr.
+fn pools(g: &Grid, z: &[f32], h: &Hollows, need: &[f64]) -> (Vec<Pool>, Vec<u32>) {
+    let mut pool = vec![NONE; g.n];
+    let mut all = vec![];
+    for (m, l) in h.hollows.iter().enumerate().filter(|(_, l)| matches!(l.state, State::Filling | State::Full)) {
+        let mut cells = h.all_cells(m as u32);
+        let mut under: Vec<u32> = cells.iter().copied().filter(|&c| z[c as usize] < l.rim).collect();
+        let by_height = |a: &u32, b: &u32| z[*a as usize].total_cmp(&z[*b as usize]).then(a.cmp(b));
+        under.sort_unstable_by(by_height);
+        let floor = under.clone();
+        let mut level = l.rim;
+        if l.state == State::Filling || l.spill == NONE {
+            // The lake spreads to whatever ground is lowest next until the air takes up as much as comes in. Where it covers a
+            // river, the banks take nothing any more.
+            cells.sort_unstable_by(|&a, &b| h.bed[a as usize].total_cmp(&h.bed[b as usize]));
+            let (mut left, mut beds) = (l.inflow, 0);
+            for k in 0..under.len() {
+                let c = under[k] as usize;
+                while beds < cells.len() && h.bed[cells[beds] as usize] <= z[c] {
+                    left += h.takes(cells[beds] as usize);
+                    beds += 1;
+                }
+                level = z[c];
+                if left <= need[c] {
+                    // The last cell is only partly under water.
+                    let next = under.get(k + 1).map_or(l.rim, |&j| z[j as usize]).min(cells.get(beds).map_or(f32::INFINITY, |&j| h.bed[j as usize]));
+                    if need[c] > 0.0 && next.is_finite() {
+                        level = lerp(level, next, (left / need[c]) as f32);
+                    }
+                    under.truncate(k + 1);
+                    break;
+                }
+                left -= need[c];
+            }
+            cells.truncate(beds);
+        }
+        let k = all.len() as u32;
+        cells.iter().for_each(|&c| pool[c as usize] = k);
+        // A hollow with nothing but river valleys below its rim holds no lake.
+        let spills = l.spill != NONE && l.state == State::Full && (under.is_empty() || l.inflow - l.demand > 1e-9 * l.demand);
+        let (first, way) = if spills {
+            let s = l.spill as usize;
+            let (k, &c) = g.nb(s).iter().enumerate().filter(|(_, &j)| pool[j as usize] == k).min_by_key(|(_, &j)| h.rank[j as usize]).unwrap();
+            (c, Out { to: l.spill, share: 1.0, dist: g.dist[s][k] })
+        } else {
+            (under[0], NO_WAY)
+        };
+        let (mut path, mut to) = (vec![first], vec![way]);
+        pool[first as usize] = NONE;
+        let mut at = 0;
+        while at < path.len() {
+            let i = path[at] as usize;
+            for (d, &j) in g.nb(i).iter().enumerate() {
+                if pool[j as usize] == k {
+                    pool[j as usize] = NONE;
+                    path.push(j);
+                    to.push(Out { to: i as u32, share: 1.0, dist: g.dist[i][d] });
+                }
+            }
+            at += 1;
+        }
+        debug_assert_eq!(path.len(), cells.len(), "a lake in two parts");
+        path.iter().for_each(|&c| pool[c as usize] = k);
+        all.push(Pool { level, cells: path, to, under, floor, exit: spills.then_some(l.spill) });
+    }
+    (all, pool)
+}
+
+/// Overflowing lakes cut down their rims, and what lies beyond until the ground is lower. No cell is cut by more than one gorge's
+/// depth, however many lakes drain across it. Tells whether any was cut.
+fn cut_gorges(z: &[f32], pools: &[Pool], h: &Hollows, need: &[f64], fill: &[f32], out: &[[Out; 3]], ends: impl Fn(usize) -> bool, bed: &mut [f32]) -> bool {
+    let mut cut = false;
+    for (p, s) in pools.iter().filter_map(|p| Some((p, p.exit?))) {
+        let l = h.around(p.cells[0] as usize);
+        let spare = h.hollows[l as usize].inflow - p.under.iter().map(|&j| need[j as usize]).sum::<f64>();
+        let mut x = s as usize;
+        let mut floor = z[x] - GORGE * sat((spare / 10.0) as f32);
+        let mut path = vec![];
+        while !ends(x) && bed[x] > floor + 5e-4 {
+            floor = floor.max(z[x] - GORGE);
+            path.push(x);
+            x = out[x][0].to as usize;
+        }
+        // Rivers do not cut below the water they run into.
+        if ends(x) {
+            floor = floor.max(fill[x]);
+        }
+        path.retain(|&x| bed[x] > floor + 5e-4);
+        if path.first() == Some(&(s as usize)) {
+            // As the lake falls, the gorge cuts back through its floor. Otherwise that would be the next rim.
+            path.reverse();
+            let mut x = p.cells[0];
+            while x != NONE && bed[x as usize] > floor + 5e-4 {
+                path.push(x as usize);
+                x = h.to[x as usize][0].to;
+            }
+            path.reverse();
+        }
+        for (k, &x) in path.iter().rev().enumerate() {
+            bed[x] = bed[x].min(floor + 2e-5 * k as f32);
+        }
+        cut |= !path.is_empty();
+    }
+    cut
+}
+
 impl Rivers {
     /// `z` is the mean height of the ground, `valley` the main valley in it, `soak` the share of a cell that is swamp,
     /// `runoff` and `loss` (what open water evaporates beyond the land's own evaporation) are in m/yr.
     #[allow(clippy::too_many_arguments)]
     pub fn new(g: &Grid, z: &[f32], valley: &[Valley], sea: &[bool], sl: f32, runoff: &[f32], loss: &[f32], soak: &[f32]) -> Rivers {
-        // River beds. The closed lakes found so far.
-        let mut bed: Vec<f32> = (0..g.n).map(|i| if sea[i] { z[i] } else { z[i] - valley[i].cut }).collect();
-        let mut ends: Vec<Lake> = vec![];
-        // Deepest cells of hollows that cannot hold what flows in. They overflow for good.
-        let mut full: Vec<u32> = vec![];
-        let (mut round, mut joined) = (1, 0);
-        loop {
-            let held = full.len() + joined;
-            let (rivers, changed) = Rivers::route(g, z, valley, &mut bed, &mut ends, &mut full, &mut joined, sea, sl, runoff, loss, soak);
-            // Never stop while a lake holds more water than the air takes from it.
-            if !changed || round >= ROUNDS && full.len() + joined == held || round == 4 * ROUNDS {
-                #[cfg(test)]
-                tests::MOST.with(|m| m.set(m.get().max(round)));
-                return rivers;
-            }
-            round += 1;
-        }
-    }
-
-    /// Work out the drainage once. Adds newly found closed lakes to `ends`, fits those it knows to the water that reaches them, moves
-    /// them to `full` if they cannot evaporate it, joins those that meet, and cuts gorges into `bed`. Tells whether it did any of this.
-    #[allow(clippy::too_many_arguments)]
-    fn route(g: &Grid, z: &[f32], valley: &[Valley], bed: &mut [f32], ends: &mut Vec<Lake>, full: &mut Vec<u32>, joined: &mut usize, sea: &[bool], sl: f32, runoff: &[f32], loss: &[f32], soak: &[f32]) -> (Rivers, bool) {
         let n = g.n;
-        let wet = |i: usize| sea[i];
-        let mut changed = false;
-        // Flood inland from the coast and from closed lakes, always from the lowest open cell.
-        let mut fill = vec![f32::MAX; n];
-        let mut to = vec![NONE; n];
-        let mut order: Vec<u32> = Vec::with_capacity(n / 2);
-        let mut heap = BinaryHeap::with_capacity(n / 4);
-        for i in 0..n {
-            if wet(i) {
-                fill[i] = sl;
-                if g.nb(i).iter().any(|&j| !wet(j as usize)) {
-                    heap.push(H(sl, i as u32));
-                }
-            }
-        }
-        // The lake each cell belongs to. All cells of a closed lake pass their water to its first.
-        let mut lake = vec![NONE; n];
-        let mut lakes = ends.clone();
-        for (k, l) in ends.iter().enumerate() {
-            for &c in &l.cells {
-                lake[c as usize] = k as u32;
-                fill[c as usize] = l.level;
-                to[c as usize] = if c == l.cells[0] { NONE } else { l.cells[0] };
-                heap.push(H(l.level, c));
-            }
-        }
-        let closed = ends.len() as u32;
-        let (mut over, mut gone) = (vec![], vec![]);
-        if heap.is_empty() {
-            if let Some(i) = (0..n).filter(|&i| !wet(i)).min_by(|&a, &b| z[a].total_cmp(&z[b])) {
-                fill[i] = z[i];
-                heap.push(H(z[i], i as u32));
-            }
-        }
-        while let Some(H(h, i)) = heap.pop() {
-            if !wet(i as usize) {
-                order.push(i);
-            }
-            for &j in g.nb(i as usize) {
-                let ju = j as usize;
-                if fill[ju] == f32::MAX {
-                    fill[ju] = bed[ju].max(h + 1e-5);
-                    to[ju] = i;
-                    heap.push(H(fill[ju], j));
-                }
-            }
-        }
-
-        // Hollows, and each cell's share of water for its lower neighbours.
-        let mut out = vec![[Out { to: NONE, share: 0.0, dist: 1.0 }; 3]; n];
-        for &iu in &order {
-            let i = iu as usize;
-            let t = to[i];
-            if lake[i] < closed {
-                out[i][0] = Out { to: t, share: 1.0, dist: g.dx };
-                continue;
-            }
-            // Water that backs up in a valley without reaching the ground around it is still a river.
-            if t == NONE || fill[i] > z[i] + 2e-5 {
-                let k = if t != NONE && lake[t as usize] != NONE && lake[t as usize] >= closed {
-                    lake[t as usize]
+        let mut bed: Vec<f32> = (0..n).map(|i| if sea[i] { z[i] } else { z[i] - valley[i].cut }).collect();
+        // From m/yr to km^3/yr.
+        let flow = |i: usize, x: f32| x as f64 * 1e-3 * g.area[i] as f64;
+        let need: Vec<f64> = (0..n).map(|i| flow(i, loss[i])).collect();
+        let rain: Vec<f64> = (0..n).map(|i| if sea[i] { 0.0 } else { flow(i, runoff[i]) }).collect();
+        let mut seen: Option<Vec<f32>> = None;
+        for pass in 1.. {
+            let mut h = Hollows::new(g, z, &bed, sea, sl, &need, seen.as_deref());
+            // Floodplains take water from the river, so a river through a desert dwindles. Canyons have none, wide valleys do.
+            // Swamps stay wet all year. Where the sea reaches inland, all ground is under water.
+            let inlet = |i: usize| z[i] < h.bed[i];
+            let wide: Vec<(f32, f32)> = (0..n)
+                .map(|i| {
+                    let walls = 2.0 * (z[i] - bed[i]) / (valley[i].gape * g.dx).max(2.0);
+                    (PLAIN / (1.0 + h.slope[i] / 0.002) / g.area[i].sqrt(), 1.0 / (1.0 + walls / WALLED))
+                })
+                .collect();
+            let plain = |i: usize, p: f64| (wide[i].0 * (p as f32).powf(0.4)).min(0.5) * wide[i].1;
+            let want = |i: usize, p: f64| (WET_TIME * plain(i, p) + soak[i]) as f64 * need[i];
+            let inlets: Vec<bool> = (0..n).map(|i| !sea[i] && inlet(i)).collect();
+            let takes = |i: usize, p: f64| {
+                if p <= 0.0 {
+                    0.0
+                } else if inlets[i] {
+                    p.min(need[i])
                 } else {
-                    lakes.push(Lake::default());
-                    lakes.len() as u32 - 1
-                };
-                lake[i] = k;
-                lakes[k as usize].cells.push(iu);
-                let k = g.nb(i).iter().position(|&j| j == t);
-                out[i][0] = Out { to: t, share: 1.0, dist: k.map_or(g.dx, |k| g.dist[i][k]) };
-                continue;
-            }
-            let mut best = [(0f32, NONE, 1f32); 3];
-            for (k, &j) in g.nb(i).iter().enumerate() {
-                let s = (fill[i] - fill[j as usize]) / g.dist[i][k];
-                if s > best[2].0 {
-                    best[2] = (s, j, g.dist[i][k]);
-                    best.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    p * (1.0 - (-want(i, p) / p).exp())
                 }
-            }
-            let w = best.map(|b| (b.0 / best[0].0).powi(4)).map(|w| if w < 0.05 { 0.0 } else { w });
-            let sum: f32 = w.iter().sum();
-            out[i] = std::array::from_fn(|k| Out { to: best[k].1, share: w[k] / sum, dist: best[k].2 });
-        }
-
-        // Water, from the divides down. All of a lake's inflow has arrived by its outlet cell.
-        let mut q: Vec<f32> = vec![0.0; n];
-        let mut depth = vec![0f32; n];
-        order.iter().for_each(|&i| q[i as usize] = runoff[i as usize] * 1e-3 * g.area[i as usize]);
-        let (mut to_sea, mut evaporated) = (0.0, 0.0);
-        let mut lake_evap = vec![0f32; n];
-        let (mut plain, mut banks) = (vec![0f32; n], vec![0f32; n]);
-        let mut passes = vec![0f32; n];
-        for &iu in order.iter().rev() {
-            let i = iu as usize;
-            let mut pass = q[i];
-            if lake[i] != NONE && lakes[lake[i] as usize].cells[0] == iu {
-                let known = lake[i] < closed;
-                let l = &mut lakes[lake[i] as usize];
-                let thirst = |j: u32| loss[j as usize] * 1e-3 * g.area[j as usize];
-                let all: f32 = l.cells.iter().map(|&j| thirst(j)).sum();
-                // Cells under water, if the lake does not fill its hollow.
-                let mut pond = None;
-                if known && (pass > l.inflow * FITS || pass < l.inflow / FITS) {
-                    // Lakes and gorges found since have sent it more water, or less.
-                    let k = lake[i];
-                    let free: Vec<u32> = l.floor.iter().copied().filter(|&j| lake[j as usize] == NONE || lake[j as usize] == k).collect();
-                    let mut met: Vec<u32> = l.floor.iter().map(|&j| lake[j as usize]).filter(|&m| m < closed && m != k).collect();
-                    if pass < free.iter().map(|&j| thirst(j)).sum() {
-                        let fit = Lake { floor: std::mem::take(&mut l.floor), ..pool(g, z, &free, l.rim, pass, thirst) };
-                        // This round's water has already come to the old first cell.
-                        l.level = fit.level;
-                        l.cells = std::iter::once(iu).chain(fit.cells.iter().copied().filter(|&j| j != iu)).collect();
-                        l.cells.iter().for_each(|&j| lake[j as usize] = k);
-                        ends[k as usize] = fit;
-                    } else if met.is_empty() {
-                        over.push(k);
-                    } else {
-                        // It reaches others in the same hollow, and they become one.
-                        gone.append(&mut met);
-                    }
-                    changed = true;
-                }
-                if !known {
-                    l.closed = to[i] == NONE || pass < all && !full.iter().any(|j| l.cells.contains(j));
-                    l.level = fill[i];
-                    if l.closed {
-                        let end = pool(g, z, &l.cells, fill[i], pass, thirst);
-                        l.level = end.level;
-                        pond = Some(end.cells.clone());
-                        ends.push(end);
-                        changed = true;
-                    } else {
-                        // Cut the rim down, and what lies beyond it until the ground is lower. No cell is cut by
-                        // more than one gorge's depth, however many lakes drain across it.
-                        let mut x = to[i];
-                        let mut floor = z[x as usize] - GORGE * sat((pass - all) / 10.0);
-                        let mut path = vec![];
-                        while x != NONE && !wet(x as usize) && lake[x as usize] >= closed && bed[x as usize] > floor + 5e-4 {
-                            floor = floor.max(z[x as usize] - GORGE);
-                            path.push(x as usize);
-                            x = to[x as usize];
-                        }
-                        path.retain(|&x| bed[x] > floor + 5e-4);
-                        for (k, &x) in path.iter().rev().enumerate() {
-                            bed[x] = bed[x].min(floor + 2e-5 * k as f32);
-                        }
-                        changed |= !path.is_empty();
-                    }
-                }
-                l.cells.iter().for_each(|&j| depth[j as usize] = (l.level - z[j as usize]).max(0.0));
-                // Each cell under water gives off what the air takes up there, or the same part of it where less comes in.
-                let under = pond.as_ref().map_or_else(|| l.cells.iter().copied().filter(|&j| l.closed || depth[j as usize] > 0.0).collect(), |p| p.clone());
-                let most: f32 = under.iter().map(|&j| thirst(j)).sum();
-                let kept = if l.closed { pass } else { most.min(pass) };
-                evaporated += kept as f64;
-                if most > 0.0 {
-                    under.iter().for_each(|&j| lake_evap[j as usize] = loss[j as usize] * kept / most);
-                } else {
-                    // Only on a planet without a sea can water be left that neither flows on nor evaporates.
-                    let size: f32 = under.iter().map(|&j| g.area[j as usize]).sum();
-                    under.iter().for_each(|&j| lake_evap[j as usize] = kept * 1e3 / size.max(1.0));
-                }
-                pass -= kept;
-            } else if lake[i] == NONE && pass > 0.0 {
-                // Floodplains take water from the river, so a river through a desert dwindles. Canyons
-                // have none, wide valleys do.
-                let slope = out[i].iter().filter(|o| o.share > 0.0 && o.to != NONE).map(|o| o.share * (fill[i] - fill[o.to as usize]) / o.dist).sum::<f32>();
-                let walls = 2.0 * (z[i] - bed[i]) / (valley[i].gape * g.dx).max(2.0);
-                plain[i] = (PLAIN * pass.powf(0.4) / (1.0 + slope / 0.002) / g.area[i].sqrt()).min(0.5) / (1.0 + walls / WALLED);
-                // Swamps stay wet all year.
-                let want = (WET_TIME * plain[i] + soak[i]) * loss[i] * 1e-3 * g.area[i];
-                let take = pass * (1.0 - (-want / pass).exp());
-                banks[i] = if want > 0.0 { plain[i] * take / want } else { plain[i] };
-                lake_evap[i] = take * 1e3 / g.area[i];
-                evaporated += take as f64;
-                pass -= take;
-            }
-            passes[i] = pass;
-            for o in &out[i] {
-                if o.share > 0.0 && o.to != NONE {
-                    q[o.to as usize] += pass * o.share;
-                    if wet(o.to as usize) {
-                        to_sea += (pass * o.share) as f64;
-                    }
-                }
-            }
-        }
-        full.extend(over.iter().map(|&k| ends[k as usize].floor[0]));
-        *joined += gone.len();
-        gone.append(&mut over);
-        gone.sort_unstable();
-        gone.dedup();
-        gone.iter().rev().for_each(|&k| drop(ends.remove(k as usize)));
-        let mut lost = vec![0f32; n];
-        let mut inland = 0.0;
-        for &i in &order {
-            let i = i as usize;
-            lost[i] = if lake[i] != NONE && lakes[lake[i] as usize].closed {
-                1.0
-            } else {
-                out[i].iter().filter(|o| o.share > 0.0 && o.to != NONE).map(|o| o.share * lost[o.to as usize]).sum()
             };
-            inland += (lost[i] * g.area[i]) as f64;
+            h.fill(&rain, &takes);
+            let (pools, pool) = pools(g, z, &h, &need);
+            let mut fill = h.bed.clone();
+            let mut out: Vec<[Out; 3]> = (0..n).map(|i| if sea[i] || pool[i] != NONE { [NO_WAY; 3] } else { h.out(i) }).collect();
+            for p in &pools {
+                p.cells.iter().for_each(|&c| fill[c as usize] = p.level);
+            }
+            // Look again if gorges were cut, or if lakes are lower than they were taken for.
+            let cut = pass < PASSES && cut_gorges(z, &pools, &h, &need, &fill, &out, |i| sea[i] || pool[i] != NONE, &mut bed);
+            if cut || pass == 1 && pools.iter().any(|p| p.exit.is_none()) {
+                seen = Some(fill);
+                continue;
+            }
+
+            // Lakes come right after the cell they spill to, or before all others in their hollow if they spill nowhere.
+            let turn = |p: &Pool| p.exit.map_or_else(|| p.cells.iter().map(|&c| 2 * h.rank[c as usize]).min().unwrap(), |s| 2 * h.rank[s as usize] + 1);
+            let mut turns: Vec<(u32, usize)> = pools.iter().enumerate().map(|(k, p)| (turn(p), k)).collect();
+            turns.sort_unstable();
+            let mut turns = turns.into_iter().peekable();
+            let mut order = Vec::with_capacity(h.ranked.len());
+            for (r, &i) in h.ranked.iter().enumerate() {
+                let r = 2 * (r as u32 + 1);
+                while let Some((_, k)) = turns.next_if(|t| t.0 <= r) {
+                    order.extend(&pools[k].cells);
+                }
+                if pool[i as usize] == NONE {
+                    order.push(i);
+                }
+            }
+            turns.for_each(|(_, k)| order.extend(&pools[k].cells));
+
+            let mut lake = vec![NONE; n];
+            let mut lakes = vec![];
+            for p in &pools {
+                p.cells.iter().zip(&p.to).for_each(|(&c, &to)| out[c as usize][0] = to);
+                if p.under.is_empty() {
+                    continue;
+                }
+                p.under.iter().for_each(|&c| lake[c as usize] = lakes.len() as u32);
+                let cells = p.cells.iter().copied().filter(|&c| lake[c as usize] == lakes.len() as u32).collect();
+                lakes.push(Lake { cells, mouth: p.cells[0], closed: p.exit.is_none(), level: p.level, floor: if p.exit.is_none() { p.floor.clone() } else { vec![] } });
+            }
+            for i in (0..n).filter(|&i| inlets[i]) {
+                lake[i] = lakes.len() as u32;
+                lakes.push(Lake { cells: vec![i as u32], mouth: i as u32, closed: false, level: sl, floor: vec![] });
+            }
+            let depth = (0..n).map(|i| if lake[i] == NONE { 0.0 } else { (fill[i] - z[i]).max(0.0) }).collect();
+
+            // Water, from the divides down. All of a lake's inflow has arrived by its first cell.
+            let mut q = rain.clone();
+            let (mut to_sea, mut evaporated, mut inland) = (0.0, 0.0, 0.0);
+            let (mut lake_evap, mut banks, mut plains, mut passes) = (vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]);
+            for &iu in order.iter().rev() {
+                let i = iu as usize;
+                let mut pass = q[i];
+                if pool[i] == NONE {
+                    let take = takes(i, pass);
+                    if !inlets[i] && pass > 0.0 {
+                        let all = want(i, pass);
+                        plains[i] = plain(i, pass);
+                        banks[i] = if all > 0.0 { plains[i] * (take / all) as f32 } else { plains[i] };
+                    }
+                    lake_evap[i] = (take * 1e3 / g.area[i] as f64) as f32;
+                    evaporated += take;
+                    pass -= take;
+                } else if pools[pool[i] as usize].cells[0] == iu {
+                    let p = &pools[pool[i] as usize];
+                    // Each cell under water gives off what the air takes up there, or the same part of it where less comes in.
+                    let most: f64 = p.under.iter().map(|&j| need[j as usize]).sum();
+                    let kept = if p.exit.is_none() { pass } else { most.min(pass) };
+                    // Only on a planet without a sea can water be left that neither flows on nor evaporates.
+                    let size: f64 = p.under.iter().map(|&j| g.area[j as usize] as f64).sum();
+                    for j in p.under.iter().map(|&j| j as usize) {
+                        lake_evap[j] = (if most > 0.0 { need[j] * kept / most * 1e3 / g.area[j] as f64 } else { kept * 1e3 / size }) as f32;
+                    }
+                    evaporated += kept;
+                    pass -= kept;
+                }
+                passes[i] = pass as f32;
+                for o in out[i].iter().filter(|o| o.share > 0.0 && o.to != NONE) {
+                    q[o.to as usize] += pass * o.share as f64;
+                    if sea[o.to as usize] {
+                        to_sea += pass * o.share as f64;
+                    }
+                }
+            }
+            // Share of each cell's water that ends in a lake.
+            let mut lost = vec![0f32; n];
+            for i in order.iter().map(|&i| i as usize) {
+                let ends = pool[i] != NONE && pools[pool[i] as usize].exit.is_none();
+                lost[i] = if ends { 1.0 } else { out[i].iter().filter(|o| o.share > 0.0).map(|o| o.share * lost[o.to as usize]).sum() };
+                inland += (lost[i] * g.area[i]) as f64;
+            }
+            let gorge = (0..n).map(|i| if sea[i] { 0.0 } else { (z[i] - fill[i]).max(0.0) }).collect();
+            let q = (0..n).map(|i| if sea[i] { 0.0 } else { q[i] as f32 }).collect();
+            return Rivers { order, out, fill, gorge, q, pass: passes, sea: sea.to_vec(), depth, lake, lakes, to_sea, evaporated, hold: vec![0.7; n], basin: vec![], lake_evap, plain: plains, banks, inland };
         }
-        let gorge = (0..n).map(|i| if wet(i) { 0.0 } else { (z[i] - fill[i]).max(0.0) }).collect();
-        (Rivers { order, out, fill, gorge, q, pass: passes, sea: sea.to_vec(), depth, lake, lakes, to_sea, evaporated, hold: vec![0.7; n], basin: vec![], lake_evap, plain, banks, inland }, changed)
+        unreachable!()
     }
 
     /// Share of each river's water that comes in the northern summer half of the year, given that share
@@ -443,11 +425,13 @@ impl Rivers {
     pub fn summer_flow(&self, g: &Grid, runoff: &[f32], share: &[f32]) -> Vec<f32> {
         let mut had: Vec<f32> = (0..g.n).map(|i| runoff[i] * share[i] * 1e-3 * g.area[i]).collect();
         let mut out = vec![0.5; g.n];
+        let mut mouth = vec![NONE; g.n];
+        self.lakes.iter().enumerate().for_each(|(k, l)| mouth[l.mouth as usize] = k as u32);
         for &iu in self.order.iter().rev() {
             let i = iu as usize;
             let mut s = if self.q[i] > 0.0 { sat(had[i] / self.q[i]) } else { share[i] };
-            if self.lake[i] != NONE && self.lakes[self.lake[i] as usize].cells[0] == iu {
-                let l = &self.lakes[self.lake[i] as usize];
+            if mouth[i] != NONE {
+                let l = &self.lakes[mouth[i] as usize];
                 let holds: f32 = l.cells.iter().map(|&j| self.depth[j as usize] * g.area[j as usize]).sum();
                 // Half a year's flow is what separates the seasons.
                 s = lerp(0.5, s, (-holds / (0.5 * self.q[i]).max(1e-6)).exp());
@@ -483,7 +467,7 @@ impl Rivers {
                 let d = (pass * LAKE_TRAP).min(room);
                 drop[i] += d;
                 pass -= d;
-                if l.closed && l.cells[0] == iu {
+                if l.closed && l.mouth == iu {
                     // Mud and salt that cannot leave level the lowest ground of the basin.
                     let floor = if l.floor.is_empty() { &l.cells } else { &l.floor };
                     if sorted {
@@ -569,10 +553,6 @@ impl Rivers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    thread_local! {
-        /// Most rounds that any drainage took in this test.
-        pub static MOST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
     /// Rivers on ground without valleys or swamps.
     fn rivers(g: &Grid, z: &[f32], sea: &[bool], sl: f32, runoff: &[f32], loss: &[f32]) -> Rivers {
         let none = vec![0.0; g.n];
@@ -733,8 +713,137 @@ mod tests {
             }
         }
         assert!(closed > 100, "only {closed} closed lakes");
-        eprintln!("rounds {} closed {closed} worst {worst:?}", MOST.get());
         assert!(worst.0 < 1.02, "cell {} of planet {} evaporates {} times what the air takes up", worst.2, worst.1, worst.0);
+    }
+
+    /// Forty rough planets full of hollows, some places wet and some dry, with rivers in valleys, so their water can lie below the shore
+    /// of a lake.
+    fn rough_planets(look: impl FnMut(&Grid, u32, &[f32], &Rivers, &World)) {
+        rough(0.6, 1.0, look);
+    }
+    struct World {
+        z: Vec<f32>,
+        run: Vec<f32>,
+        loss: Vec<f32>,
+    }
+    fn rough(height: f32, dry: f32, mut look: impl FnMut(&Grid, u32, &[f32], &Rivers, &World)) {
+        let g = Grid::new(4);
+        for seed in 0..40 {
+            let z: Vec<f32> = g.pos.iter().map(|&p| height + 1.6 * fbm(p * 5.0, seed, 4)).collect();
+            let valley: Vec<Valley> = g.pos.iter().map(|&p| Valley { cut: (0.4 * fbm(p * 9.0, seed ^ 5, 2)).max(0.0), gape: 0.1, scour: 0.0 }).collect();
+            let run: Vec<f32> = g.pos.iter().map(|&p| (0.25 + 0.9 * fbm(p * 3.0, seed ^ 91, 3)).max(0.0)).collect();
+            let loss: Vec<f32> = g.pos.iter().map(|p| dry * (0.2 + 1.8 * (1.0 - p.y * p.y))).collect();
+            let v = Rivers::new(&g, &z, &valley, &below(&z), 0.0, &run, &loss, &vec![0.0; g.n]);
+            // The water as the map shows it: on the ground, or deep in a canyon.
+            let top: Vec<f32> = (0..g.n).map(|i| if z[i] <= 0.0 { 0.0 } else { z[i] + v.depth[i] - v.gorge[i] }).collect();
+            look(&g, seed, &top, &v, &World { z, run, loss });
+        }
+    }
+
+    /// The last lakes to be fitted rose while the rivers that enter them stayed where they were, up to 79 m lower. No river may
+    /// climb to its lake.
+    #[test]
+    fn rivers_do_not_climb_into_lakes_that_have_grown() {
+        rough_planets(|g, seed, top, v, _| {
+            for i in (0..g.n).filter(|&i| !v.sea[i] && v.q[i] > 0.0) {
+                for o in v.out[i].iter().filter(|o| o.share > 0.0 && o.to != NONE) {
+                    let up = top[o.to as usize] - top[i];
+                    assert!(up < 1e-3, "a river of planet {seed} climbs {:.1} m", up * 1e3);
+                }
+            }
+        });
+    }
+
+    /// A growing lake left out the small lakes on its own floor and rose instead, up to 1.7 km above water right beside it. Water
+    /// runs down: whatever touches a closed lake must be at least as high as the lake.
+    #[test]
+    fn no_lake_stands_above_what_lies_beside_it() {
+        let mut shores = 0;
+        rough_planets(|g, seed, top, v, _| {
+            for (k, l) in v.lakes.iter().enumerate().filter(|(_, l)| l.closed) {
+                for &i in l.cells.iter().filter(|&&i| v.depth[i as usize] > 0.0) {
+                    for &j in g.nb(i as usize).iter().filter(|&&j| v.lake[j as usize] != k as u32) {
+                        let over = l.level - top[j as usize].max(v.fill[j as usize]);
+                        assert!(over < 1e-3, "a lake of planet {seed} stands {:.1} m above cell {j} beside it", over * 1e3);
+                        shores += 1;
+                    }
+                }
+            }
+        });
+        assert!(shores > 1000, "only {shores} shores were checked");
+    }
+
+    /// Lakes were once fitted to their water in rounds. Some that had overflowed in an early round stayed full to the brim although
+    /// too little reached them later. A lake must cover just the ground from which the air takes up what comes in.
+    #[test]
+    fn every_lake_is_as_large_as_its_water_allows() {
+        let (mut ends, mut heads) = (0, 0);
+        rough_planets(|g, seed, _, v, w| {
+            // Where the sea reaches inland, lakes keep its level.
+            for l in v.lakes.iter().filter(|l| l.level != 0.0) {
+                let comes = v.q[l.mouth as usize] as f64;
+                let need = |cells: &[u32]| cells.iter().map(|&i| (w.loss[i as usize] * 1e-3 * g.area[i as usize]) as f64).sum::<f64>();
+                let mut cells = l.cells.clone();
+                cells.sort_by(|&a, &b| w.z[a as usize].total_cmp(&w.z[b as usize]));
+                let (most, least) = (need(&cells), need(&cells[..cells.len() - 1]));
+                if l.closed {
+                    ends += 1;
+                    assert!(comes <= most * 1.0001 && comes >= least * 0.9999, "a lake of planet {seed} gets {comes} km3 and should get {least} to {most}");
+                } else {
+                    heads += 1;
+                    assert!(comes > most * 0.9999, "a lake of planet {seed} overflows with {comes} of {most} km3");
+                }
+            }
+        });
+        assert!(ends > 1000 && heads > 500, "{ends} lakes end rivers, {heads} feed them");
+    }
+
+    /// Water, mud and salt around lakes in valleys, and on planets without any sea, where all water must evaporate, even if the air
+    /// can hardly take it up.
+    #[test]
+    fn nothing_is_lost_around_lakes() {
+        for (height, dry) in [(0.6, 1.0), (3.0, 1.0), (3.0, 0.02)] {
+            let mut land = 0;
+            rough(height, dry, |g, seed, _, v, w| {
+                let mut place = vec![usize::MAX; g.n];
+                v.order.iter().enumerate().for_each(|(k, &i)| place[i as usize] = k);
+                for &i in &v.order {
+                    let i = i as usize;
+                    let ways: Vec<&Out> = v.out[i].iter().filter(|o| o.share > 0.0 && o.to != NONE).collect();
+                    assert!(ways.is_empty() || (ways.iter().map(|o| o.share).sum::<f32>() - 1.0).abs() < 1e-5);
+                    assert!(ways.iter().all(|o| v.sea[o.to as usize] || place[o.to as usize] < place[i]), "water runs in a circle on planet {seed}");
+                    assert!(!ways.is_empty() || v.lake[i] != NONE && v.lakes[v.lake[i] as usize].closed, "water vanishes on planet {seed}");
+                }
+                land += v.order.len();
+                assert_eq!(v.order.len(), v.sea.iter().filter(|s| !**s).count());
+                let fell: f64 = v.order.iter().map(|&i| (w.run[i as usize] * 1e-3 * g.area[i as usize]) as f64).sum();
+                assert!(((v.to_sea + v.evaporated) / fell - 1.0).abs() < 1e-5, "{} + {} of {fell} km3 are left", v.to_sea, v.evaporated);
+                let gone: f64 = (0..g.n).map(|i| (v.lake_evap[i] * 1e-3 * g.area[i]) as f64).sum();
+                assert!((gone / v.evaporated - 1.0).abs() < 1e-5, "{gone} of {} km3 evaporate somewhere", v.evaporated);
+                let mass: Vec<f64> = (0..g.n).map(|i| if v.sea[i] { 0.0 } else { g.area[i] as f64 }).collect();
+                let c = v.carry(g, &w.z, &mass, &mass);
+                let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>() + c.solution;
+                assert!((end / mass.iter().sum::<f64>() / 2.0 - 1.0).abs() < 1e-9, "{end} Gt are left on planet {seed}");
+            });
+            assert!((land == 40 * 2562) == (height > 2.0), "{land} cells of land");
+        }
+    }
+
+    /// Mud that a river brings to a small lake in a wide dry basin levels the lowest ground of the basin, not just the lake.
+    #[test]
+    fn mud_levels_the_floor_of_a_dry_basin() {
+        let g = Grid::new(5);
+        let z = island(&g, |x| if x < 1500.0 { 0.5 + x * 2e-4 } else if x < 2500.0 { 0.8 - (x - 1500.0) * 5e-4 } else { -2.0 });
+        let v = rivers(&g, &z, &below(&z), 0.0, &vec![0.05; g.n], &vec![3.0; g.n]);
+        let l = v.lakes.iter().filter(|l| l.closed).max_by_key(|l| l.floor.len()).unwrap();
+        assert!(l.floor.len() > 8 * l.cells.len(), "the basin has {} cells, its lake {}", l.floor.len(), l.cells.len());
+        let mass: Vec<f64> = (0..g.n).map(|i| if v.sea[i] { 0.0 } else { 0.05 * g.area[i] as f64 * RHO[SEDIMENT] }).collect();
+        let c = v.carry(&g, &z, &mass, &vec![0.0; g.n]);
+        // Rivers also drop mud on their way, so look at the lowest ground only.
+        let after = |i: u32| z[i as usize] + (c.drop[i as usize] / (g.area[i as usize] as f64 * RHO[SEDIMENT])) as f32 * REBOUND_SED;
+        let low = &l.floor[..2 * l.cells.len()];
+        let (least, most) = low.iter().map(|&i| after(i)).fold((9f32, 0f32), |(a, b), h| (a.min(h), b.max(h)));
+        assert!(most - least < 0.02, "the lowest ground is left with {:.0} m of relief", (most - least) * 1e3);
     }
 
     /// A river through a desert once watered nothing and lost nothing on its way.

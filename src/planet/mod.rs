@@ -23,6 +23,7 @@ mod shine;
 mod surface;
 mod glaciers;
 mod heat;
+mod hollows;
 pub mod space;
 mod tsunami;
 pub mod valleys;

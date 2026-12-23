@@ -47,10 +47,29 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ## Water
 
+### Lakes that stood above the water beside them
+- **Seen:** at the end of finished histories, one to three rivers still climbed 12–15 m. Checking every step instead of the last showed climbs in 5–9% of all steps.
+- **Cause:** which way water runs and how high lakes stand were worked out in turns until nothing changed. That often never happened. A growing lake left out the small lakes on its own floor and rose instead, up to 1.7 km above water right beside it. Two lakes could take turns: one overflowed into the other, which overflowed back. And a higher lake turns rivers away, gets less water, sinks, and draws them back, so one swung between 301 and 629 km³ a year. When the rounds ran out, whatever stood there was used.
+- **Fix:** no turns at all. The ground alone decides which way water runs. Hollows nest in larger hollows, and water runs from the divides down, fills them, spills and joins them, and is never taken back. The 120 km grid also became 3 to 6 times faster at this.
+- **Tests:** `no_lake_stands_above_what_lies_beside_it`, `rivers_do_not_climb_into_lakes_that_have_grown`, `every_lake_is_as_large_as_its_water_allows`, `rivers_never_climb` (now at every step)
+- **Lesson:** three repairs of the repeated rounds each removed one way to fail and left another. Someone asked whether the steps were in the ideal order and suggested going from the highest lake to the lowest. A second opinion that started from what the result must satisfy, not from the code, came to the same answer.
+
+### A repair that made rivers climb 1.3 km, and a test that approved
+- **Seen:** the first fix for the entry above passed its new test, and the climbs in a real history got worse.
+- **Cause:** it lifted closed lakes in canyons to the height of the ground around the canyon. The test compared the heights the code worked with, not those the map shows.
+- **Fix:** the test now measures the water's surface as the map draws it.
+- **Test:** `rivers_do_not_climb_into_lakes_that_have_grown`
+
+### A gorge that never reached the lake
+- **Seen:** right after lakes were rebuilt, a hollow 60 m deep did not drain through a 100 m gorge.
+- **Cause:** the gorge cut only the rim. The lake's floor just behind it became the next rim. The old repeated rounds had hidden this by cutting one cell further each time.
+- **Fix:** the gorge cuts back through the lake's floor as the lake falls.
+- **Test:** `overflowing_lakes_cut_a_way_out`
+
 ### A lake that evaporated 750 trillion metres a year
 - **Seen:** the program crashed at −1011 Myr, on the 120 km grid only, with one planet only.
 - **Cause:** a lake without an outlet was sized for the water that reached it when it was found. Closing one lake can send more water to the next, which was not looked at again and evaporated whatever arrived, however small it was. The vapour fell as rain on the same land, came back as a larger river, and so on to infinity.
-- **Fix:** each round compares every closed lake with the water that now arrives, and grows, merges or overflows it. The old rule evaporated up to 48 times what the air takes up; now 1.004 times at most.
+- **Fix:** first, every closed lake was compared again with the water that arrives. The old rule evaporated up to 48 times what the air takes up. Since lakes fill and spill in one pass (see above), it cannot happen at all.
 - **Test:** `lakes_never_evaporate_more_than_the_air_takes_up`
 - **Lesson:** suspicion fell first on the sand, the air and the grid's twelve pentagons. Copying the planet from just before the crash and printing every step found it.
 
@@ -181,6 +200,11 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** once, the whole quick suite stood still for ten minutes, using no processor time.
 - **Cause:** likely but not proven. The four tests that draw on the graphics card each opened its driver, all at the same moment, and all four were waiting inside it. Twelve more tries did not repeat it.
 - **Fix:** the tests share one connection to the card.
+
+### Half a script ran as commands
+- **Seen:** the build failed over a missing module just after all tests had passed.
+- **Cause:** a script written inside another script ended early at an inner end mark. The rest ran as shell commands in the project's own folder, and one of them deleted a line of source.
+- **Fix:** scripts that change code are written to a file and work on a copy. Git showed what had been touched.
 
 ### A copy with a bug in it was tested in place of the real code
 - **Cause:** a copy used for putting bugs back shared the project's build folder, so each tested the other's program.

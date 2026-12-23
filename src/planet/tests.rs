@@ -71,20 +71,19 @@ fn worst_climb(s: &Sim) -> (f32, usize) {
 }
 
 /// One river stretch in twenty once climbed, some by over a kilometre: up to the rims of closed basins.
-/// Checked at the end of a step, after erosion has changed the ground.
+/// Later a few climbed into lakes in one step of twenty, which a look at every 25th step missed.
+/// Checked at the end of each step, after erosion has changed the ground.
 #[test]
 fn rivers_never_climb() {
     let mut s = Sim::new(Params { level: 4, t_start: -3000.0, crust0: 0.8, ..Default::default() });
     let mut checked = 0;
     for k in 1..=600 {
         s.step();
-        if k % 25 == 0 {
-            let (rise, all) = worst_climb(&s);
-            assert!(rise < 3.0, "a river climbs {rise:.1} m at step {k}");
-            checked += all;
-        }
+        let (rise, all) = worst_climb(&s);
+        assert!(rise < 1.0, "a river climbs {rise:.1} m at step {k}");
+        checked += all;
     }
-    assert!(checked > 500, "only {checked} stretches were checked");
+    assert!(checked > 12_500, "only {checked} stretches were checked");
 }
 
 /// The ground of a moving plate looked rougher whenever its cells lined up with the grid, so shallow hollows and their

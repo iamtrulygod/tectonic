@@ -16,8 +16,8 @@ Numbers marked **tuned** were adjusted so the finished planet resembles today's 
 | 2 | Move the plates; open ridges, consume seafloor, collide continents | `kinematics.rs` |
 | 3 | Cool and stir the mantle; launch plumes | `mantle.rs` |
 | 4 | Make and rework crust; float it; pour in the ocean | `crust.rs` |
-| 5 | Climate, carbon, oxygen, sunlight on the ground; winds; water cycle; life | `climate.rs`, `carbon.rs`, `shine.rs`, `winds.rs`, `water.rs`, `life.rs` |
-| 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs` |
+| 5 | Sunlight on the ground; temperature; carbon, oxygen; winds; water cycle; life | `shine.rs`, `heat.rs`, `climate.rs`, `carbon.rs`, `winds.rs`, `water.rs`, `life.rs` |
+| 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `hollows.rs`, `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs` |
 | 7 | Impacts and what follows them | `impacts.rs`, `aftermath.rs`, `tsunami.rs` |
 | 8 | Every 5 Myr: rifting, new trenches, welding of stalled plates | `reorg.rs` |
 
@@ -72,14 +72,20 @@ its rim differently, and only the rim makes good the difference in rock. No whol
 
 ## Interior
 
-The mantle has one heat budget: radioactive decay of U, Th and K, plus core heat, minus surface loss
-(half-space cooling under oceans, conduction under continents, and melt transport when hot). Heat
-capacity is 7.2 × 10²⁷ J/K. It starts at a potential temperature of 1570 °C, inside the 150–250 K
-Archean excess of van Hunen & Moyen (2012). Checks: 47 ± 2 TW lost today
-([Davies & Davies 2010](https://se.copernicus.org/articles/1/5/2010/)) and ~1350 °C today
-([Herzberg et al. 2010](https://ui.adsabs.harvard.edu/abs/2010E&PSL.292...79H)).
+The inside keeps one account of heat: what it started with, plus radioactivity and impacts, minus what leaves through the surface.
+A test adds it up. Over a history the total falls by about 3.0 × 10³⁰ J: 4.7 are made by radioactivity (uranium, thorium and potassium), 0.01 stay in
+the rock after impacts, and 7.8 leave.
 
-Two layers of temperature anomaly ride on top of it. Slabs cool them; thick, slow plates insulate them;
+- **Heat leaves** through the sea floor as plates cool, through continents by conduction, and with melt while the mantle is hot. All of it
+  reaches the surface. Checks: [47 ± 2 TW lost today](https://se.copernicus.org/articles/1/5/2010/) (Davies & Davies 2010) and ~1350 °C
+  [at the top of the mantle today](https://ui.adsabs.harvard.edu/abs/2010E&PSL.292...79H) (Herzberg et al. 2010).
+- **A plate that sinks** takes its cold down with it. That is not a second loss: the heat left through the sea floor while the plate cooled.
+- **The core** is a store of its own. It warms the mantle from below, faster the more the two differ and the runnier the rock between them is, and
+  cools as it does. It gives 7 to 8 TW today; [published estimates](https://en.wikipedia.org/wiki/Earth%27s_internal_heat_budget) run from 5 to 15. How
+  strongly it is tied to the mantle, and how hot it started, are **tuned** within what is published.
+- **The start** is a potential temperature of 1570 °C, inside the 150–250 K Archean excess of van Hunen & Moyen (2012).
+
+Two layers of temperature anomaly ride on top of the mantle's mean. Slabs cool them; thick, slow plates insulate them;
 buoyancy drives a flow that drags the plates and lifts or lowers the surface. Plumes rise from hot
 lower mantle. A plume head can erupt a large igneous province, about one per 20–30 Myr
 (Ernst & Buchan 2001; see also [this review of large igneous provinces](https://mantleplumes.awh.durham.ac.uk/WebDocuments/Bryan2010.pdf)),
@@ -115,8 +121,7 @@ little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpa
 
 ## Air, ocean and life
 
-- **Temperature** by latitude comes from a one-dimensional energy-balance model with ice-albedo feedback
-  (North 1975 †) and a brightening Sun (Gough 1981 †). It can fall into a snowball and get stuck there.
+- **Temperature** comes from one balance of heat over the whole map, described [below](#heat-at-the-surface).
 - **Absolute zero** can be neared but not reached. Around today's temperatures the heat a planet radiates grows in a
   [straight line](https://ui.adsabs.harvard.edu/abs/2018PNAS..11510293K), because warmer air holds more water vapour (Koll & Cronin 2018), and
   that line would carry on below 0 K. So from about −41 °C down (sooner under a thick greenhouse) the model follows the fourth power of the
@@ -143,6 +148,39 @@ little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpa
   [about 1 m of ocean per billion years](https://arxiv.org/html/2512.09844v1). It was faster before the air had oxygen.
   Published totals run from 0.13 to 2 oceans; the model loses 0.16–0.19.
 
+### Heat at the surface
+
+Every place keeps part of its sunlight, radiates to space, and trades heat with its neighbours (`heat.rs`). So the surface as a whole has
+only the sunlight it keeps, what comes from inside, and what space gets. On a settled planet these agree to about 0.01 W/m² out of 228. The method is the
+two-dimensional energy balance of North, Mengel & Short (1983 †), still [used for ice ages](https://gmd.copernicus.org/articles/14/2843/2021/)
+(Ziegler & Rehfeld 2021), with more ways for heat to travel:
+
+| Heat moves by | How |
+|---|---|
+| Storms and the ocean | from warm places to cold neighbours, in proportion to the difference |
+| Prevailing winds | they sweep warm or cold air along, so west coasts beside a mild sea are mild and east coasts are not |
+| Vapour | evaporation takes heat from one place, and rain gives it back wherever the vapour ends up |
+
+What one place loses its neighbour gains; a test finds less than a millionth of the heat that moves missing. The Sun is brighter with time (Gough 1981 †), and
+ice sends light back, so the planet can fall into a snowball and get stuck there. Bare, dry ground is warmer than the air
+above it and moist forest is not; that difference is added last.
+
+The seasons are one yearly wave around the mean. Its height and delay follow from how much heat the ground can store: little on land, much at sea, and
+little again once sea ice cuts the water off from the air.
+
+Four constants (mixing, the depth of moving air, and the stores of sea and land) were **fitted** to today's Earth. For that, a test builds a rough map of the
+real continents and lets the model work out its climate. The figures for the real places are from memory (†).
+
+| Typical error | One temperature per latitude (before) | Heat balance (now) |
+|---|---|---|
+| Yearly mean at 41 places | 5.3 °C | 4.8 °C |
+| Half the summer–winter difference there | 4.8 °C | 3.0 °C |
+| Mean by latitude | 8.3 °C | 5.0 °C |
+
+The largest misses are around the North Atlantic, up to 13 °C too cold at Bergen, because no ocean current is modelled. The planet as a whole comes out at 14.4 °C.
+Left out: the heat that ice takes to melt and gives back as it freezes, and the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
+Rivers report what their lakes evaporate one step late.
+
 ## Winds and the water cycle
 
 **Circulation cells.** Each hemisphere has a Hadley, a Ferrel and a polar cell, which give trade winds,
@@ -159,7 +197,7 @@ its length is extrapolated to 12.5 hours at 4 Ga (†).
 the two halves of an average year, a northern summer and a northern winter. The line where the trades meet
 strays 6° into the summer half over sea and up to 26° over a wide continent. Trades that cross the equator to
 reach it are turned by the spin, and that is the south-west monsoon. Outside the tropics, land also warms and
-cools more than sea, so air is drawn onto continents in summer and flows off them in winter. The two
+cools more than sea, so air is drawn onto continents in summer and flows off them in winter. The pull follows the season's temperatures from the heat balance. The two
 effects cover separate latitudes, so no monsoon is counted twice. Their strengths are **tuned**.
 
 **Vapour** evaporates from sea, soil, plants and lakes, travels with the winds and storms, and rains out more
@@ -256,8 +294,8 @@ changes plants' need for water.
 | Rock weathers faster under plants, which takes up CO₂ | cools | lasting; set by the carbon cycle |
 | Carbon buried by plants and algae | cools | lasting; same CO₂ account |
 | Oxygen ends the early methane greenhouse | cools | up to 11 W/m², while there is oxygen |
-| Dark leaves, and trees that stand above the snow | warm | grass instead of forest cools the planet by 1.8 °C (`shine.rs`) |
-| Evaporation from leaves, and air stirred by trees | cool the ground, not the planet | 0.6 °C of that comes back, all of it on land |
+| Dark leaves, and trees that stand above the snow | warm | all paths but CO₂ together: grass instead of forest cools the planet by 0.5 °C |
+| Evaporation from leaves, and air stirred by trees | cool the ground, not the planet | the heat comes out where the vapour rains |
 | Clouds from evaporated water | cool a little | follow the humidity of the air |
 | Clouds seeded by algae | cool | 1.7 W/m², about 0.8 °C, since 659 Ma |
 
@@ -269,13 +307,12 @@ changes plants' need for water.
   (23–26% in a MODIS study known only from a search summary, †), open snow 70% (†). How much of that reaches space follows the one-layer sky of
   [Donohoe & Battisti 2011](https://atmos.uw.edu/~david/Donohoe_Battisti_Albedo.pdf). Moss, microbial crust and wet rock are assumed to be dark too.
 - **Clouds** over land follow the humidity that the water cycle works out. They send sunlight back and keep about half as much heat in (†).
-- **Ground.** Sunlight that evaporates water does not warm the ground. The amounts come from the water cycle, so nothing is counted twice.
-  Winds share the difference out over ~800 km.
+- **Ground.** Sunlight that evaporates water does not warm the ground. The amounts come from the water cycle, and the heat goes with the vapour, so nothing
+  is counted twice.
 - **Check.** [Davin & de Noblet-Ducoudré 2010](https://boris-portal.unibe.ch/entities/publication/f4f6e10a-0235-49ff-9291-d0fad3dc0bbd) turned every forest into grass
   in a full climate model. Their planet cooled by 1.0 °C (reflection −1.36, evaporation +0.24, stirring +0.29), the tropics warmed by 0.5–1 °C and
-  the far north cooled by up to 3–4. Here a planet with evenly spread land cools by 1.2 °C, warms by 1.1 °C in the tropics and cools by 2.1 °C beyond 50°.
-  The strength of the stirring is taken from them; the rest is not fitted. On finished planets, where forest covers only what can grow it, the same swap gives
-  −0.5 to −1.1 °C.
+  the far north cooled by up to 3–4. The same swap on the rough map of today's Earth cools the planet by 0.5 °C, warms the tropics by 0.6 and cools what lies beyond 50° by 1.3.
+  So the pattern is right and the far north responds too weakly. The strength of the stirring is taken from them; the rest is not fitted.
 - **Algae** give off a gas that seeds clouds, worth [1.7 W/m²](https://acp.copernicus.org/articles/18/10177/2018/) (Fiddes et al. 2018) to 2.
   [Goldblatt & Zahnle 2011](https://arxiv.org/pdf/1105.5425.pdf) put the most it could be at 7–22. Bacteria are taken to seed none, which is not certain.
 - **Left out** as too small or too uncertain: particles given off by forests ([about 0.1 W/m²](https://pmc.ncbi.nlm.nih.gov/articles/PMC5764971)), and methane from swamps.
@@ -303,20 +340,31 @@ Storms, single floods and spells of bad years are only present as averages.
 
 **Runoff** is whatever rain the land does not evaporate.
 
-**Drainage** crosses the actual terrain, found by flooding inland from the coast (Barnes et al. 2014 †). A
-cell shares its water among up to three lower neighbours in proportion to slope⁴, so rivers gather in
-valleys and split on plains and deltas.
+**Drainage** follows the river beds from higher to lower ground. A cell shares its water among up to three lower neighbours in
+proportion to slope⁴, so rivers gather in valleys and split on plains and deltas.
 
-**Lakes** fill hollows. If evaporation over the full lake would exceed the inflow, the lake shrinks until the two
-match and nothing flows out, the balance that decides whether a basin stays closed in
-[Garcia-Castellanos 2006](https://repository.geologyscience.ru/bitstreams/84da8504-461d-4747-aeaa-a2bb2fc63429/download).
+**Lakes** fill hollows, and hollows lie inside larger ones: two that share a rim are both part of the hollow around them. That
+tree is built from the ground alone, as in the [depression hierarchy](https://esurf.copernicus.org/articles/8/431/2020/) of Barnes, Callaghan
+& Wickert (2020). Water then runs from the divides down and only ever adds up, as in their
+[Fill-Spill-Merge](https://esurf.copernicus.org/articles/9/105/2021/) (2021), but with evaporation in place of a lake's volume:
+
+- A lake spreads to whatever ground is lowest next until the air takes up as much as flows in. Then nothing flows out, the balance that decides
+  whether a basin stays closed in [Garcia-Castellanos 2006](https://repository.geologyscience.ru/bitstreams/84da8504-461d-4747-aeaa-a2bb2fc63429/download).
+- If more comes in than the full lake evaporates, the rest spills over the lowest point of the rim and runs on, perhaps into the next hollow.
+- When the lakes on all sides of a rim are full, they join into one.
+
+No lake acts back on the rivers above it, so nothing has to be repeated until it settles. The one thing that ground cannot tell is how steep
+the way down to a lake looks, because that depends on its level. The first pass takes every hollow for full; if some are not, a second
+pass uses the levels it found.
+
 Closed basins keep all their mud and salt, which level their lowest ground. A lake that overflows cuts a gorge up to 100 m deep
-through its rim (assumed), so shallow hollows drain and become plains. So does a lake that rivers fill with mud.
+through its rim (assumed) and back into its own floor, so shallow hollows drain and become plains. So does a lake that rivers fill with
+mud. New gorges need one more pass.
 
-**Rivers only run downhill.** Closed lakes and gorges change where water goes, so the drainage is worked out again around
-them until nothing changes. A river can end in a lake that never overflows, like the Volga in the Caspian. A full lake feeds one river
+**Rivers only run downhill.** A river can end in a lake that never overflows, like the Volga in the Caspian. A full lake feeds one river
 at its outlet, as Lake Victoria feeds the Nile. Where a river runs below the ground around it, the *Place* tab gives the depth and width of
-its valley. A test follows every river on a simulated planet from cell to cell and checks that its water never rises.
+its valley. Tests follow every river from cell to cell, at every step of a history and on 40 planets full of hollows, and check that
+its water never rises. They also check that each lake is exactly as large as its water allows.
 
 **Sea** is only water joined to the ocean. A hollow below sea level that the ocean cannot reach is land, with a lake
 if enough rain falls. Straits are often narrower than a cell, so a low neck of land one cell wide does not cut a sea off.
@@ -368,6 +416,8 @@ A river never cuts below the slope it needs to move its mud (assumed). Each wall
 Colorado Plateau retreat by [0.5–6.7](https://en.wikipedia.org/wiki/Scarp_retreat). A canyon therefore forms where land rises or a river
 crosses dry high ground, widens, and disappears when the ground around it has worn down. In a test, a river like the Colorado
 crosses a plateau 2.2 km high for 6 million years and must cut a canyon 0.9–2.1 km deep and 8–32 km wide. The Grand Canyon is 1.6 km deep and 16–29 km wide.
+
+Where the land sinks, the drowned end of a valley silts up within about a million years (assumed).
 
 Rivers follow the floors of their valleys, so they can **hold their course** through land that rises across them, as the Indus and the
 Brahmaputra did. If it rises faster than they cut, it dams or turns them. Canyons have no floodplain; wide valleys do.
@@ -485,7 +535,7 @@ in detail (`aftermath.rs`), then passes each step their true average. What stays
   [soot](https://pmc.ncbi.nlm.nih.gov/articles/PMC5594694) or [sulfur](https://ui.adsabs.harvard.edu/abs/2017GeoRL..44..419B/abstract),
   so each gets a third (†). Dust grows with the strike's energy, sulfur with the salt beds and limestone it hits, and soot with the forest there
   is to burn. Beyond a Chicxulub more dirt adds little: it clumps and falls faster, as 35,000 Tg of soot did against 15,000.
-- **Cold.** The same energy balance that sets the climate runs through those years in steps of three months. The sea cools from the top and mixes ever
+- **Cold.** A simpler balance, by latitude only, runs through those years in steps of three months. It starts from the climate of the moment and gives how much colder each latitude gets. The sea cools from the top and mixes ever
   deeper; once its surface is as cold as the deep, the whole ocean has to cool. Land has no such store and gets far colder.
   Published models find 15–27 °C of cooling. This one was set to land between them, by how deep the warm water reaches.
 - **Snowballs.** A cold planet may not recover, because ice reflects the sunlight that should melt it.
