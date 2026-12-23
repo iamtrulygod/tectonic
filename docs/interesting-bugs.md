@@ -60,6 +60,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** the test now measures the water's surface as the map draws it.
 - **Test:** `rivers_do_not_climb_into_lakes_that_have_grown`
 
+### A dry basin that filled with sea every other step
+- **Seen:** right after lakes were rebuilt, all tests passed, but on one planet of six a quarter of all lake area lasted a single step.
+- **Cause:** a wide basin with its floor up to 900 m below the sea, and a river valley through its rim. When the valley's floor lay just below sea level, the new code let the sea run through and fill the basin. The flooded valley silted up, the basin was dry again, and the river cut the valley anew.
+- **Fix:** the sea backs up into valleys but does not run through them into basins. Whether ground below sea level is sea is decided in one place only.
+- **Test:** `a_valley_does_not_let_the_sea_into_a_dry_basin`
+- **Lesson:** the first suspicion was the number of passes, which changed from step to step. Running the old code and four variants on the very same terrain ruled that out in minutes.
+
 ### A gorge that never reached the lake
 - **Seen:** right after lakes were rebuilt, a hollow 60 m deep did not drain through a 100 m gorge.
 - **Cause:** the gorge cut only the rim. The lake's floor just behind it became the next rim. The old repeated rounds had hidden this by cutting one cell further each time.

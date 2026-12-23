@@ -300,8 +300,7 @@ impl Rivers {
         for pass in 1.. {
             let mut h = Hollows::new(g, z, &bed, sea, sl, &need, seen.as_deref());
             // Floodplains take water from the river, so a river through a desert dwindles. Canyons have none, wide valleys do.
-            // Swamps stay wet all year. Where the sea reaches inland, all ground is under water.
-            let inlet = |i: usize| z[i] < h.bed[i];
+            // Swamps stay wet all year.
             let wide: Vec<(f32, f32)> = (0..n)
                 .map(|i| {
                     let walls = 2.0 * (z[i] - bed[i]) / (valley[i].gape * g.dx).max(2.0);
@@ -310,16 +309,7 @@ impl Rivers {
                 .collect();
             let plain = |i: usize, p: f64| (wide[i].0 * (p as f32).powf(0.4)).min(0.5) * wide[i].1;
             let want = |i: usize, p: f64| (WET_TIME * plain(i, p) + soak[i]) as f64 * need[i];
-            let inlets: Vec<bool> = (0..n).map(|i| !sea[i] && inlet(i)).collect();
-            let takes = |i: usize, p: f64| {
-                if p <= 0.0 {
-                    0.0
-                } else if inlets[i] {
-                    p.min(need[i])
-                } else {
-                    p * (1.0 - (-want(i, p) / p).exp())
-                }
-            };
+            let takes = |i: usize, p: f64| if p > 0.0 { p * (1.0 - (-want(i, p) / p).exp()) } else { 0.0 };
             h.fill(&rain, &takes);
             let (pools, pool) = pools(g, z, &h, &need);
             let mut fill = h.bed.clone();
@@ -362,10 +352,6 @@ impl Rivers {
                 let cells = p.cells.iter().copied().filter(|&c| lake[c as usize] == lakes.len() as u32).collect();
                 lakes.push(Lake { cells, mouth: p.cells[0], closed: p.exit.is_none(), level: p.level, floor: if p.exit.is_none() { p.floor.clone() } else { vec![] } });
             }
-            for i in (0..n).filter(|&i| inlets[i]) {
-                lake[i] = lakes.len() as u32;
-                lakes.push(Lake { cells: vec![i as u32], mouth: i as u32, closed: false, level: sl, floor: vec![] });
-            }
             let depth = (0..n).map(|i| if lake[i] == NONE { 0.0 } else { (fill[i] - z[i]).max(0.0) }).collect();
 
             // Water, from the divides down. All of a lake's inflow has arrived by its first cell.
@@ -377,7 +363,7 @@ impl Rivers {
                 let mut pass = q[i];
                 if pool[i] == NONE {
                     let take = takes(i, pass);
-                    if !inlets[i] && pass > 0.0 {
+                    if pass > 0.0 {
                         let all = want(i, pass);
                         plains[i] = plain(i, pass);
                         banks[i] = if all > 0.0 { plains[i] * (take / all) as f32 } else { plains[i] };
@@ -779,8 +765,7 @@ mod tests {
     fn every_lake_is_as_large_as_its_water_allows() {
         let (mut ends, mut heads) = (0, 0);
         rough_planets(|g, seed, _, v, w| {
-            // Where the sea reaches inland, lakes keep its level.
-            for l in v.lakes.iter().filter(|l| l.level != 0.0) {
+            for l in &v.lakes {
                 let comes = v.q[l.mouth as usize] as f64;
                 let need = |cells: &[u32]| cells.iter().map(|&i| (w.loss[i as usize] * 1e-3 * g.area[i as usize]) as f64).sum::<f64>();
                 let mut cells = l.cells.clone();
@@ -844,6 +829,24 @@ mod tests {
         let low = &l.floor[..2 * l.cells.len()];
         let (least, most) = low.iter().map(|&i| after(i)).fold((9f32, 0f32), |(a, b), h| (a.min(h), b.max(h)));
         assert!(most - least < 0.02, "the lowest ground is left with {:.0} m of relief", (most - least) * 1e3);
+    }
+
+    /// The sea once ran through any valley that reached just below its level, and filled a dry basin behind it. The valley then silted up,
+    /// and the basin was dry again in the next step.
+    #[test]
+    fn a_valley_does_not_let_the_sea_into_a_dry_basin() {
+        let g = Grid::new(5);
+        let z = island(&g, |x| if x < 1200.0 { -0.4 + x * 1e-4 } else if x < 2000.0 { 0.2 } else { -2.0 });
+        let sea = super::super::crust::reached(&g, &z, 0.0);
+        let lake = |bed: f32| {
+            let valley: Vec<Valley> = z.iter().map(|&z| Valley { cut: (z - bed).max(0.0), gape: 0.1, scour: 0.0 }).collect();
+            let v = Rivers::new(&g, &z, &valley, &sea, 0.0, &vec![0.1; g.n], &vec![2.0; g.n], &vec![0.0; g.n]);
+            let wide = v.lakes.iter().max_by_key(|l| l.cells.len()).unwrap();
+            assert!(wide.closed && wide.level < -0.2, "the basin's lake stands at {:.0} m", wide.level * 1e3);
+            wide.level
+        };
+        let (above, below) = (lake(0.01), lake(-0.01));
+        assert!((above - below).abs() < 0.02, "a few metres of valley should not matter: {above} and {below} km");
     }
 
     /// A river through a desert once watered nothing and lost nothing on its way.

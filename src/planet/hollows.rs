@@ -76,27 +76,29 @@ impl<'a> Hollows<'a> {
     pub fn new(g: &'a Grid, z: &[f32], bed: &[f32], sea: &'a [bool], sl: f32, need: &[f64], seen: Option<&[f32]>) -> Self {
         let n = g.n;
         let mut bed = bed.to_vec();
-        // The sea reaches into valleys that lie below its level.
-        let mut ranked: Vec<u32> = vec![];
-        let mut rank = vec![u32::MAX; n];
+        // The sea backs up into valleys that lie below its level, but does not run through them into basins: whatever ground it
+        // floods is sea already.
+        let mut far = vec![u32::MAX; n];
         let mut coast: Vec<u32> = (0..n as u32).filter(|&i| sea[i as usize]).collect();
-        coast.iter().for_each(|&i| (rank[i as usize], bed[i as usize]) = (0, sl));
-        while !coast.is_empty() {
+        coast.iter().for_each(|&i| (far[i as usize], bed[i as usize]) = (0, sl));
+        for step in 1.. {
             let mut next = vec![];
             for &i in &coast {
                 for &j in g.nb(i as usize) {
-                    if rank[j as usize] == u32::MAX && bed[j as usize] <= sl {
+                    if far[j as usize] == u32::MAX && bed[j as usize] <= sl && z[j as usize] > sl {
                         next.push(j);
-                        ranked.push(j);
-                        (rank[j as usize], bed[j as usize]) = (ranked.len() as u32, sl);
+                        (far[j as usize], bed[j as usize]) = (step, sl);
                     }
                 }
             }
+            if next.is_empty() {
+                break;
+            }
             coast = next;
         }
-        let first = ranked.len();
-        ranked.extend((0..n as u32).filter(|&i| rank[i as usize] == u32::MAX));
-        ranked[first..].sort_unstable_by(|&a, &b| bed[a as usize].total_cmp(&bed[b as usize]).then(a.cmp(&b)));
+        let mut ranked: Vec<u32> = (0..n as u32).filter(|&i| !sea[i as usize]).collect();
+        ranked.sort_unstable_by(|&a, &b| bed[a as usize].total_cmp(&bed[b as usize]).then(far[a as usize].cmp(&far[b as usize])).then(a.cmp(&b)));
+        let mut rank = vec![0; n];
         ranked.iter().enumerate().for_each(|(k, &i)| rank[i as usize] = k as u32 + 1);
 
         let mut s = Hollows {
