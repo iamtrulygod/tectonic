@@ -139,6 +139,8 @@ pub(super) fn carve(g: &Grid, v: &Rivers, old: &[Valley], w: &Work) -> (Vec<Vall
             cut += net * (1.0 / (0.5 * start.gape).max(0.02) - 1.0);
         }
         let mut n = Valley { cut: cut.clamp(0.0, (z - low.min(base)).max(0.0)), ..start };
+        // Where the land has sunk, what now lies below the river's mouth is a drowned valley, and silts up like any under water.
+        n.cut -= (down - (z - n.cut)).clamp(0.0, n.cut) * (1.0 - keep);
         // Walls retreat, and slide where they are too steep.
         let back = 2.0 * WALLS * w.soft[i] * sat(n.depth() / 0.2) * w.dt / g.dx;
         n.gape = (n.gape + back).max(2.0 * n.depth() / (STEEP * g.dx)).min(1.0);
@@ -302,6 +304,19 @@ mod tests {
         // Once it is full, nothing is left of it, or the next river there would start out in a valley of its width.
         (0..80).for_each(|_| s.step(0.5, 0.05, None, 0.0));
         assert!(s.valley[top].cut < 0.03 && s.valley[top].gape < 0.02, "a filled canyon left {:?}", s.valley[top]);
+    }
+
+    /// Where a high plateau sank, its canyons kept their depth, and their floors came to lie up to a kilometre below the sea.
+    #[test]
+    fn canyons_in_sinking_land_do_not_stay_below_the_sea() {
+        let mut s = Land::new(5, |x| if x < 1500.0 { 2.3 - x * 1e-4 } else { -0.2 }, |_| 0.05);
+        (0..12).for_each(|_| s.step(0.5, 0.04, None, 0.0));
+        let deepest = s.valley.iter().map(|v| v.cut).fold(0.0, f32::max);
+        assert!(deepest > 1.0, "no canyon to sink: {deepest} km");
+        (0..s.g.n).filter(|&i| !s.sea[i]).for_each(|i| s.z[i] -= 1.8);
+        (0..8).for_each(|_| s.step(0.5, 0.002, None, 0.0));
+        let floor = (0..s.g.n).filter(|&i| !s.sea[i]).map(|i| s.z[i] - s.valley[i].cut).fold(f32::MAX, f32::min);
+        assert!(floor > -0.05, "a canyon floor lies {:.2} km below the sea", -floor);
     }
 
     /// A range that rises across a river once always turned it aside. A river that cuts faster than the land rises
