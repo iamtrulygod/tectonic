@@ -11,9 +11,18 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **A formula used outside the range it was fitted to** turns round and pushes the wrong way (evaporation, heat loss, ground heat).
 - **Whatever is not counted leaks.** Mass, water and now heat each have an account with a test, and each account found bugs nobody had seen.
 - **The first explanation is often wrong.** Several bugs below had two plausible causes that were real but small. Measure before believing.
+- **A right total can hide wrong places.** Rain on land averaged a perfect 0.8 m while mountains drowned and lowlands dried out. Check places too.
 - **A test that has never failed proves nothing.** Put the bug back and see whether the test notices.
 
 ## Heat
+
+### A desert that heated itself
+- **Seen:** the four-billion-year test failed on one bound of 35: some place had been 11.9 °C off its surroundings, where 9 is the limit. The climate had just become drier.
+- **Cause:** dry ground is warmer because it spends no heat on evaporation. That saving was worked out from how much water air *this warm* could take up, so warmth raised the
+  saving and the saving raised the warmth. A dry supercontinent on the equator reached 43 °C as a yearly mean and claimed 157 W/m² where the sun left 85.
+- **Fix:** ground cannot save more heat than it gets. Today's Sahara claims 72 of 110 W/m² and is not affected.
+- **Test:** `dry_ground_saves_no_more_heat_than_the_sun_brings`
+- **Lesson:** widening the limit from 9 to 12 would have made the test pass and kept the bug.
 
 ### The mantle was warmed by a core that never cooled
 - **Seen:** nothing looked wrong. Someone asked where the heat goes.

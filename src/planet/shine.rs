@@ -96,11 +96,13 @@ impl Place {
     }
     pub fn shine(&self) -> Shine {
         let (ground, over) = (self.cover.reflects(self.rain / self.need.max(0.02)), cloud(self.damp));
-        let [kept, ..] = self.budget();
+        let [kept, lost, _] = self.budget();
+        // What usual land would spend on evaporation here. Warm air could take up more, but the sun must pay for it.
+        let usual = (LATENT * WET * self.need).min((kept - lost).max(0.0));
         Shine {
             glare: sky(ground, over).0 - sky(LAND, CLOUD).0,
             kept: BLANKET * (over - CLOUD),
-            dries: LATENT * (WET * self.need - self.evap) + SPREAD * STIR * (WOOD - self.cover.wood) * (kept / SUNNY).min(1.5),
+            dries: usual - LATENT * self.evap + SPREAD * STIR * (WOOD - self.cover.wood) * (kept / SUNNY).min(1.5),
         }
     }
 }
@@ -252,6 +254,25 @@ mod tests {
     use super::*;
     use crate::planet::earth;
     use crate::planet::life::Biota;
+
+    /// Dry ground is warmer because it spends no heat on evaporation. That heat was once worked out from how warm the ground already was, so a
+    /// dry supercontinent on the equator warmed itself to 43 C, with 157 W/m^2 where the sun left 85.
+    #[test]
+    fn dry_ground_saves_no_more_heat_than_the_sun_brings() {
+        let bare = Cover { wood: 0.0, herb: 0.0, moss: 0.0, mats: 0.0, ..Default::default() };
+        let desert = |temp: f32| Place { cover: bare, sun: 390.0, temp, snow: 0.0, damp: 0.2, rain: 0.005, need: water::demand(temp, 17.0), evap: 0.005 };
+        let mut last = 0.0;
+        for t in 0..60 {
+            let p = desert(t as f32);
+            let ([kept, lost, _], still) = (p.budget(), SPREAD * STIR * WOOD * 1.5);
+            assert!(p.shine().dries <= kept - lost + still, "at {t} C dry ground saves {} of {} W/m2", p.shine().dries, kept - lost);
+            last = p.shine().dries;
+        }
+        assert!(last > 40.0, "a hot desert must still be warmer than wet land: {last}");
+        // The Sahara lies well within its means.
+        let p = desert(28.0);
+        assert!((p.shine().dries - LATENT * (WET * p.need - p.evap)).abs() < SPREAD, "{p:?}");
+    }
 
     #[test]
     fn winds_even_out_warmth_and_lose_none() {

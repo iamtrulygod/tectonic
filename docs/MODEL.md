@@ -314,7 +314,8 @@ changes plants' need for water.
   [Donohoe & Battisti 2011](https://atmos.uw.edu/~david/Donohoe_Battisti_Albedo.pdf). Moss, microbial crust and wet rock are assumed to be dark too.
 - **Clouds** over land follow the humidity that the water cycle works out. They send sunlight back and keep about half as much heat in (†).
 - **Ground.** Sunlight that evaporates water does not warm the ground. The amounts come from the water cycle, and the heat goes with the vapour, so nothing
-  is counted twice.
+  is counted twice. Dry ground is warmer by what it saves
+  this way, but it cannot save more heat than the sun leaves it.
 - **Check.** [Davin & de Noblet-Ducoudré 2010](https://boris-portal.unibe.ch/entities/publication/f4f6e10a-0235-49ff-9291-d0fad3dc0bbd) turned every forest into grass
   in a full climate model. Their planet cooled by 1.0 °C (reflection −1.36, evaporation +0.24, stirring +0.29), the tropics warmed by 0.5–1 °C and
   the far north cooled by up to 3–4. The same swap on the rough map of today's Earth cools the planet by 0.5 °C, warms the tropics by 0.6 and cools what lies beyond 50° by 1.3.
