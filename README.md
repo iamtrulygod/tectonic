@@ -22,7 +22,7 @@ The first build takes a few minutes. After that, `target\release\tectonic.exe` s
 ## Use it
 
 The planet is computed from 4.0 Ga forward while you watch. The whole history takes about
-10 to 15 minutes at the default 120 km grid, or 2 minutes at 240 km, on a four-core desktop from 2012. You can look at any earlier
+10 to 15 minutes at the default 120 km grid, or 3 minutes at 240 km, on a four-core desktop from 2012. You can look at any earlier
 moment while the rest is still being computed.
 
 | To do this | Do that |
@@ -63,4 +63,5 @@ the map flickers in each.
 | `src/app.rs`, `src/charts.rs`, `src/section.rs` | The window |
 
 `cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on
-the 240 and 120 km grids, which takes much longer.
+the 240 and 120 km grids, which takes much longer. The one on the 120 km grid currently fails two of its
+35 limits, because rivers wear that grid down too fast; see "What does not match" in `docs/MODEL.md`.
