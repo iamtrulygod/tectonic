@@ -67,7 +67,8 @@ pub(super) struct Shine {
     /// neither does it cool the sea.
     pub dries: f32,
 }
-/// `snow` is the share of the year with snow, `need` what the air could take up and `evap` what it got, m/yr.
+/// `snow` is the share of the year with snow, `need` what the air could take up, `normal` the same if the ground were no warmer than the
+/// air, and `evap` what it got, m/yr.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Place {
     pub cover: Cover,
@@ -77,6 +78,7 @@ pub(super) struct Place {
     pub damp: f32,
     pub rain: f32,
     pub need: f32,
+    pub normal: f32,
     pub evap: f32,
 }
 impl Place {
@@ -97,8 +99,8 @@ impl Place {
     pub fn shine(&self) -> Shine {
         let (ground, over) = (self.cover.reflects(self.rain / self.need.max(0.02)), cloud(self.damp));
         let [kept, lost, _] = self.budget();
-        // What usual land would spend on evaporation here. Warm air could take up more, but the sun must pay for it.
-        let usual = (LATENT * WET * self.need).min((kept - lost).max(0.0));
+        // What usual land would spend on evaporation here. That land would not be as hot as dry ground is, and the sun must pay for it.
+        let usual = (LATENT * WET * self.normal).min((kept - lost).max(0.0));
         Shine {
             glare: sky(ground, over).0 - sky(LAND, CLOUD).0,
             kept: BLANKET * (over - CLOUD),
@@ -148,6 +150,7 @@ impl Sim {
         // The water cycle is a step behind and may still hold what evaporated when this was sea, so work out what land evaporates in the
         // same rain. It cannot be more than the air takes up.
         let evap = self.precip[i] * water::evaporated_share(self.precip[i], need, self.cover[i].reach()) + self.lake_evap[i];
+        let demand = |temp: f32| water::demand(temp, self.clim.gmst);
         Place {
             cover: self.cover[i],
             sun: self.clim.sun(y),
@@ -156,6 +159,7 @@ impl Sim {
             damp: self.damp[i],
             rain: self.precip[i],
             need,
+            normal: need * demand(self.temp[i] - self.ground_warmth(i)) / demand(self.temp[i]),
             evap: evap.min(need),
         }
     }
@@ -258,17 +262,33 @@ mod tests {
     /// Dry ground is warmer because it spends no heat on evaporation. That heat was once worked out from how warm the ground already was, so a
     /// dry supercontinent on the equator warmed itself to 43 C, with 157 W/m^2 where the sun left 85.
     #[test]
+    fn ground_warmed_by_drought_saves_no_more_heat_for_it() {
+        let mut s = earth::earth(4);
+        earth::settle(&mut s, 60);
+        let i = s.g.nearest(V3::from_lat_lon(22.0, 10.0)) as usize;
+        let (before, gmst) = (s.ground_at(i).shine().dries, s.clim.gmst);
+        assert!(before > 2.0 * SPREAD, "the Sahara should be dry: {before}");
+        // Ten degrees warmer, and the air takes up as much more as such warmth allows.
+        let more = water::demand(s.temp[i] + 10.0, gmst) / water::demand(s.temp[i], gmst);
+        s.warmth[i] += 10.0 / (s.fine(&s.air.mean, i) + KELVIN);
+        s.temp[i] += 10.0;
+        s.seasons.iter_mut().for_each(|x| x.need[i] *= more);
+        let after = s.ground_at(i).shine().dries;
+        assert!((after - before).abs() < 0.2 * SPREAD, "10 C of warmth turned {before} W/m2 into {after}");
+    }
+    /// In a hot climate the air could take up more water than the sun can turn to vapour.
+    #[test]
     fn dry_ground_saves_no_more_heat_than_the_sun_brings() {
         let bare = Cover { wood: 0.0, herb: 0.0, moss: 0.0, mats: 0.0, ..Default::default() };
-        let desert = |temp: f32| Place { cover: bare, sun: 390.0, temp, snow: 0.0, damp: 0.2, rain: 0.005, need: water::demand(temp, 17.0), evap: 0.005 };
-        let mut last = 0.0;
+        let desert = |temp: f32| {
+            let need = water::demand(temp, 17.0);
+            Place { cover: bare, sun: 390.0, temp, snow: 0.0, damp: 0.2, rain: 0.005, need, normal: need, evap: 0.005 }
+        };
         for t in 0..60 {
             let p = desert(t as f32);
             let ([kept, lost, _], still) = (p.budget(), SPREAD * STIR * WOOD * 1.5);
             assert!(p.shine().dries <= kept - lost + still, "at {t} C dry ground saves {} of {} W/m2", p.shine().dries, kept - lost);
-            last = p.shine().dries;
         }
-        assert!(last > 40.0, "a hot desert must still be warmer than wet land: {last}");
         // The Sahara lies well within its means.
         let p = desert(28.0);
         assert!((p.shine().dries - LATENT * (WET * p.need - p.evap)).abs() < SPREAD, "{p:?}");

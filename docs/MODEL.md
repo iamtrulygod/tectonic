@@ -300,7 +300,7 @@ changes plants' need for water.
 | Rock weathers faster under plants, which takes up CO₂ | cools | lasting; set by the carbon cycle |
 | Carbon buried by plants and algae | cools | lasting; same CO₂ account |
 | Oxygen ends the early methane greenhouse | cools | up to 11 W/m², while there is oxygen |
-| Dark leaves, and trees that stand above the snow | warm | all paths but CO₂ together: grass instead of forest cools the planet by 0.5 °C |
+| Dark leaves, and trees that stand above the snow | warm | all paths but CO₂ together: grass instead of forest cools the planet by 0.6 °C |
 | Evaporation from leaves, and air stirred by trees | cool the ground, not the planet | the heat comes out where the vapour rains |
 | Clouds from evaporated water | cool a little | follow the humidity of the air |
 | Clouds seeded by algae | cool | 1.7 W/m², about 0.8 °C, since 659 Ma |
@@ -315,11 +315,11 @@ changes plants' need for water.
 - **Clouds** over land follow the humidity that the water cycle works out. They send sunlight back and keep about half as much heat in (†).
 - **Ground.** Sunlight that evaporates water does not warm the ground. The amounts come from the water cycle, and the heat goes with the vapour, so nothing
   is counted twice. Dry ground is warmer by what it saves
-  this way, but it cannot save more heat than the sun leaves it.
+  this way: the heat that usual land would spend on evaporation under the same air, and no more than the sun leaves it.
 - **Check.** [Davin & de Noblet-Ducoudré 2010](https://boris-portal.unibe.ch/entities/publication/f4f6e10a-0235-49ff-9291-d0fad3dc0bbd) turned every forest into grass
   in a full climate model. Their planet cooled by 1.0 °C (reflection −1.36, evaporation +0.24, stirring +0.29), the tropics warmed by 0.5–1 °C and
-  the far north cooled by up to 3–4. The same swap on the rough map of today's Earth cools the planet by 0.5 °C, warms the tropics by 0.6 and cools what lies beyond 50° by 1.3.
-  So the pattern is right and the far north responds too weakly. The strength of the stirring is taken from them; the rest is not fitted.
+  the far north cooled by up to 3–4. The same swap on the rough map of today's Earth cools the planet by 0.6 °C, warms the tropics by 0.1 and cools what lies beyond 50° by 1.4.
+  So the pattern is right, but both the tropics and the far north respond too weakly. The strength of the stirring is taken from them; the rest is not fitted.
 - **Algae** give off a gas that seeds clouds, worth [1.7 W/m²](https://acp.copernicus.org/articles/18/10177/2018/) (Fiddes et al. 2018) to 2.
   [Goldblatt & Zahnle 2011](https://arxiv.org/pdf/1105.5425.pdf) put the most it could be at 7–22. Bacteria are taken to seed none, which is not certain.
 - **Left out** as too small or too uncertain: particles given off by forests ([about 0.1 W/m²](https://pmc.ncbi.nlm.nih.gov/articles/PMC5764971)), and methane from swamps.

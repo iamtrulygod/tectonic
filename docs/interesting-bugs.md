@@ -20,9 +20,10 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** the four-billion-year test failed on one bound of 35: some place had been 11.9 °C off its surroundings, where 9 is the limit. The climate had just become drier.
 - **Cause:** dry ground is warmer because it spends no heat on evaporation. That saving was worked out from how much water air *this warm* could take up, so warmth raised the
   saving and the saving raised the warmth. A dry supercontinent on the equator reached 43 °C as a yearly mean and claimed 157 W/m² where the sun left 85.
-- **Fix:** ground cannot save more heat than it gets. Today's Sahara claims 72 of 110 W/m² and is not affected.
-- **Test:** `dry_ground_saves_no_more_heat_than_the_sun_brings`
-- **Lesson:** widening the limit from 9 to 12 would have made the test pass and kept the bug.
+- **Fix:** what wet land would have spent is now worked out at the temperature of the air, not at that of ground the drought has heated. It also cannot be more than the sun brings.
+- **Tests:** `ground_warmed_by_drought_saves_no_more_heat_for_it`, `dry_ground_saves_no_more_heat_than_the_sun_brings`
+- **Lesson:** the first fix was only the limit set by the sun. The long test then failed by 0.09 °C, and nudging its limit was tempting. Working out how warm dry ground could get at most
+  gave 14 °C: the loop was still there. Without it the most is 7.6.
 
 ### The mantle was warmed by a core that never cooled
 - **Seen:** nothing looked wrong. Someone asked where the heat goes.
