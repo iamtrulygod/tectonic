@@ -1,0 +1,587 @@
+# How the planet works
+
+Tectonic starts from a young Earth at 4.0 Ga and steps forward about one million years at a time. It
+is given Earth's inputs (heat, water, sunlight, impact rates, a few dated impacts) and nothing about
+where continents should be. Every map it draws is an outcome, so it produces *an* Earth-like history,
+not a reconstruction of ours.
+
+Numbers marked **tuned** were adjusted so the finished planet resembles today's Earth. Sources marked
+† were used from general knowledge of the literature and not re-read while building this.
+
+## One step
+
+| Order | Process | File |
+|---|---|---|
+| 1 | Balance the torques on every plate to get its motion | `forces.rs` |
+| 2 | Move the plates; open ridges, consume seafloor, collide continents | `kinematics.rs` |
+| 3 | Cool and stir the mantle; launch plumes | `mantle.rs` |
+| 4 | Make and rework crust; float it; pour in the ocean | `crust.rs` |
+| 5 | Climate, carbon, oxygen, sunlight on the ground; winds; water cycle; life | `climate.rs`, `carbon.rs`, `shine.rs`, `winds.rs`, `water.rs`, `life.rs` |
+| 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs` |
+| 7 | Impacts and what follows them | `impacts.rs`, `aftermath.rs`, `tsunami.rs` |
+| 8 | Every 5 Myr: rifting, new trenches, welding of stalled plates | `reorg.rs` |
+
+**Time step.** At most 1 Myr, and less when plates are fast: nothing may cross more than 0.6 of a cell at once. A
+full history takes about 4,000 steps with 240 km cells and more on finer grids. Rivers, ice sheets, winds and rain settle
+far faster than that, so each step solves for their balanced state over an average year with two seasons.
+
+## Grid and plates
+
+The sphere is a subdivided icosahedron: 10,242, 40,962 or 163,842 cells, about 240, 120 or 60 km
+apart. Each plate stores its own columns of crust on a private copy of that grid which only ever
+rotates, so geology is not blurred by being re-interpolated every step. After each move the program
+asks which plates lie over each point. None means a gap has opened, one is plate interior, and two or
+more is convergence, where the denser side goes down.
+
+This is the plates-on-a-sphere family of model used for procedural planets
+([Cortial et al. 2019](https://diglib.eg.org/handle/10.1111/cgf13614); only the abstract was read)
+but with motions solved from forces instead of prescribed. Full 3-D mantle convection models that
+grow their own plates exist ([Coltice et al. 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6821462))
+and need a supercomputer; this is a much cheaper approximation.
+
+## What moves the plates
+
+Plates have no inertia, so the torques on each must cancel. All forces are linear in the unknown
+rotation rates, giving one linear system for all plates together.
+
+| Force | Size | Basis |
+|---|---|---|
+| Net slab pull | up to 6 TN/m, scaled by slab length and thickness | A slab weighs ~33 TN/m, but the plate feels a net 4.1–6.1 ([van Hunen & Moyen 2012](https://www.eps.mcgill.ca/~courses/c350/ProbSets/vanHunen_2012_AnnRev.pdf), [Schellart 2004](https://www.eps.mcgill.ca/~courses/c350/ProbSets/Schellart_2004_GRL.pdf)) |
+| Ridge push, plateau collapse | gradient of gravitational potential energy, ~2–3 TN/m at ridges | Schellart 2004 |
+| Trench suction | 0.18 of slab pull, on the overriding plate | **tuned** |
+| Drag from the asthenosphere | proportional to velocity relative to mantle flow; weaker when hot | **tuned** |
+| Slab bending, collision, fault friction | proportional to relative velocity | **tuned** |
+
+Hot mantle weakens slabs. Pull fades as the mantle goes from 130 to 245 K hotter than today, because
+break-off is common above ~150 K and subduction fails above 200–250 K (van Hunen & Moyen 2012). So
+Archean tectonics is sluggish and patchy, and strengthens as the planet cools.
+
+**Break-up.** Trial cracks grow through weak ground: old sutures, rifts, plume scars, warm
+lithosphere. The program adds up the forces on each half. If tension exceeds strength and the halves
+would really separate, the plate splits.
+
+**New subduction.** Old seafloor beside a continent or weak zone may founder. Most loaded margins
+survive any given test; the odds rise with the square of seafloor age and are **tuned** so that
+margins last on the order of Earth's ~180 Myr (Bradley 2008 †).
+
+**Collision and welding.** Continental crust that slides under another plate lifts the ground above it as it goes,
+as Indian crust does under southern Tibet
+([Zhao, Nelson and others 1993](https://www.nature.com/articles/366557a0); only an excerpt was read). Plates that have almost stopped
+moving against each other are welded: the smaller one is copied onto the grid of the larger. The two grids cut
+its rim differently, and only the rim makes good the difference in rock. No whole continent rises at a weld.
+
+## Interior
+
+The mantle has one heat budget: radioactive decay of U, Th and K, plus core heat, minus surface loss
+(half-space cooling under oceans, conduction under continents, and melt transport when hot). Heat
+capacity is 7.2 × 10²⁷ J/K. It starts at a potential temperature of 1570 °C, inside the 150–250 K
+Archean excess of van Hunen & Moyen (2012). Checks: 47 ± 2 TW lost today
+([Davies & Davies 2010](https://se.copernicus.org/articles/1/5/2010/)) and ~1350 °C today
+([Herzberg et al. 2010](https://ui.adsabs.harvard.edu/abs/2010E&PSL.292...79H)).
+
+Two layers of temperature anomaly ride on top of it. Slabs cool them; thick, slow plates insulate them;
+buoyancy drives a flow that drags the plates and lifts or lowers the surface. Plumes rise from hot
+lower mantle. A plume head can erupt a large igneous province, about one per 20–30 Myr
+(Ernst & Buchan 2001; see also [this review of large igneous provinces](https://mantleplumes.awh.durham.ac.uk/WebDocuments/Bryan2010.pdf)),
+and weakens and thins the plate above. A head of a million km³ removes 40% of the plate's thickness (assumed) over a few million
+years, which lifts the region by up to a kilometre. At least 60 km of lithosphere was lost under Siberia
+([Sobolev 2010](https://meetingorganizer.copernicus.org/EGU2010/EGU2010-5495-2.pdf), a conference abstract; only an excerpt was read), and plume theory expects a dome about 1 km high.
+[He et al. 2003](https://mantleplumes.awh.durham.ac.uk/WebDocuments/He2003Emeishan.pdf) infer that much under Emeishan in China
+within 3 million years; later work disputes it (excerpts read). So a region over a plume can rise fast here, and that is intended.
+
+## Crust
+
+Each column has felsic crust, basalt, sediment, lithosphere thickness, melt depletion, ages,
+weakness and slab length.
+
+- **Ocean crust** is ~7 km thick today and ~27 km in the hot early mantle (after McKenzie & Bickle 1988 †).
+- **Arcs** make continental crust in proportion to seafloor consumed, near the ~94 km³/Myr per km of
+  trench in [Clift et al. 2009](https://flore.unifi.it/bitstream/2158/375652/1/2009_Clift_Vann_JPM_Rev.pdf), and
+  up to 40% more when slabs were hot enough to melt (**tuned** to how fast the crust grew).
+- **Losses** are subducted sediment, crust scraped off beneath arcs, and dense roots that peel away. The
+  same paper gives 1.65, 1.3 and 1.1 km³/yr.
+- **Thick early basalt** melts at its base to make the first felsic crust.
+- **Hot crust flows.** Archean plateaus stay below ~2 km until the lithosphere stiffens
+  ([Rey & Coltice 2008](https://www.earthbyte.org/Resources/Pdf/ReyColtice-Geology08.pdf)).
+- **Elevation** comes from floating each column on the mantle, bending the plate under narrow loads,
+  then adding mantle support and the weight of water. Sea level is whatever holds the ocean's volume.
+  Reading a moving plate between its cells blurs it a little; the bending step makes up the difference, so that
+  hollows do not come and go as the plate slides over the grid.
+
+Checks: 60–80% of today's crust by 3 Ga
+([Dhuime et al. 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6189557/)); continents ~40% of the surface
+since ~3 Ga ([Cawood & Hawkesworth 2018](https://research-repository.st-andrews.ac.uk/bitstream/10023/18867/1/Cawood_2018_GR_Continentalcrustal_AAM.pdf));
+little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpapers/4538)).
+
+## Air, ocean and life
+
+- **Temperature** by latitude comes from a one-dimensional energy-balance model with ice-albedo feedback
+  (North 1975 †) and a brightening Sun (Gough 1981 †). It can fall into a snowball and get stuck there.
+- **Absolute zero** can be neared but not reached. Around today's temperatures the heat a planet radiates grows in a
+  [straight line](https://ui.adsabs.harvard.edu/abs/2018PNAS..11510293K), because warmer air holds more water vapour (Koll & Cronin 2018), and
+  that line would carry on below 0 K. So from about −41 °C down (sooner under a thick greenhouse) the model follows the fourth power of the
+  temperature in kelvin, which leaves nothing to lose at 0 K. The two meet where height and slope agree. Every other way that ground loses heat
+  fades at least as fast, cold winters included, and air stops cooling with height at three quarters of its warmth in kelvin, as it does 11 km up today (†).
+  A test switches the Sun off: the planet cools to 41 K and levels off towards the 33 K that its own inner heat can keep up.
+- **CO₂** balances volcanic outgassing (8 Tmol/yr today) against weathering on land and seafloor,
+  in the form used by [Krissansen-Totton et al. 2018](https://faculty.washington.edu/dcatling/Krissansen-Totton2018_Early_Earth_C_Cycle.pdf).
+  CO₂ forcing follows Byrne & Goldblatt (2014 †). Biogenic methane warms the oxygen-free early Earth.
+- **Oxygen and buried carbon** are one account (`carbon.rs`). Each mole of carbon that is buried before it rots leaves a mole of oxygen
+  behind. Erosion brings old remains to light and burns them, and volcanic gases, which fade as the mantle cools, use up more. Flows of
+  carbon follow [Daines, Mills & Lenton 2017](https://www.nature.com/articles/ncomms14379): 5 Tmol/yr buried today, half of it from land plants,
+  and 3.75 burnt, in proportion to the square root of oxygen. What is buried comes out of the CO₂. No level of oxygen is set. The share of gases
+  that comes from the mantle (0.3 Tmol/yr today) is **tuned**, within their limits, so that oxygen takes hold about when it did.
+  Fires keep oxygen from climbing much past today's: they [spread far more readily between 19 and 22%](https://gsa.confex.com/gsa/2011AM/webprogram/Paper194183.html)
+  (Belcher et al. 2011) and leave less to bury. How much less is assumed.
+- **Water in the mantle.** Slabs carry water down and ridges return it in proportion to what the mantle holds. The
+  small net loss from the ocean is **tuned**.
+- **Water from space.** Most of Earth's water arrived while it formed, before 4 Ga, so it is in the starting ocean.
+  After that each asteroid adds water in proportion to its mass, [10% of it](https://arxiv.org/pdf/2106.03999), and dust adds a trace:
+  [15,000 tonnes a year](https://www.livescience.com/space-dust-falls-to-earth.html) enter the air. Together they bring 0.2–1% of an ocean,
+  more when a giant happens to strike. That paper finds ~0.2% typical and 4% possible.
+- **Water lost to space.** Sunlight splits water high in the air and the hydrogen escapes, now
+  [about 1 m of ocean per billion years](https://arxiv.org/html/2512.09844v1). It was faster before the air had oxygen.
+  Published totals run from 0.13 to 2 oceans; the model loses 0.16–0.19.
+
+## Winds and the water cycle
+
+**Circulation cells.** Each hemisphere has a Hadley, a Ferrel and a polar cell, which give trade winds,
+westerlies and polar easterlies. Air rises where the trades meet and in the storm belts, and sinks over the
+subtropics, which is where deserts form. Faster spin narrows the cells. In the theory of Held & Hou (1980), as
+summarised by [Guendelman & Kaspi 2019](https://arxiv.org/pdf/1903.11656), width goes as 1/spin; simulations by
+[Mitchell & Hill 2021](https://shill.ccny.cuny.edu/papers/mitchell-hill_omega-gov_jas-2021.pdf) (abstract only) find a weaker
+dependence for parts of the circulation. The square root used here is a compromise. Warming widens them by about
+[0.7% per degree](https://egusphere.copernicus.org/preprints/2026/egusphere-2026-7126/egusphere-2026-7126.pdf) (a preprint).
+The day was [stuck near 19–19.5 hours](https://www.nature.com/articles/s41561-023-01202-6.pdf) from 2 to 1 Ga; before that
+its length is extrapolated to 12.5 hours at 4 Ga (†).
+
+**Seasons and monsoons** are approximated, not simulated: a step covers up to a million years, so it works with
+the two halves of an average year, a northern summer and a northern winter. The line where the trades meet
+strays 6° into the summer half over sea and up to 26° over a wide continent. Trades that cross the equator to
+reach it are turned by the spin, and that is the south-west monsoon. Outside the tropics, land also warms and
+cools more than sea, so air is drawn onto continents in summer and flows off them in winter. The two
+effects cover separate latitudes, so no monsoon is counted twice. Their strengths are **tuned**.
+
+**Vapour** evaporates from sea, soil, plants and lakes, travels with the winds and storms, and rains out more
+readily the closer the air is to saturation. Cold and high air holds less, so mountains catch rain on
+their windward side and leave a rain shadow behind them. Rain and evaporation balance exactly.
+Over the poles and off ice sheets the outflowing surface wind is shallow, and air returns above it, so only 30% of
+that wind counts when moving vapour (**tuned**); storms bring in the snow. Polar snowfall is tested against Earth's 10–30 cm a year (†).
+Recycling matters: on Earth [40% of the rain on land](https://infoscience.epfl.ch/record/162492) evaporated from land.
+
+**Land** evaporates a share of its rain that depends on warmth and on how much soil water plants can reach
+([Zhang et al. 2001](https://agris.fao.org/search/en/records/65dfbc5463b8185d9cae5c27); the coefficients are from memory †).
+Potential evaporation follows Turc (1954 †).
+
+## Glaciers
+
+Part of the winter's precipitation falls as snow. Summer melts 3 mm of snow or 8 mm of ice for every day and
+degree above freezing, the [usual factors for Greenland](https://www.cambridge.org/core/product/8A65777BE85A0A463F19348A13E4C3CA/core-reader),
+with day-to-day weather scattered by [about 5 °C](https://epic.awi.de/4512/1/Lef2002a.pdf). Snow that survives turns to ice.
+
+- **Flow.** Ice moves down the same paths as water, past the snowline, until warmth melts it or it breaks off into
+  the sea. Everything a glacier gains it loses again, and a test checks that.
+- **Thickness** follows the profile of a plastic sheet, growing with the
+  [square root of the distance from its edge](https://arxiv.org/pdf/2302.01458) (Nye 1951), and thinner on steep beds.
+- **Water.** Snow stored as ice does not run off where it falls. Meltwater feeds rivers and lakes at the ice margin.
+  Ice sheets take water from the ocean, so sea level falls as they grow. Today about
+  [4,200 km³ of fresh water a year](https://www.cambridge.org/core/product/CC389C664EDB1CFCCAE211F7E2835854/core-reader) leaves Greenland and Antarctica.
+- **Air.** Ice is bright, high and cold. Little evaporates from it, the thin air above it holds little snow, and cold
+  air drains off it on all sides. Sea ice cuts evaporation from the ocean by up to 90%.
+- **Land.** Glaciers grind rock in proportion to how fast they slide, about 0.1 mm a year at 100 m a year (†), and carry
+  the debris with them. Rivers under ice stop cutting.
+
+Ice sheets settle within about 0.1 Myr, much less than one step, so ice ages paced by Earth's orbit are averaged out. The exception is
+their digging, see [fjords](#canyons-fjords-deltas-and-swamps).
+
+## Life
+
+The dates below are Earth's, from the fossil record. Where each group grows depends on this planet's climate and
+rivers, and on oxygen, so a planet that never gains oxygen never gains forests.
+
+**What growth follows:**
+
+- **Rain against thirst.** What counts is not rain alone but rain over what the air could take from the leaves. Warmth raises
+  that thirst, and so do **dry air and wind**, as in [Penman's formula](https://www.fao.org/4/X0490E/x0490e06.htm). In
+  humid air at rest that part is small; in a dry, windy place it can double the thirst. Its usual share, 30%, is assumed.
+  Prevailing winds matter a second time because they bring the rain and leave rain shadows.
+- **Seasons.** Trees must live through the drier half of the growing season. Grass lives off the wetter half. Snow waters the
+  ground when it melts.
+- **Warmth.** Trees need [94 days above 0.9 °C with a mean of 6.4 °C](https://link.springer.com/doi/10.1007/s00035-014-0124-0) (Paulsen & Körner 2014),
+  fitted to 376 tree lines around the world. Grasses and mosses manage with cooler summers.
+- **Rivers** keep a floodplain moist, about 27 km wide along a river like the Nile and 150 km along one like the Amazon, and narrower
+  in the mountains. Its width is **tuned** so that all plains together come near the [6.6% of land](https://essd.copernicus.org/articles/16/3873/2024/) that is floodplain on Earth.
+  That makes the largest ones too wide, because they stand in for small streams the grid cannot show.
+  Forest can follow a river through a desert. The plain is wet for half the year (assumed), and the water it uses leaves the river and returns to the air, so such rivers dwindle.
+
+A test feeds the rules the climates of 17 real places, from Manaus to Vostok, and checks that rainforest, savanna, steppe, desert,
+larch forest and tundra each grow where they do (climates rounded, †).
+
+**What plants do to water.** Their roots reach soil water that bare ground would shed, and pass it to the air. On Earth
+[about 57%](https://resources.environment.yale.edu/xlee-downloads/wei_grl_2017.pdf) (Wei et al. 2017) of the evaporation from land passes
+through plants. In the model, cover sets how much soil water evaporation can reach, so forests make rain farther inland and
+leave less for rivers. For growth, soil and deep roots are taken to carry two thirds of a tree's needs across a dry season (assumed).
+On the four planets below, plants send 18–19 thousand km³ a year back to the air that would run off bare ground. Without them,
+rivers would carry about a quarter to a third more.
+The water inside plants is counted, but it is tiny: [484 km³ above ground, replaced in about 8 days](https://www.conservationgateway.org/collections/freshwater/global-vegetation-water-storage-transit-time-hydrologic-cycle/)
+(Felton et al. 2025; their press release says 786 km³). The soil around their roots holds far more, about 16,500 km³ (†), and more under forest than on bare ground.
+Both amounts are taken from the ocean. Groundwater is not. The model's plants hold about twice Earth's 484 km³, because its
+planets have more land and no farms.
+
+**Check on the four planets.** Where it is warm, plants cover 0–5% of the ground if rain meets under a tenth of the thirst, about half at
+a fifth to two fifths, and 98% or more where rain exceeds thirst. Where water is no limit, cover grows from nothing where even the warmest
+month stays below freezing to 99% or more where it passes 12 °C. In true deserts, cells with big rivers
+have more cover than those without on three planets (13 against 4% on one). On the fourth so few exist that it says nothing.
+
+| From | What | Effect |
+|---|---|---|
+| 3.2 Ga | Microbial mats | Slightly firmer, faster-weathering ground |
+| 1.0 Ga | [Fungi](https://phys.org/news/2019-05-im-evolutionary-biologisthere-ancient-fungal.pdf) and algae on land | Faster weathering |
+| 659 Ma | [Algae in the sea](https://www.nature.com/articles/nature23457) | More buried carbon, more oxygen, more clouds |
+| 470 Ma | Mosses, liverworts, lichens | [Weathering](https://pmc.ncbi.nlm.nih.gov/articles/PMC4941054) up; [mud starts to stay on land](https://www.repository.cam.ac.uk/handle/1810/275396) |
+| 430 Ma | Plants with veins | More evaporation, firmer banks |
+| 390 Ma | Forests | Deep roots: rock weathers 2–5 times faster than bare ground (Moulton & Berner 1998 †; [Ibarra et al. 2019](https://ajsonline.org/article/60920.pdf) model 2.4–2.8 times more dissolved rock in river water), [river banks hold](https://www.nature.com/articles/s41561-019-0491-7), rain is recycled inland |
+| 200 Ma | [Shelled plankton](https://hal.archives-ouvertes.fr/hal-03538142) | Limestone settles in the deep sea, not only on shelves |
+| 125 Ma | [Flowering plants](https://pmc.ncbi.nlm.nih.gov/articles/PMC3100944) | Forests pump more water into the air |
+| 26 Ma | [Grasslands](https://pmc.ncbi.nlm.nih.gov/articles/PMC1189350) | Plants spread into dry country |
+
+The direction of every effect is well supported. The strengths are **tuned** within published ranges, and how much
+early crusts and fungi mattered is debated. Set *Life on land* to 0 to see the same planet without them. Not modelled: soil fertility, grazing, and how carbon dioxide
+changes plants' need for water.
+
+### What life does to temperature
+
+| Path | Direction | How strong |
+|---|---|---|
+| Rock weathers faster under plants, which takes up CO₂ | cools | lasting; set by the carbon cycle |
+| Carbon buried by plants and algae | cools | lasting; same CO₂ account |
+| Oxygen ends the early methane greenhouse | cools | up to 11 W/m², while there is oxygen |
+| Dark leaves, and trees that stand above the snow | warm | grass instead of forest cools the planet by 1.8 °C (`shine.rs`) |
+| Evaporation from leaves, and air stirred by trees | cool the ground, not the planet | 0.6 °C of that comes back, all of it on land |
+| Clouds from evaporated water | cool a little | follow the humidity of the air |
+| Clouds seeded by algae | cool | 1.7 W/m², about 0.8 °C, since 659 Ma |
+
+- **All together.** Two of the four planets below were run again without life on land. They ended 6 °C warmer, at 20 °C, with about 1,400 ppm of CO₂ instead of
+  about 400 and a quarter of today's oxygen. So plants cool the planet a great deal, mostly through CO₂ and the ice that the cold lets grow. By
+  their darkness alone they would warm it.
+- **Light.** Forest reflects 12% of sunlight, grass 17.5% and dry bare ground 35%
+  ([Myhre et al. 2005](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2005GL024004), from MODIS). Snowy forest reflects about 25%
+  (23–26% in a MODIS study known only from a search summary, †), open snow 70% (†). How much of that reaches space follows the one-layer sky of
+  [Donohoe & Battisti 2011](https://atmos.uw.edu/~david/Donohoe_Battisti_Albedo.pdf). Moss, microbial crust and wet rock are assumed to be dark too.
+- **Clouds** over land follow the humidity that the water cycle works out. They send sunlight back and keep about half as much heat in (†).
+- **Ground.** Sunlight that evaporates water does not warm the ground. The amounts come from the water cycle, so nothing is counted twice.
+  Winds share the difference out over ~800 km.
+- **Check.** [Davin & de Noblet-Ducoudré 2010](https://boris-portal.unibe.ch/entities/publication/f4f6e10a-0235-49ff-9291-d0fad3dc0bbd) turned every forest into grass
+  in a full climate model. Their planet cooled by 1.0 °C (reflection −1.36, evaporation +0.24, stirring +0.29), the tropics warmed by 0.5–1 °C and
+  the far north cooled by up to 3–4. Here a planet with evenly spread land cools by 1.2 °C, warms by 1.1 °C in the tropics and cools by 2.1 °C beyond 50°.
+  The strength of the stirring is taken from them; the rest is not fitted. On finished planets, where forest covers only what can grow it, the same swap gives
+  −0.5 to −1.1 °C.
+- **Algae** give off a gas that seeds clouds, worth [1.7 W/m²](https://acp.copernicus.org/articles/18/10177/2018/) (Fiddes et al. 2018) to 2.
+  [Goldblatt & Zahnle 2011](https://arxiv.org/pdf/1105.5425.pdf) put the most it could be at 7–22. Bacteria are taken to seed none, which is not certain.
+- **Left out** as too small or too uncertain: particles given off by forests ([about 0.1 W/m²](https://pmc.ncbi.nlm.nih.gov/articles/PMC5764971)), and methane from swamps.
+
+## What the seasons do to the ground
+
+Each half of the average year has its own rain, temperature and evaporation. From these the model estimates what the
+yearly cycle adds up to over a step:
+
+- **Snow** falls in the cold half and waits. It runs off when the warm half comes, or turns to ice if summer cannot melt it.
+- **Groundwater** takes 40% of the runoff and feeds it to rivers evenly all year (assumed †).
+- **Floods.** Each river adds up how much of its water comes in each half-year, and lakes even that out. A river cuts only
+  when it floods: in fast-cutting rivers [6–20% of the time](https://wpg.forestry.oregonstate.edu/sites/default/files/seminars/Lague_2005.pdf)
+  (Lague et al. 2005). Here that takes twice the mean flow, with daily flows scattered exponentially around each
+  season's mean. A river that gets 90% of its water in one half-year then cuts 2.2 times as fast as a steady one. In the Himalaya, too, the
+  [length and strength of the monsoon](https://resolver.caltech.edu/CaltechAUTHORS:20170831-074652571) matter most (Scherler et al. 2017).
+- **Frost** splits rock while the ground is [between −8 and −3 °C](https://esurf.copernicus.org/articles/3/447/2015/esurf-3-447-2015.pdf)
+  and there is water to freeze. Slopes that spend three months a year there wear down twice as fast (assumed).
+- **Dry seasons** keep forest out of places whose yearly rain would allow it, and leave them to grass, which holds the soil less.
+  Meltwater does the opposite in cold countries.
+
+Storms, single floods and spells of bad years are only present as averages.
+
+## Rivers, lakes and sediment
+
+**Runoff** is whatever rain the land does not evaporate.
+
+**Drainage** crosses the actual terrain, found by flooding inland from the coast (Barnes et al. 2014 †). A
+cell shares its water among up to three lower neighbours in proportion to slope⁴, so rivers gather in
+valleys and split on plains and deltas.
+
+**Lakes** fill hollows. If evaporation over the full lake would exceed the inflow, the lake shrinks until the two
+match and nothing flows out, the balance that decides whether a basin stays closed in
+[Garcia-Castellanos 2006](https://repository.geologyscience.ru/bitstreams/84da8504-461d-4747-aeaa-a2bb2fc63429/download).
+Closed basins keep all their mud and salt, which level their lowest ground. A lake that overflows cuts a gorge up to 100 m deep
+through its rim (assumed), so shallow hollows drain and become plains. So does a lake that rivers fill with mud.
+
+**Rivers only run downhill.** Closed lakes and gorges change where water goes, so the drainage is worked out again around
+them until nothing changes. A river can end in a lake that never overflows, like the Volga in the Caspian. A full lake feeds one river
+at its outlet, as Lake Victoria feeds the Nile. Where a river runs below the ground around it, the *Place* tab gives the depth and width of
+its valley. A test follows every river on a simulated planet from cell to cell and checks that its water never rises.
+
+**Sea** is only water joined to the ocean. A hollow below sea level that the ocean cannot reach is land, with a lake
+if enough rain falls. Straits are often narrower than a cell, so a low neck of land one cell wide does not cut a sea off.
+
+**Erosion and deposition** happen together, after Davy & Lague (2009) as formulated by
+[Yuan et al. 2019](https://ui.adsabs.harvard.edu/abs/2019JGRF..124.1346Y). A river cuts at K Q^½ S, the
+[stream-power law](https://gospl.readthedocs.io/en/latest/tech_guide/ero.html), and drops its load at a rate set
+by G times load over discharge. On a gentle slope a loaded river drops more than it cuts, and a plain
+builds up until it is steep enough to carry the load across. [Guerit et al. 2019](https://hal-ifp.archives-ouvertes.fr/hal-02397925v1)
+found G above 0.4 in two thirds of natural rivers; here it runs from 0.45 on bare ground to 0.9 under forest. The equations are solved implicitly
+from river mouths upstream (Braun & Willett 2013 †), and a test checks that slopes reach the theoretical steady state.
+
+K is **tuned** so rivers deliver about as much sediment as today, [17.8 Gt/yr](https://par.nsf.gov/biblio/10373247-spatial-trends-drivers-bedload-suspended-sediment-fluxes-global-rivers),
+which is also close to the ~140 t/km²/yr of denudation measured by
+[Wittmann et al. 2020](https://b2find.eudat.eu/dataset/5c04ac65-97e7-5408-a0c7-c5fcad0e8166).
+A sixth of eroded rock dissolves (†) and settles as shells.
+
+**Mud in the sea** (`offshore.rs`) settles over a travel distance. Most models of the sea floor use diffusion, with
+[100 m²/yr](https://landlab.readthedocs.io/en/latest/generated/api/landlab.components.marine_sediment_transport.simple_submarine_diffuser.html)
+in Landlab, for example. That moves mud about 10 km in a million years, far less than a cell. Diffusion also
+fails for deep-sea deposits, because mud crosses steep slopes and runs far over gentle ones
+([Shobe et al. 2021](https://csdms.colorado.edu/wiki/2021_CSDMS_meeting-066), a conference abstract). So here:
+
+1. Waves and currents spread mud along the shelf, by 300 km (one standard deviation). Off the large rivers of Asia, 30–40% of the mud
+   travels 600–1500 km along the coast, and little reaches the deep sea except where a canyon cuts the shelf
+   ([Liu et al. 2009](https://www.sepm.org/files/74article.t2qdds9avgxxq3lc.pdf)).
+2. It runs downhill to every lower neighbour. For every 240 km it travels, 30% settles on a shelf and 40% on deeper ground
+   (both assumed).
+3. A hollow fills first. Then mud spills over its lowest rim, also through straits narrower than a cell.
+
+A test sends the same mud over the same margin on grids of 480, 240 and 120 km. A wide shelf keeps 66%, 66% and 68%.
+
+Near the open ocean, waves and falls in sea level keep shelves about 180 m deep, and waves cut back
+coasts that rivers do not feed; their strength is **tuned**. Waves lose two thirds of their force for every 500 km of
+shelf they cross (**tuned** so that about a quarter of the continents lies under the sea), so a coast behind a wide shelf stops retreating. For the same reason shelves get shallower
+towards the coast, and rivers can fill seas deep inside a continent. Eroded mountains rebound.
+
+## Canyons, fjords, deltas and swamps
+
+All of these are narrower than a cell, so each cell keeps a few numbers about them (`valleys.rs`, `wetlands.rs`). A cell's
+height is the mean of its ground. Its **main valley** has a depth, a width, and a depth that ice has dug below the river, and
+these numbers move with the plate. A valley adds no erosion of its own: it only says where in the cell rock was taken that the cell
+has already lost, and it may never be larger than that. So mass stays balanced and nothing is counted twice.
+
+**Canyons.** A river lowers its bed at 20 km/Myr × √(discharge in km³/yr) × slope. That was set from the Colorado, which falls
+[1.5 m per km](https://www.npshistory.com/publications/geology/pp/669/secd4b.htm) in the Grand Canyon and cuts
+[100–160 m per million years](https://rock.geosociety.org/net/gsatoday/archive/30/2/pdf/i1052-5173-30-2-8.pdf); it carried about 18 km³ of water a year (†).
+A river never cuts below the slope it needs to move its mud (assumed). Each wall retreats 1.5 km/Myr in average rock; cliffs of the
+Colorado Plateau retreat by [0.5–6.7](https://en.wikipedia.org/wiki/Scarp_retreat). A canyon therefore forms where land rises or a river
+crosses dry high ground, widens, and disappears when the ground around it has worn down. In a test, a river like the Colorado
+crosses a plateau 2.2 km high for 6 million years and must cut a canyon 0.9–2.1 km deep and 8–32 km wide. The Grand Canyon is 1.6 km deep and 16–29 km wide.
+
+Rivers follow the floors of their valleys, so they can **hold their course** through land that rises across them, as the Indus and the
+Brahmaputra did. If it rises faster than they cut, it dams or turns them. Canyons have no floodplain; wide valleys do.
+
+**Fjords.** Ice is steered into troughs and cuts in proportion to its flow, which is enough to make fjords about a kilometre deep
+[in a million years](https://vivo.colorado.edu/display/pubid_10709) (Kessler, Anderson & Briner 2008). Troughs here are 5 km wide, 40 km apart, and take 70% of the ice's work
+(all assumed). Ice digs below the level of any river, but no deeper than where it floats, and at most 1.6 km. Where the sea can reach the trough, it is a fjord;
+elsewhere it holds a deep lake. Once the ice has gone for good, mud fills it. The water that fills either is taken from the ocean.
+
+Ice ages come and go tens of times within a step. If the planet has ice at all, the ice is worked out a second time for a cold
+stand, 3 °C colder at the equator and 12 °C at the poles; the last one was [6 °C colder](https://www.nature.com/articles/s41586-020-2617-x) on average and
+[14 °C in the Arctic](https://news.arizona.edu/news/how-cold-was-ice-age-researchers-now-know). Half of the grinding is done by that ice (assumed). So fjords also form
+where there is no ice now, as in Norway.
+
+**Deltas.** Each river builds a half-disc on the sloping sea floor at its mouth during 7,000 years of still sea (†), the time since the last ice age ended. Its area
+grows with (mud ÷ slope)^⅔, and waves carry part of the mud off, two of the [controls found by Caldwell et al. 2019](https://esurf.copernicus.org/articles/7/773/2019/).
+How much mud stays is **tuned** to the [0.85 million km²](https://www.nature.com/articles/s41467-020-18531-4) that all deltas cover today. Single deltas come out within a factor of four to seven.
+
+**Swamps** form where flat ground gets more rain than it can drain, a one-cell version of TOPMODEL, which
+[climate models use](https://www.jsg.utexas.edu/climate/files/SIMTOPR.pdf); half of each delta is swamp too (assumed). Swamps give water back to the air and to plants.
+Peat turns to coal only where the ground sinks and [mud buries it](https://repository.si.edu/items/52e46b6c-12ec-44d5-8ce6-160781d13956). That carbon joins the carbon and oxygen budget.
+
+## Sand
+
+Sediment is worn rock of every grain size, but only sand behaves differently at the scale of a cell (`sand.rs`). Each cell keeps the share of its
+sediment that is sand. The rest is mud: silt and clay travel and settle together.
+
+- **Where it comes from.** Continental rock yields 25% sand where it is cold or dry and 14% where it is warm and wet, because feldspar rots to clay.
+  Both are **tuned** to the sand in real rivers, [3.7 of 18.5 Gt a year](https://par.nsf.gov/biblio/10373247-spatial-trends-drivers-bedload-suspended-sediment-fluxes-global-rivers). Basalt yields none.
+- **Where it goes.** Rivers drop it twice as readily as mud and the sea three times (assumed), so it stays on land and shelves while mud goes on
+  to the deep sea. Strikes and tsunamis carry it along with the mud they move. Tests check that none
+  appears or goes missing on any of these ways.
+- **What it does.** Sand holds about [half the water](https://ucanr.edu/site/center-landscape-urban-horticulture/soil-water-holding-characteristics) of loam or clay. Forests
+  therefore need more rain in the dry season, less water evaporates, and swamps drain sooner.
+- **What it does not do.** It leaves erosion alone, because a
+  [global index of erodibility](https://data.mendeley.com/datasets/y8g64m2v52) gives rocks made of sand and of clay the same value, 1.5 times that of granite.
+
+**Is it worth it?** It takes about 2% more computing time. One planet was run 12 steps on, once with its own sand and once with 30% everywhere.
+The planet's temperature stayed the same and its forest grew by half a point. Single places changed more: forest by 1.6 points on
+average, and by over 3.6 in one of ten. With 30.1% everywhere, places changed by only 0.02, so this is not chance.
+
+**Left out**, because it changes little at this scale:
+
+- *Limestone and salt.* Limestone wears down like granite in the same index. Impacts treat whatever sediment they hit as if it held as much of both as the ground at Chicxulub.
+- *Dust.* Wind carries [about 1.1 Gt a year](https://tos.org/oceanography/assets/docs/27-1_duce.pdf), and 0.4–0.5 of it reaches the sea, a fortieth of what rivers bring.
+- *Volcanic ash.* The Pacific gets [0.13–0.22 Gt a year](https://oceanrep.geomar.de/id/eprint/10133/1/2009GB003761.pdf). The lava itself is counted as crust, and rivers wear it down.
+- *Cracking by heat and by salt crystals.* Cracking by frost is included. The others are part of the tuned wear of slopes.
+- *Water in mud.* Fresh mud is more than half water, which is squeezed out as the pile grows. Densities are averages over a whole pile; deltas count their fresh mud as looser.
+
+**Mud does not need life.** It is worn rock. Plants only change how much comes loose and where it stays. Only peat and coal need them.
+
+## Conservation of mass
+
+Every tonne of felsic crust, basalt and sediment is entered in a ledger (`books.rs`), and so is all
+exchange with the mantle: melting, subduction and foundering roots. The ledger works in mass because
+eroded rock swells by a quarter when it becomes sediment. Tests fail if a process that only moves rock
+changes the total by more than rounding error. Water has a ledger too: ocean, ice, lakes, soil, plants and mantle, plus what came from
+space and minus what left. Yearly rain equals yearly evaporation, and ice sheets give back all the snow they take.
+
+Plates rotate over a fixed grid, so every step's changes must be handed from one grid to the other. That is done by
+conservative remapping, as climate models do between their atmosphere and ocean grids: each cell's change is
+divided by how often the rotated columns read it, so every tonne arrives exactly once. A column asked for more
+rock than it holds borrows from its neighbours, and so does one that cannot hold what it is given. What remains is
+rounding error, about one part in 100 million per step. It is measured and removed.
+
+## Impacts
+
+Rates and sizes follow [Johnson et al. 2016](https://www.eaps.purdue.edu/minton/docs/Icarus%202016%20Johnson.pdf):
+a flux 20–40 times today's at 3.2–3.5 Ga that decays towards the present, and their equation 4 for crater
+size, which turns a 13 km asteroid into a ~160 km crater.
+
+What a strike does to the crust follows [Collins, Melosh & Marcus 2005](https://articles.adsabs.harvard.edu/pdf/2005M%26PS...40..817C):
+
+- **Digging.** A strike first opens a deep bowl, about 100 km wide for a crater of 180 km. It throws out rock to a tenth of the
+  bowl's width deep. The walls then collapse, and the thickest ejecta slides back in. So a crater loses just the rock that lands
+  beyond its rim, 23,000 km³ at this size. The model takes it from the inner half, where gravity shows the crust
+  thinned [under the Moon's basins](https://pmc.ncbi.nlm.nih.gov/articles/PMC4646831), from the top down: sediment, felsic crust, then
+  basalt. It lands beyond the rim, thinning as the cube of distance. Seafloor is dug the same way.
+- **Depth.** The inner half of a 180 km crater thins by 3.6 km. Under the middle of the real
+  [Chicxulub](https://eprints.soton.ac.uk/64285) the floor is ~1 km down and the base of the crust 1.5–2 km up, so about 3 km.
+  The plate's strength holds small craters down, while wide ones float: rising mantle makes up for 40–50% of a 180 km hollow and nearly
+  all of a 1000 km one. This support fades over 150 Myr, which is a guess.
+- **Heat.** The shock melts a volume of rock in proportion to the energy (their equation 30). The plate loses as much of its cold
+  thickness as melts, 1 km for a Chicxulub. Melt from below the crust leaves up to a quarter of its volume as basalt, as in
+  [pyrolite](https://en.wikipedia.org/wiki/Pyrolite). A strike sets off no further eruptions:
+  [Ivanov & Melosh 2003](https://repository.geologyscience.ru/handle/123456789/32300?show=full) find that even a 250–300 km crater
+  releases too little pressure for that. For larger ones it is an open question.
+- **Water.** Four km of sea takes nine tenths of the speed of a 1 km asteroid and a sixth of that of a 15 km one (their equation 65).
+
+Tests strike one of two identical planets and compare them: craters of 180–1000 km must be hollows on land and seafloor. They were once
+domes up to 3 km high, because a strike thinned the plate 6 to 20 times as much as it could melt.
+
+On dry land a hollow soon silts up: a 910 km crater collected 1.7 km of mud in 14 Myr, about 1% of what its planet eroded.
+
+Vredefort, Sudbury, Popigai, Chicxulub and other large dated craters strike at their real age and size
+(table †), on land near their latitude, since the real site does not exist on this planet. They take the place of random
+impacts of their size, whose rate already counts them. Craters ride
+their plates and vanish by erosion, burial and subduction, which is why so few old ones survive.
+
+### After the strike
+
+A step lasts up to a million years, and most of what follows an impact is over long before that. The model works out those years
+in detail (`aftermath.rs`), then passes each step their true average. What stays (gas, moved mud, a frozen planet) stays.
+
+| Effect | Chicxulub-sized strike | How long | In a step's average |
+|---|---|---|---|
+| Darkness | under a tenth of the light for 1.6–2.5 years | [6–10 years](https://publications.pik-potsdam.de/pubman/item/item_21282_4/component/file_21283/7402oa.pdf) | 0.002 W/m² less sunlight |
+| Cold | 15–19 °C cooler; land 27–30, sea 12–15 | 17–23 years | under 0.01 °C |
+| Drought | up to three quarters less rain | 6–8 years | nothing you could see |
+| Forests | 80–92% die, ferns take over | 30,000 years | 3–5% less forest for one step |
+| CO₂ | 425 Gt from rock, more from dead forest | weathers away over ~240,000 years | a trace |
+| Tsunami and slides | 16,000–270,000 km³ of mud sent to deep water, by how near the sea it strikes | for good | all of it |
+
+- **Dust, soot and sulfur** darken the sky. Studies blame [dust](https://www.nature.com/articles/s41561-023-01290-4),
+  [soot](https://pmc.ncbi.nlm.nih.gov/articles/PMC5594694) or [sulfur](https://ui.adsabs.harvard.edu/abs/2017GeoRL..44..419B/abstract),
+  so each gets a third (†). Dust grows with the strike's energy, sulfur with the salt beds and limestone it hits, and soot with the forest there
+  is to burn. Beyond a Chicxulub more dirt adds little: it clumps and falls faster, as 35,000 Tg of soot did against 15,000.
+- **Cold.** The same energy balance that sets the climate runs through those years in steps of three months. The sea cools from the top and mixes ever
+  deeper; once its surface is as cold as the deep, the whole ocean has to cool. Land has no such store and gets far colder.
+  Published models find 15–27 °C of cooling. This one was set to land between them, by how deep the warm water reaches.
+- **Snowballs.** A cold planet may not recover, because ice reflects the sunlight that should melt it.
+  [Fu et al. 2024](https://openpolar.no/Record/craaas:10.1126%2Fsciadv.adk5489) find this for cold climates but not warm ones, and so does the
+  model: with dust that takes twice as long to settle, a planet at 7 °C freezes and one at 15 °C does not.
+- **Glaciers** barely notice the cold: little snow falls on a dark planet, and an ice sheet needs thousands of years to grow. They feel the CO₂ and any
+  Snowball. Ice and lakes also slow an asteroid, as the sea does.
+- **Forests** starve after about a year in the dark (†), and a metre of ejecta buries them. Ferns led for
+  [a thousand](https://audubon.org/news/how-birds-survived-asteroid-impact-wiped-out-dinosaurs) to
+  [30,000 years](https://www.nybg.org/science-project/surviving-a-mass-extinction-lessons-from-the-k-pg-fern-spike/), and palm forests stood again
+  [100,000 years](https://portside.org/node/21315/printable/print) after. Meanwhile rivers cut the land faster and rock weathers more slowly.
+- **CO₂** from vaporised limestone follows [Artemieva & Morgan 2017](https://spiral.imperial.ac.uk/entities/publication/a367d089-5cd1-42c6-915e-988051b56cad).
+  It joins the carbon cycle and [weathers away](https://typeset.io/pdf/the-time-scale-of-the-silicate-weathering-negative-feedback-15estafdhw.pdf).
+  Dead forests give off more, but take it back as they regrow, so only the peak warming counts it. That peak is 1–2 °C.
+  [Fish bones from Tunisia](https://vivo.colorado.edu/display/pubid_238232) suggest 5 °C for 100,000 years, which no known source of CO₂ explains well.
+- **Tsunamis** (`tsunami.rs`) start from the hole a strike opens in the water ([Wünnemann et al. 2010, in Rumpf et al.](https://arxiv.org/pdf/1702.05798))
+  and run around the continents. Where the flow at the bottom passes 20 cm/s it lifts mud. A Chicxulub does that 12,000 km away, as in
+  [Range et al. 2022](https://repository.library.noaa.gov/view/noaa/50553). Quakes also bring down the slopes: the thickness that slides was set
+  so that a gulf like Mexico's gets [the 200,000 km³ found there](https://www-udc.ig.utexas.edu/geofluids/Theses/sanfordj_thesis_2015.pdf). The mud then settles by the same rules as
+  river mud, and none is lost.
+- **Giant strikes** also heat the planet. A quarter of the energy goes into sea and air (†): a 50 km asteroid boils off ~10 m of ocean, in line with
+  [the tens of metres that rocks 3.3 billion years old record](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11536127/).
+
+The Events tab tells what followed each logged strike. Left out: acid rain, ozone loss, extinctions of species, coasts drowned by the wave, and
+the hole in an ice sheet, which closes within ~10,000 years.
+
+## How close does it get?
+
+Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million years:
+
+| | Earth | Model |
+|---|---|---|
+| Mantle temperature, °C | 1350 | 1338–1350 |
+| Heat loss, TW | 46 | 41–46 |
+| Plate speed, mm/yr | 40 | 39–44 |
+| Continents, % of surface | 41 | 40–45 |
+| Continental crust volume | 1 | 0.92–1.03 |
+| Land, % of surface | 29 | 30–36 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 15–34 |
+| Continent under lakes, % | ~2 † | 1.4–1.8 |
+| Mean land height, m | 800 | 450–570 |
+| Mean ocean depth, m | 3700 | 3620–3910 |
+| Surface temperature, °C | 14 | 12.0–14.5 |
+| CO₂, ppm | 280 | 260–390 |
+| Oxygen, today's air = 1 | 1 | 1.06–1.26 |
+| Ice, % of surface | 10 | 6–12 |
+| Mean seafloor age, Myr | 64 | 69–101 |
+| Rain on land, m/yr | 0.8 | 0.9–1.0 |
+| River water to the sea, thousand km³/yr | 36 | 58–71 |
+| Sediment to the sea, Gt/yr | 17.8 | 22–25 |
+| Forest, % of land | ~40 before farming † | 33–42 |
+| Land draining to closed lakes, % | ~18 † | 13–25 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 4.5–5.1 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.2–5.2 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.8–1.1 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 22–24 |
+| [Sandstone](https://hyperphysics.gsu.edu/hbase/Geophys/sedime.html) in the ground, and in all sediment, % (today) | 30 and 13 | 27–29 and 16–17 sand |
+| Water in plants, km³ (today) | 484 above ground | 760–1080 |
+| Water in soil, thousand km³ (today) | 16.5 † | 14–21 |
+
+Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 70–74% of today's crust exists (published: 60–80%).
+Supercontinents form five to eight times. The first whiffs of oxygen come 2.87–2.66 billion years ago and the first large rise 2.70–2.51,
+but volcanic gases use it up again two or three times, and it comes back to stay only 1.9–1.6 billion years ago. On Earth oxygen also came and
+went, from about 2.4 to 2.2 (†), so the model takes too long over it.
+
+Three planets (seeds 1–3) on the app's default 120 km grid ended with 0.83–0.90 of today's crust volume, continents on 34–36%
+of the surface, land on 30–32% and lakes on 2.0–2.5% of the continents.
+
+**What does not match:**
+
+- **The 120 km grid keeps less continent** than the 240 km grid, by about a sixth, and wears its land down faster (86–91 m per Myr, against 66–75). The rock budget shows more mud sinking into the mantle there.
+  Rivers were tuned as a compromise between the two.
+- **Rivers** carry 1.6 to 2.0 times the water, 1.2 to 1.4 times the sediment, and about twice the dissolved rock (7–8 Gt a year against 4).
+- **No snowball** came in these four histories. Earth had two or three (†).
+- **Land is too low**, by a third to almost a half, and on most planets less of the continents lies under the sea. Rivers and waves were tuned for
+  sediment and shelves, not for height.
+- **Deserts** are too rare on most planets: 9–17% of land gets under 0.25 m of rain a year, against about a third (†).
+- **Seafloor** forms faster: 4.1–5.1 km² a year against 3.4, yet old patches linger, so its mean age is too high.
+- **Plates** are more numerous, 35–38 against about 15 large ones, because small fragments are counted.
+
+## Limits
+
+- **The map is not Earth's.** Different seeds give different continents, and small changes alter
+  everything later. Compare statistics, not coastlines.
+- **Cells are 60–240 km wide.** Single volcanoes and ordinary mountains are below that. Canyons, fjords, deltas and swamps are kept as
+  numbers for each cell: one main river valley, with no shape on the map. The *Fine
+  texture* overlay is decoration. It roughens coastlines but never turns land into water, and it can be switched off.
+- **The mantle is two layers, not a 3-D flow.** Slabs have a length but no shape at depth.
+- **The map shows water that lasts.** The app stores a moment every 5 to 10 million years (40 at 60 km), and many lakes and islands
+  live for less than one. The map draws the sea where it lay for most of the last 8 to 15 million years, and a lake where
+  one stood for at least a quarter of that time. The physics uses the water of the moment. Between two stored
+  moments the replay draws the rock that is in view at both, carried by its own plate. Rivers are drawn as they are and do jump.
+- **Weather is averaged.** Seasons are approximated by two half-years with a mean wind for each. There are no single storms, ocean currents or
+  El Niño, and the orbital cycles that pace ice ages are averaged out.
+- **Early Earth is uncertain.** When plate tectonics began, how fast continents grew and how hot the
+  mantle was are all debated. This program takes one defensible path.
+- **Chaotic after a change.** Adding an impact or changing an input alters the random events that follow, so
+  differences between two histories are not all caused by that one change.

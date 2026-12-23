@@ -1,0 +1,335 @@
+//! Making, reworking and floating the crust.
+use super::*;
+
+/// Oceanic crust from decompression melting at a given potential temperature, km.
+/// ~7 km at 1350 C, ~27 km at 1550 C (after McKenzie & Bickle 1988).
+pub fn oceanic_thickness(tp: f32) -> f32 {
+    let d = tp - 1350.0;
+    (7.0 + 0.06 * d + 2.0e-4 * d * d.max(0.0)).clamp(4.0, 40.0)
+}
+/// Buoyancy fraction of the melt-depleted root left behind by crust formed at `tp`.
+pub fn depletion(tp: f32) -> f32 {
+    0.30 + 0.30 * smooth(1400.0, 1530.0, tp)
+}
+/// Oceanic plates stop thickening once small-scale convection sets in beneath them.
+pub fn ocean_lith_max(tp: f32) -> f32 {
+    104.0 * (1.0 - 0.0012 * (tp - 1350.0).max(0.0))
+}
+
+/// How long a plate's strength holds a crater's floor down, Myr. A guess: the ground below Chicxulub's fill is still
+/// ~700 m lower inside the crater than outside after 66 Myr.
+const DENT_LASTS: f32 = 150.0;
+/// Seafloor under water sinks by rho_w / (rho_m - rho_w) of the depth measured in air.
+pub const LOAD: f32 = 1.454;
+
+/// Per-column ageing that needs no neighbours.
+#[inline(always)]
+pub fn evolve(c: &mut Col, dt: f32, lith_max: f32) {
+    if c.cont() {
+        // Conductive relaxation towards a thickness set by how depleted the root is.
+        let eq = 40.0 + 270.0 * c.depl;
+        c.lith += (eq - c.lith) * (1.0 - (-dt / 160.0).exp());
+    } else {
+        // lith = 10 sqrt(age), written as growth of lith^2.
+        if c.lith < lith_max {
+            c.lith = (c.lith * c.lith + 100.0 * dt).sqrt().min(lith_max);
+        }
+    }
+    c.weak *= (-dt / 700.0).exp();
+    c.volc *= (-dt / 3.0).exp();
+    c.imp *= (-dt / 220.0).exp();
+    c.strain *= (-dt / 25.0).exp();
+    c.dent *= (-dt / DENT_LASTS).exp();
+}
+
+/// Elevation (km) of a column in air, relative to the datum where a fresh 7 km thick mid-ocean
+/// ridge sits 2.6 km under water. Densities: crust 2870/2900, sediment 2300, mantle 3300.
+#[inline(always)]
+pub fn float(c: &Col) -> f32 {
+    // Depletion offsets most, not all, of a cold root's weight, so old cratons ride low.
+    // Basalt at the base of a continent turns to dense garnet granulite (~3120 kg/m^3).
+    let mafic = 0.1212 - 0.066 * smooth(8.0, 25.0, c.hc);
+    0.1303 * c.hc + mafic * c.ho.min(45.0) + 0.303 * c.sed - 0.0238 * c.lith * (1.0 - 0.8 * c.depl) - 2.47
+}
+
+impl Sim {
+    /// Felsic crust production at arcs, plume volcanism, melting of thick basalt.
+    pub(crate) fn magmatism(&mut self) {
+        let g = self.g.clone();
+        let dt = self.dt;
+        let tp = self.mantle.tp;
+        let hot = sat((tp - 1350.0) / 250.0);
+        self.volc_total = self.area_new * oceanic_thickness(tp);
+
+        // Arcs: wet melting above the slab. ~94 km^3/Myr per km of trench (Clift et al. 2009) at
+        // ~60 km/Myr convergence is ~1.5 km^3 per km^2 subducted; more when hot slabs themselves
+        // melted (tonalites). Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
+        let make = 1.5 * (1.0 + 0.4 * hot);
+        for i in 0..g.n {
+            if self.btype[i] != B_TRENCH || !self.overriding[i] {
+                continue;
+            }
+            let slab = self.col[i].slab;
+            let len = 0.5 * g.elen[i][..g.nn[i] as usize].iter().zip(g.nb(i)).filter(|(_, &j)| self.own[j as usize] != self.own[i]).map(|e| e.0).sum::<f32>()
+                + 0.25 * g.dx;
+            let sub = self.conv[i].max(0.0) * len * dt; // km^2 subducted
+            let ripe = smooth(70.0, 180.0, slab);
+            let v = make * sub * ripe;
+            let own = self.own[i];
+            if v > 0.0 {
+                self.volc_total += v;
+                self.books.flow(Flow::Arcs, v);
+                self.spread(i, 330.0, v, |s, j| {
+                    if s.own[j] != own || s.btype[j] == B_TRENCH && j != i { 0.0 }
+                    // Thick crust fills its own melt trap; magma stalls and spreads.
+                    else { sat((60.0 - s.col[j].hc) / 25.0) + 0.05 }
+                }, |d, h| {
+                    d.hc += h;
+                    d.juv += h;
+                    d.volc += h * 0.8;
+                    d.thin += h * 0.05;
+                    d.weak += h * 0.02;
+                    d.therm += (h * 0.5).min(1.0);
+                });
+            }
+            let c = &self.col[i];
+            if c.hc > 2.0 {
+                let e = (0.5 * sub / g.area[i]).min(0.2 * c.hc);
+                self.d[i].hc -= e;
+                self.books.flow(Flow::Trenches, -e * g.area[i]);
+            }
+        }
+
+        // Plumes.
+        for k in 0..self.mantle.plumes.len() {
+            let p = self.mantle.plumes[k];
+            let own = self.own[g.nearest(p.pos) as usize];
+            if p.head > 1.0 {
+                // Heads empty over ~1.5 Myr. While they do, they thin the plate by a fixed amount in all, however many
+                // steps that takes. A head of a million km^3 removes 40% of the plate, 50-80 km, and so lifts it by
+                // up to a kilometre. At least 60 km went under Siberia (Sobolev 2010); a dome ~1000 m high is
+                // what plume theory expects (He et al. 2003 infer that much under Emeishan; others dispute it).
+                let v = p.head * (1.0 - (-dt / 0.7).exp());
+                self.mantle.plumes[k].head -= v;
+                self.volc_total += v;
+                self.clim.pulse_co2 += v / 1e6;
+                let i = g.nearest(p.pos) as usize;
+                let hit = (0.5 * (p.size / 1e6).cbrt()).min(0.8) * v / p.size;
+                self.spread(i, p.head_r, v, |_, _| 1.0, |d, h| {
+                    d.ho += h;
+                    d.volc += h * 1.5;
+                    d.thin += hit;
+                    d.weak += 2.0 * hit;
+                    d.therm += 2.0 * hit;
+                });
+            } else {
+                let i = g.nearest(p.pos) as usize;
+                let lid = (70.0 / self.col[i].lith.max(20.0)).powi(2).min(2.0);
+                let v = p.flux * lid * dt;
+                self.volc_total += v;
+                self.spread(i, 170.0, v, |s, j| if s.own[j] == own { 1.0 } else { 0.3 }, |d, h| {
+                    d.ho += h;
+                    d.volc += h;
+                    d.thin += 0.012 * dt;
+                    d.weak += 0.008 * dt;
+                });
+            }
+        }
+
+        // Thick mafic crust melts at its base to felsic (TTG) magma while the dense residue
+        // founders. This built the first continents and shuts down as the mantle cools.
+        let col = &self.col;
+        let add: f32 = self
+            .d
+            .par_iter_mut()
+            .with_min_len(512)
+            .enumerate()
+            .map(|(i, d)| {
+                let c = &col[i];
+                // Basalt ponded under continents turns to dense garnet granulite and founders sooner.
+                let lim = if c.cont() { 4.5 } else { 24.0 };
+                let x = c.ho - lim;
+                if x <= 0.0 {
+                    return 0.0;
+                }
+                let drip = x * (1.0 - (-dt / 40.0).exp());
+                let ttg = drip * 0.16 * (0.15 + 0.85 * hot);
+                d.ho -= drip;
+                d.hc += ttg;
+                d.juv += ttg;
+                d.volc += ttg * 0.5;
+                ttg * g.area[i]
+            })
+            .sum();
+        self.volc_total += add;
+        self.books.flow(Flow::Basalt, add);
+    }
+
+    /// Over-thickened crust flows sideways under its own weight. Plateaus stayed below ~2 km until
+    /// continental lithosphere strengthened in the Neoarchean (Rey & Coltice 2008). Also turns deeply buried sediment into basement.
+    pub(crate) fn crust_flow(&mut self) {
+        let g = self.g.clone();
+        let hmax = 64.0 - 28.0 * smooth(1430.0, 1540.0, self.mantle.tp);
+        // Diffusion: the same 2000 km^2/Myr on any grid, up to what one explicit step can carry.
+        let k = (2000.0 * self.dt / (g.dx * g.dx)).min(0.16);
+        let (dt, t) = (self.dt, self.t as f32);
+        let col = &self.col;
+        let roots: f32 = self.d.par_iter_mut().with_min_len(512).enumerate().map(|(i, d)| {
+            let mut root = 0.0;
+            let c = &col[i];
+            let ex = |c: &Col| {
+                let lim = if t_soft(c) { hmax - 8.0 } else { hmax };
+                (c.hc - lim).max(0.0) + 0.02 * (c.hc - 36.0).max(0.0)
+            };
+            {
+                let mut f = 0.0;
+                for &j in g.nb(i) {
+                    let o = &col[j as usize];
+                    // Over-thick crust also spills over its own margin onto the ocean floor.
+                    if o.cont() || c.cont() {
+                        f += (ex(o) - ex(c)) * g.area[i].min(g.area[j as usize]) / g.area[i];
+                    }
+                }
+                d.hc += k * f;
+            }
+            // Dense lower crust peels off beneath thick or freshly heated orogens.
+            // Tuned to ~1.1 km^3/yr globally (Clift et al. 2009).
+            if c.hc > 42.0 {
+                let hot = 0.35 + 0.65 * (-(t - c.t_therm).max(0.0) / 60.0).exp();
+                root = (c.hc - 42.0) * (1.0 - (-dt * hot / 110.0).exp());
+                d.hc -= root;
+            }
+            if c.sed > 7.0 {
+                let m = (c.sed - 7.0) * (1.0 - (-dt / 12.0).exp());
+                d.sed -= m;
+                d.hc += m * books::LITHIFY;
+            }
+            root * g.area[i]
+        }).sum();
+        self.books.flow(Flow::Roots, -roots);
+        fn t_soft(c: &Col) -> bool {
+            c.lith < 90.0
+        }
+    }
+
+    /// Crust of one plate carried beneath another, as thickness under each cell of the world, km. It is as much as
+    /// welding the plates would add, so the ground has risen by the time they weld. It once rose only then, by up to
+    /// 4 km in one step, and small plates jumped up whole.
+    pub(crate) fn buried(&self) -> Vec<f32> {
+        let (g, own) = (&*self.g, &self.own);
+        let parts: Vec<Vec<(u32, f32)>> = self.plates.par_iter().enumerate().map(|(k, p)| {
+            let mut out = vec![];
+            for (&l, c) in p.loc.iter().zip(&p.cols) {
+                let (id, w) = g.bary(p.m.mul(g.pos[l as usize]));
+                let other = |q: usize| own[id[q] as usize] as usize != k;
+                // Half of a column at the very edge reads as covered by the neighbour, though nothing covers it.
+                let under: f32 = (0..3).filter(|&q| other(q)).map(|q| w[q]).sum();
+                let share = (2.0 * under - 1.0).max(0.0);
+                if share > 0.0 {
+                    let km3 = share * reorg::welded(c) * g.area[l as usize];
+                    out.extend((0..3).filter(|&q| other(q)).map(|q| (id[q], km3 * w[q] / under)));
+                }
+            }
+            out
+        }).collect();
+        let mut h = vec![0.0; g.n];
+        parts.iter().flatten().for_each(|&(i, km3)| h[i as usize] += km3 / g.area[i as usize]);
+        h
+    }
+
+    /// Float every column, bend the plate under narrow loads, then pour in the ocean.
+    pub(crate) fn isostasy(&mut self) {
+        let g = self.g.clone();
+        let (col, bt, over) = (&self.col, &self.btype, &self.overriding);
+        let (c2f, m) = (&self.c2f, &self.mantle);
+        let buried = self.buried();
+        let raw: Vec<f32> = (0..g.n)
+            .into_par_iter()
+            .with_min_len(512)
+            .map(|i| {
+                let c = &col[i];
+                let (id, w) = &c2f[i];
+                let a: f32 = (0..3).map(|k| w[k] * (m.up[id[k] as usize] + 0.6 * m.lo[id[k] as usize])).sum();
+                let mut z = float(c) - c.dent + 0.1303 * buried[i] + (a * 0.0042).clamp(-1.0, 1.0);
+                // Trench: the downgoing plate is bent below its isostatic level.
+                if bt[i] == B_TRENCH && !over[i] {
+                    z -= 1.6;
+                }
+                z
+            })
+            .collect();
+        // Elastic plates share loads between neighbours: stiffer where the lithosphere is thick. The view of a moving
+        // plate is blurred by up to a third already, depending on how its cells line up with the grid. Smoothing
+        // by the rest keeps the ground as rough from step to step; hollows, and the lakes in them, once came and went.
+        let blur = &self.blur;
+        self.z.par_iter_mut().with_min_len(512).enumerate().for_each(|(i, z)| {
+            let mut s = 0.0;
+            for &j in g.nb(i) {
+                s += raw[j as usize];
+            }
+            let s = s / g.nn[i] as f32;
+            let k = 0.11 * (col[i].lith / 110.0).min(1.2) * (240.0 / g.dx).powi(2);
+            *z = raw[i] + (s - raw[i]) * ((k.min(0.4) + 1.0 / 6.0).max(1.0 / 3.0) - blur[i]).max(0.0);
+        });
+        self.flood();
+    }
+
+    /// Find the sea level that holds the ocean's volume, then add the water load.
+    fn flood(&mut self) {
+        let g = self.g.clone();
+        let ice: f64 = (0..g.n).into_par_iter().map(|i| if self.col[i].cont() { (self.ice[i] * g.area[i]) as f64 * 0.92 } else { 0.0 }).sum();
+        let vol = (self.water - (ice + self.lake_water + self.plant_water + self.soil_water).min(self.water * 0.5)).max(0.0);
+        let z = &self.z;
+        let level = |sea: &[bool]| {
+            let volume = |sl: f32| -> f64 {
+                z.par_iter().with_min_len(4096).zip(&g.area).zip(sea).map(|((&z, &a), &s)| if s { ((sl - z).max(0.0) * LOAD * a) as f64 } else { 0.0 }).sum()
+            };
+            let (mut lo, mut hi) = (-12.0f32, 14.0f32);
+            for _ in 0..22 {
+                let m = 0.5 * (lo + hi);
+                if volume(m) > vol {
+                    hi = m;
+                } else {
+                    lo = m;
+                }
+            }
+            0.5 * (lo + hi)
+        };
+        // Hollows below sea level that the ocean cannot reach stay land, with a lake if rain fills them.
+        // Leaving their volume out raises the sea a little, so look twice.
+        let mut sl = level(&vec![true; g.n]);
+        for _ in 0..2 {
+            self.sea = reached(&g, z, sl);
+            sl = level(&self.sea);
+        }
+        self.sea_level = sl;
+        self.z.par_iter_mut().zip(&mut self.sea).for_each(|(z, sea)| {
+            *sea &= *z <= sl;
+            if *sea {
+                *z = sl + (*z - sl) * LOAD;
+            }
+        });
+    }
+}
+
+/// Low ground a cell wide does not cut a sea off if it rises less than this above the water, km: straits like
+/// the Bosporus and Gibraltar are far narrower than a cell.
+pub(super) const STRAIT: f32 = 0.03;
+
+/// Cells below sea level that the ocean reaches.
+pub(super) fn reached(g: &Grid, z: &[f32], sl: f32) -> Vec<bool> {
+    let mut seen = vec![false; g.n];
+    let deepest = (0..g.n).min_by(|&a, &b| z[a].total_cmp(&z[b])).unwrap();
+    let mut todo: Vec<usize> = (0..g.n).filter(|&i| i == deepest || z[i] < sl - 3.0 && !g.nb(i).iter().any(|&j| z[j as usize] > sl)).collect();
+    todo.iter().for_each(|&i| seen[i] = true);
+    while let Some(i) = todo.pop() {
+        for &j in g.nb(i) {
+            let j = j as usize;
+            if !seen[j] && (z[j] <= sl || z[i] <= sl && z[j] < sl + STRAIT) {
+                seen[j] = true;
+                todo.push(j);
+            }
+        }
+    }
+    (0..g.n).map(|i| seen[i] && z[i] <= sl).collect()
+}

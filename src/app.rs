@@ -1,0 +1,1169 @@
+//! The window: globe or map in the middle, layers on the left, data on the right, time below.
+use crate::{charts, section};
+use eframe::egui::*;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use tectonic::history::*;
+use tectonic::layers::*;
+use tectonic::math::*;
+use tectonic::params::Params;
+use tectonic::planet::valleys::is_canyon;
+use tectonic::planet::{crater_km, energy, Event, EventKind};
+use tectonic::history::Frame;
+use tectonic::playback::Playback;
+use tectonic::render::{self, Overlays, Painter, Projection, Scene, View};
+use tectonic::worker::*;
+
+const RIDGE: Color32 = Color32::from_rgb(0xe2, 0x4d, 0x8b);
+const TRENCH: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
+const COLLIDE: Color32 = Color32::from_rgb(0xd2, 0x8e, 0x05);
+const FAULT: Color32 = Color32::from_rgb(0x9e, 0xa6, 0xb2);
+const BACK: Color32 = Color32::from_rgb(0x0d, 0x11, 0x17);
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tool {
+    Inspect,
+    Impact,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Charts,
+    Place,
+    Events,
+    Planet,
+}
+
+pub struct App {
+    w: Worker,
+    /// Inputs in use, and the edited copy on the Planet tab.
+    used: Params,
+    edit: Params,
+    time: Playback,
+    frame: Option<Arc<Frame>>,
+    scene: Option<Arc<Scene>>,
+    /// Which frame and layer `scene` was built from.
+    shown: (usize, usize),
+    /// The two archived frames around `t`, unpacked.
+    near: Vec<Arc<Frame>>,
+    painter: Painter,
+
+    view: View,
+    layer: usize,
+    show: Overlays,
+    arrows: bool,
+    winds: bool,
+    craters: bool,
+    plumes: bool,
+    tool: Tool,
+    impactor: f32,
+    pick: Option<V3>,
+    section: bool,
+    azimuth: f32,
+    length: f32,
+    tab: Tab,
+    kinds: [bool; 8],
+    /// The event whose aftermath is on show, and the strike whose event is still to come.
+    story: Option<Event>,
+    struck: Option<(f32, V3)>,
+    clock: Instant,
+    note: Option<(String, Instant)>,
+    shot: Option<Shot>,
+    saved: Arc<Mutex<Option<String>>>,
+}
+
+/// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5]
+/// [--seed 1] [--layer Plates] [--proj globe|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
+/// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]`
+/// Several pictures can be taken from one run by separating their settings with `--next`.
+#[derive(Clone)]
+pub struct Shot {
+    pub size: [f32; 2],
+    params: Params,
+    to: f32,
+    jobs: Vec<Job>,
+    wait: u32,
+    k: usize,
+    hit: f32,
+    timing: (Option<Instant>, u32),
+}
+#[derive(Clone, Default)]
+struct Job {
+    path: String,
+    set: Vec<(String, String)>,
+}
+impl Shot {
+    pub fn from_args() -> Option<Shot> {
+        let a: Vec<String> = std::env::args().skip(1).collect();
+        if a.is_empty() {
+            return None;
+        }
+        let mut s = Shot {
+            size: [1500.0, 920.0], params: Params { level: 5, ..Default::default() }, to: 0.0, jobs: vec![Job::default()], wait: 0, k: 0, hit: 0.0,
+            timing: (None, 0),
+        };
+        let mut i = 0;
+        while i < a.len() {
+            let key = a[i].trim_start_matches("--").to_string();
+            let v = a.get(i + 1).filter(|v| !v.starts_with("--")).cloned();
+            i += 1 + v.is_some() as usize;
+            let v = v.unwrap_or_default();
+            let j = s.jobs.last_mut().unwrap();
+            match key.as_str() {
+                "shot" => j.path = v,
+                "next" => s.jobs.push(Job::default()),
+                "to" => s.to = v.parse().unwrap_or(0.0),
+                "level" => s.params.level = v.parse().unwrap_or(5),
+                "seed" => s.params.seed = v.parse().unwrap_or(1),
+                "hit" => s.hit = v.parse().unwrap_or(0.0),
+                "size" => {
+                    if let Some((w, h)) = v.split_once('x') {
+                        s.size = [w.parse().unwrap_or(1500.0), h.parse().unwrap_or(920.0)];
+                    }
+                }
+                _ => j.set.push((key, v)),
+            }
+        }
+        Some(s)
+    }
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, shot: Option<Shot>) -> App {
+        let ctx = cc.egui_ctx.clone();
+        ctx.set_theme(Theme::Dark);
+        ctx.global_style_mut(|s| {
+            let v = &mut s.visuals;
+            v.panel_fill = Color32::from_rgb(0x15, 0x1a, 0x22);
+            v.window_fill = v.panel_fill;
+            v.extreme_bg_color = BACK;
+            v.override_text_color = None;
+            v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(0xc4, 0xca, 0xd2);
+            v.widgets.inactive.fg_stroke.color = Color32::from_rgb(0xd0, 0xd5, 0xdc);
+            v.selection.bg_fill = Color32::from_rgb(0x1f, 0x54, 0x92);
+            s.spacing.item_spacing = vec2(8.0, 5.0);
+            s.spacing.slider_width = 130.0;
+        });
+        if let Some(rs) = &cc.wgpu_render_state {
+            render::init(rs);
+        }
+        let used = shot.as_ref().map_or(Params::default(), |s| s.params.clone());
+        let until = shot.as_ref().map_or(0.0, |s| s.to);
+        let w = Worker::new(used.clone(), until, move || ctx.request_repaint());
+        App {
+            w, edit: used.clone(), time: Playback::new(used.t_start, until), used,
+            frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
+            view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
+            layer: 0,
+            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0 },
+            arrows: false, winds: false, craters: true, plumes: false, tool: Tool::Inspect, impactor: 12.0, pick: None, section: false, azimuth: 90.0, length: 12000.0,
+            tab: Tab::Charts, kinds: [true; 8], story: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
+        }
+    }
+
+    fn head(&self) -> f32 {
+        self.w.lock().live.as_ref().map_or(self.used.t_start, |f| f.t)
+    }
+
+    /// Move time forward and fetch the matching frame.
+    fn advance(&mut self) {
+        let dt = self.clock.elapsed().as_secs_f32().min(0.2);
+        self.clock = Instant::now();
+        let (live, a, b) = {
+            let sh = self.w.lock();
+            let Some(live) = sh.live.clone() else { return };
+            self.time.advance(dt, live.t);
+            let k = sh.snaps.partition_point(|s| s.t <= self.time.t);
+            (live, (k > 0).then(|| sh.snaps[k - 1].clone()), sh.snaps.get(k).cloned())
+        };
+        let t = self.time.t.min(live.t);
+        let now = self.frame.as_ref().map_or(f32::NAN, |f| f.t);
+        if self.time.follow || t >= live.t {
+            if now != live.t || !self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &live)) {
+                self.frame = Some(live);
+            }
+            self.w.request_frame();
+        } else if now != t {
+            let grid = live.grid.clone();
+            let mut get = |s: Arc<Snap>| match self.near.iter().find(|f| f.t == s.t && Arc::ptr_eq(&f.grid, &grid)) {
+                Some(f) => f.clone(),
+                None => {
+                    let f = Arc::new(s.unpack(&grid));
+                    self.near.push(f.clone());
+                    if self.near.len() > 4 {
+                        self.near.remove(0);
+                    }
+                    f
+                }
+            };
+            let a = a.map(&mut get);
+            let b = b.map(&mut get).unwrap_or(live);
+            self.frame = Some(match a {
+                Some(a) => Arc::new(Frame::between(&a, &b, t)),
+                None => b,
+            });
+        }
+        if let Some(f) = &self.frame {
+            let key = (Arc::as_ptr(f) as usize, self.layer);
+            if self.shown != key || self.scene.is_none() {
+                self.scene = Some(Arc::new(self.painter.scene(f, &LAYERS[self.layer])));
+                self.shown = key;
+            }
+        }
+    }
+
+    fn go(&mut self, t: f32) {
+        let head = self.head();
+        self.time.go(t, head);
+    }
+    fn say(&mut self, s: impl Into<String>) {
+        self.note = Some((s.into(), Instant::now()));
+    }
+    /// Recompute from the moment on screen with changed inputs or an extra impact.
+    fn branch(&mut self, hit: Option<Hit>) {
+        let mut hits = self.w.lock().hits.clone();
+        let t = self.time.t;
+        hits.extend(hit);
+        self.near.clear();
+        self.w.lock().live = None;
+        self.w.send(Cmd::Branch { t, params: self.used.clone(), hits });
+        self.w.send(Cmd::Run(true));
+        self.time.rebuild();
+        self.frame = None;
+        // Until history has been rebuilt to this moment, `advance` shows it catching up.
+    }
+    fn restart(&mut self) {
+        self.used = self.edit.clone();
+        self.time = Playback { rate: self.time.rate, ..Playback::new(self.used.t_start, self.time.until.min(0.0)) };
+        *self.w.lock() = Shared::default();
+        self.w.send(Cmd::Until(self.time.until));
+        self.w.send(Cmd::Reset(self.used.clone()));
+        self.w.send(Cmd::Run(true));
+        self.near.clear();
+        self.frame = None;
+        self.pick = None;
+        (self.story, self.struck) = (None, None);
+        self.say("New planet started");
+    }
+
+    fn left(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let mut group = "";
+            for (k, l) in LAYERS.iter().enumerate() {
+                if l.group != group {
+                    group = l.group;
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(group).strong());
+                }
+                if ui.selectable_label(self.layer == k, l.name).on_hover_text(l.about).clicked() {
+                    self.layer = k;
+                }
+            }
+            ui.add_space(6.0);
+            ui.separator();
+            ui.label(RichText::new("Overlays").strong());
+            ui.checkbox(&mut self.show.boundaries, "Plate boundaries");
+            if self.show.boundaries {
+                for (c, s) in [(RIDGE, "Ridge or rift"), (TRENCH, "Subduction zone"), (COLLIDE, "Continental collision"), (FAULT, "Transform fault")] {
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        let (r, _) = ui.allocate_exact_size(vec2(18.0, 10.0), Sense::hover());
+                        ui.painter().hline(r.x_range(), r.center().y, Stroke::new(3.0, c));
+                        ui.label(RichText::new(s).small());
+                    });
+                }
+            }
+            ui.checkbox(&mut self.arrows, "Plate motion arrows");
+            ui.checkbox(&mut self.winds, "Prevailing winds");
+            ui.checkbox(&mut self.show.rivers, "Rivers");
+            ui.checkbox(&mut self.craters, "Impact craters");
+            ui.checkbox(&mut self.plumes, "Mantle plumes");
+            ui.checkbox(&mut self.show.coast, "Coastlines");
+            ui.checkbox(&mut self.show.graticule, "Latitude and longitude");
+            ui.checkbox(&mut self.show.detail, "Fine texture").on_hover_text(
+                "Adds decorative relief smaller than one grid cell. It is not simulated and does not affect the planet.",
+            );
+            ui.add(Slider::new(&mut self.show.relief, 0.0..=3.0).text("Shading").show_value(false));
+        });
+    }
+
+    fn legend(&self, ui: &mut Ui) {
+        let l = &LAYERS[self.layer];
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(l.name).strong());
+            if !l.unit.is_empty() {
+                ui.label(RichText::new(l.unit).weak());
+            }
+        });
+        if l.kind == Kind::Scalar {
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(260.0), 24.0), Sense::hover());
+            let bar = Rect::from_min_size(r.min, vec2(r.width(), 10.0));
+            let n = 64;
+            for k in 0..n {
+                let c = l.color((k as f32 + 0.5) / n as f32).map(|c| (c * 255.0) as u8);
+                let x = |k: usize| bar.left() + bar.width() * k as f32 / n as f32;
+                ui.painter().rect_filled(Rect::from_min_max(pos2(x(k), bar.top()), pos2(x(k + 1) + 0.5, bar.bottom())), 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+            }
+            for k in 0..=4 {
+                let f = k as f32 / 4.0;
+                let v = l.at(f);
+                let s = if v == 0.0 { "0".into() } else if v.abs() >= 10.0 { format!("{v:.0}") } else if v.abs() >= 1.0 { format!("{v:.1}") } else { format!("{v:.2}") };
+                let al = [Align2::LEFT_TOP, Align2::CENTER_TOP, Align2::CENTER_TOP, Align2::CENTER_TOP, Align2::RIGHT_TOP][k];
+                ui.painter().text(pos2(bar.left() + bar.width() * f, bar.bottom() + 2.0), al, s.replace('-', "\u{2212}"), FontId::proportional(10.0), ui.visuals().text_color());
+            }
+        }
+        ui.label(RichText::new(l.about).small().weak());
+    }
+
+    fn timeline(&mut self, ui: &mut Ui) {
+        let head = self.head();
+        ui.horizontal(|ui| {
+            let moving = self.time.moving(head);
+            let b = ui.add_sized([36.0, 26.0], Button::new("")).on_hover_text("Play or pause (space)");
+            let (c, col) = (b.rect.center(), ui.visuals().strong_text_color());
+            if moving {
+                for x in [-3.5, 3.5] {
+                    ui.painter().rect_filled(Rect::from_center_size(c + vec2(x, 0.0), vec2(3.5, 13.0)), 1.0, col);
+                }
+            } else {
+                ui.painter().add(Shape::convex_polygon(vec![c + vec2(-4.5, -7.0), c + vec2(7.0, 0.0), c + vec2(-4.5, 7.0)], col, Stroke::NONE));
+            }
+            if b.clicked() {
+                self.toggle(head);
+            }
+            ui.add_sized([96.0, 26.0], Label::new(RichText::new(when(self.time.t)).size(20.0).strong()));
+            ui.add_sized([130.0, 26.0], Label::new(RichText::new(period(self.time.t)).size(14.0)));
+            for (s, d, h) in [("\u{2212}100", -100.0, "Back 100 million years"), ("\u{2212}10", -10.0, "Back 10 million years (left arrow)"), ("+10", 10.0, "Forward 10 million years (right arrow)"), ("+100", 100.0, "Forward 100 million years")] {
+                if ui.button(s).on_hover_text(h).clicked() {
+                    self.time.playing = false;
+                    self.go(self.time.t + d);
+                }
+            }
+            if ui.selectable_label(self.time.follow, "Latest").on_hover_text("Follow the simulation as it is computed").clicked() {
+                self.time.follow = true;
+                self.time.playing = true;
+            }
+            ui.add(Slider::new(&mut self.time.rate, 2.0..=400.0).logarithmic(true).suffix(" Myr/s").text("Replay speed").max_decimals(0));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (rate, ms) = {
+                    let s = self.w.lock();
+                    (s.myr_per_s, s.ms_per_step)
+                };
+                if !self.w.alive() {
+                    ui.colored_label(Color32::from_rgb(0xeb, 0x62, 0x63), "The simulation stopped unexpectedly. Start a new planet to continue.");
+                } else if head >= self.time.until {
+                    if ui.button("Continue 250 Myr into the future").clicked() {
+                        self.time.until = head.max(0.0) + 250.0;
+                        self.w.send(Cmd::Until(self.time.until));
+                        self.w.send(Cmd::Run(true));
+                        (self.time.running, self.time.follow, self.time.playing) = (true, true, true);
+                    }
+                    ui.label("Simulation complete");
+                } else {
+                    if ui.button(if self.time.running { "Stop computing" } else { "Resume computing" }).clicked() {
+                        self.time.running = !self.time.running;
+                        self.w.send(Cmd::Run(self.time.running));
+                    }
+                    let left = if self.time.running && rate > 0.1 {
+                        let s = (self.time.until - head) / rate;
+                        if s > 90.0 { format!(", about {:.0} min left", s / 60.0) } else { format!(", about {s:.0} s left") }
+                    } else {
+                        String::new()
+                    };
+                    ui.label(format!("Computed to {}{left}", when(head))).on_hover_text(format!("{rate:.0} Myr/s, {ms:.0} ms per step"));
+                }
+            });
+        });
+        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click_and_drag());
+        let p = ui.painter_at(rect.expand(2.0));
+        let (t0, t1) = (self.used.t_start, self.time.until.max(0.0));
+        let x_of = |t: f32| rect.left() + (t - t0) / (t1 - t0) * rect.width();
+        let band = Rect::from_min_max(rect.min + vec2(0.0, 16.0), rect.max - vec2(0.0, 12.0));
+        p.rect_filled(band, 3.0, BACK);
+        for (k, &(name, a, b)) in EONS.iter().chain([("Future", 0.0, t1)].iter()).enumerate() {
+            let (a, b) = (a.max(t0), b.min(t1));
+            if b <= a {
+                continue;
+            }
+            let r = Rect::from_x_y_ranges(x_of(a)..=x_of(b), band.y_range());
+            let done = Rect::from_x_y_ranges(x_of(a)..=x_of(b.min(head)).max(x_of(a)), band.y_range());
+            p.rect_filled(done, 0.0, Color32::from_rgb(34, 48, 68).gamma_multiply(if k % 2 == 0 { 1.0 } else { 1.35 }));
+            p.with_clip_rect(r).text(r.center(), Align2::CENTER_CENTER, name, FontId::proportional(11.0), ui.visuals().text_color());
+        }
+        let mut t = (t0 / 500.0).ceil() * 500.0;
+        while t <= t1 {
+            let al = if t >= t1 { Align2::RIGHT_BOTTOM } else if t <= t0 { Align2::LEFT_BOTTOM } else { Align2::CENTER_BOTTOM };
+            p.vline(x_of(t), Rangef::new(band.bottom(), band.bottom() + 3.0), Stroke::new(1.0, ui.visuals().weak_text_color()));
+            p.text(pos2(x_of(t), rect.bottom() + 2.0), al, when(t), FontId::proportional(9.5), ui.visuals().weak_text_color());
+            t += 500.0;
+        }
+        // Landmark events above the band.
+        let mouse = resp.hover_pos();
+        let mut tip: Option<Event> = None;
+        {
+            let sh = self.w.lock();
+            for e in sh.events.iter().filter(|e| landmark(e)) {
+                let x = x_of(e.t);
+                let q = pos2(x, rect.top() + 8.0);
+                let on = mouse.is_some_and(|m| (m.x - x).abs() < 4.0 && m.y < band.top() + 2.0);
+                glyph(&p, q, e.kind, if on { 5.5 } else { 4.0 }, if on { Color32::WHITE } else { ui.visuals().text_color() });
+                if on {
+                    tip = Some(e.clone());
+                }
+            }
+            for h in &sh.hits {
+                p.vline(x_of(h.t), band.y_range(), Stroke::new(1.5, COLLIDE));
+            }
+        }
+        let x = x_of(self.time.t);
+        p.vline(x, Rangef::new(band.top() - 3.0, band.bottom() + 3.0), Stroke::new(2.0, Color32::WHITE));
+        p.circle_filled(pos2(x, band.top() - 3.0), 4.0, Color32::WHITE);
+        if let Some(e) = tip {
+            if resp.clicked() {
+                self.visit(&e);
+            }
+            resp.on_hover_text_at_pointer(format!("{}  {}", when(e.t), e.text));
+        } else {
+            if resp.clicked() || resp.dragged() {
+                if let Some(q) = resp.interact_pointer_pos() {
+                    self.time.playing = false;
+                    self.go(t0 + (q.x - rect.left()) / rect.width() * (t1 - t0));
+                }
+            }
+            if let Some(m) = mouse {
+                resp.on_hover_text_at_pointer(when(t0 + (m.x - rect.left()) / rect.width() * (t1 - t0)));
+            }
+        }
+    }
+    fn toggle(&mut self, head: f32) {
+        self.time.toggle(head);
+        self.w.send(Cmd::Run(self.time.running));
+    }
+    /// Once history has been rebuilt past an asteroid someone dropped, show what it did.
+    fn tell(&mut self) {
+        let Some((t, at)) = self.struck else { return };
+        let found = self.w.lock().events.iter().rev().find(|e| e.kind == EventKind::Impact && e.t >= t && e.t < t + 5.0 && e.pos.is_some_and(|p| p.dot(at) > 0.99999)).cloned();
+        if found.is_some() {
+            (self.story, self.struck, self.tab) = (found, None, Tab::Events);
+        }
+    }
+    fn visit(&mut self, e: &Event) {
+        self.story = Some(e.clone());
+        self.time.playing = false;
+        self.go(e.t);
+        if let Some(q) = e.pos {
+            (self.view.lat, self.view.lon) = q.lat_lon();
+            self.pick = Some(q);
+        }
+    }
+
+    fn right(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            for (t, s) in [(Tab::Charts, "Charts"), (Tab::Place, "Place"), (Tab::Events, "Events"), (Tab::Planet, "Planet")] {
+                ui.selectable_value(&mut self.tab, t, RichText::new(s).size(14.0));
+            }
+        });
+        ui.separator();
+        match self.tab {
+            Tab::Charts => {
+                let mut save = false;
+                ui.horizontal(|ui| save = ui.button("Save as spreadsheet (CSV)").clicked());
+                let mut jump = None;
+                let span = (self.used.t_start, self.time.until.max(0.0));
+                let now = self.time.t;
+                let sh = self.w.lock();
+                ScrollArea::vertical().auto_shrink(false).show(ui, |ui| jump = charts::show(ui, &sh.stats, span, now));
+                let text = save.then(|| charts::csv(&sh.stats));
+                drop(sh);
+                if let Some(t) = jump {
+                    self.time.playing = false;
+                    self.go(t);
+                }
+                if let Some(text) = text {
+                    let path = out_path(&format!("history-seed{}.csv", self.used.seed));
+                    let r = std::fs::write(&path, text);
+                    self.say(match r {
+                        Ok(_) => format!("Saved {}", path.display()),
+                        Err(e) => format!("Could not save {}: {e}", path.display()),
+                    });
+                }
+            }
+            Tab::Place => self.place(ui),
+            Tab::Events => self.events(ui),
+            Tab::Planet => self.planet(ui),
+        }
+    }
+
+    fn place(&mut self, ui: &mut Ui) {
+        let Some(f) = self.frame.clone() else { return };
+        let Some(q) = self.pick else {
+            ui.label("Click the planet to read every quantity at that point.");
+            return;
+        };
+        let i = f.grid.nearest(q) as usize;
+        let (la, lo) = q.lat_lon();
+        let g = |x: F| f.get(x, i);
+        ui.label(RichText::new(section::place(la, lo)).size(16.0).strong());
+        let z = g(F::Z);
+        let kind = match (f.cont(i), f.land(i)) {
+            (true, true) => "Continent",
+            (true, false) => "Submerged continent",
+            (false, true) => "Volcanic island or plateau",
+            _ if g(F::Ho) > 14.0 => "Oceanic plateau",
+            _ => "Ocean floor",
+        };
+        ui.label(kind);
+        ui.add_space(4.0);
+        let v = f.vel(i);
+        let (e, n) = f.grid.pos[i].east_north();
+        let compass = point(v.dot(e), v.dot(n));
+        let m = f.boundary(i);
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            eframe::egui::Grid::new("place").num_columns(2).spacing([14.0, 4.0]).striped(true).show(ui, |ui| {
+                let mut row = |a: &str, b: String| {
+                    ui.label(a);
+                    ui.label(RichText::new(b).strong());
+                    ui.end_row();
+                };
+                row(if f.land(i) { "Elevation" } else { "Water depth" }, format!("{:.0} m", if f.land(i) { z } else { -z } * 1000.0));
+                row("Surface temperature", format!("{:.1} \u{b0}C", g(F::Temp)));
+                row("Precipitation", format!("{:.0} mm/yr", g(F::Precip) * 1000.0));
+                row("Snowfall", format!("{:.0} mm/yr", g(F::Snow) * 1000.0));
+                row("Evaporation", format!("{:.0} mm/yr", g(F::Evap) * 1000.0));
+                row("Humidity", format!("{:.0}%", g(F::Damp) * 100.0));
+                let (we, wn) = (g(F::WindE), g(F::WindN));
+                row("Prevailing wind", format!("{:.0} m/s from the {}", we.hypot(wn), point(-we, -wn)));
+                if f.land(i) {
+                    row("River discharge", format!("{:.0} km\u{b3}/yr", 10f32.powf(g(F::River)) - 1.0));
+                    row("In the wetter half-year", format!("{:.0}% of the flow", g(F::Peak) * 100.0));
+                    if g(F::Lake) > 1e-3 {
+                        row("Lake depth", format!("{:.0} m", g(F::Lake) * 1000.0));
+                    }
+                    let (deep, wide) = (g(F::Valley), g(F::Wide));
+                    if deep > 0.03 {
+                        let name = if is_canyon(deep, wide) { "Canyon" } else { "River valley" };
+                        // Valleys wider than this have met their neighbours, so ridges are all that is left between them.
+                        let across = if wide > 100.0 { ", from the ridges".into() } else { format!(", {wide:.0} km wide") };
+                        row(name, format!("{:.0} m deep{across}", deep * 1e3));
+                    }
+                    let under = if g(F::Ice) > 0.05 { ", under ice" } else { "" };
+                    if g(F::Fjord) > 0.1 {
+                        row("Fjord", format!("{:.0} m deep{under}", g(F::Fjord) * 1e3));
+                    } else if g(F::Dug) > 0.1 {
+                        row("Basin dug by ice", format!("{:.0} m deep{under}", g(F::Dug) * 1e3));
+                    }
+                    if g(F::Swamp) > 0.005 {
+                        row("Swamp", format!("{:.0}% of the ground", g(F::Swamp) * 100.0));
+                    }
+                    row("Watered by river", format!("{:.0}% of the ground", g(F::Banks) * 100.0));
+                    row("Plant cover", format!("{:.0}%", g(F::Veg) * 100.0));
+                    row("Forest", format!("{:.0}%", g(F::Wood) * 100.0));
+                }
+                if g(F::Delta) > 0.005 {
+                    row("River delta", format!("{:.0}% of this place", g(F::Delta) * 100.0));
+                }
+                row("Ice", format!("{:.0} m", g(F::Ice) * 1000.0));
+                let e = g(F::Erosion);
+                row(if e < 0.0 { "Deposition" } else { "Erosion" }, format!("{:.0} m/Myr", e.abs()));
+                row("Felsic crust", format!("{:.1} km", g(F::Hc)));
+                row("Basaltic crust", format!("{:.1} km", g(F::Ho)));
+                row("Sediment", format!("{:.1} km, {:.0}% sand", g(F::Sed), g(F::Sand) * 100.0));
+                row("Lithosphere", format!("{:.0} km", g(F::Lith)));
+                if f.cont(i) {
+                    row("Crust formed", format!("{:.0} Myr earlier", f.t - g(F::TCrust)));
+                    row("Last reworked", format!("{:.0} Myr earlier", f.t - g(F::TTherm)));
+                } else {
+                    row("Seafloor age", format!("{:.0} Myr", f.t - g(F::TSea)));
+                }
+                row("Heat flow", format!("{:.0} mW/m\u{b2}", g(F::Heat)));
+                row("Volcanic growth", format!("{:.2} km/Myr", g(F::Volc)));
+                row("Upper mantle", format!("{:+.0} K", g(F::Up)));
+                row("Lower mantle", format!("{:+.0} K", g(F::Lo)));
+                row("Plate motion", format!("{:.0} mm/yr {compass}", v.len()));
+                row("Boundary", ["None", "Ridge or rift", "Subduction zone", "Transform fault", "Collision"][m.min(4) as usize].into());
+            });
+            ui.add_space(8.0);
+            ui.checkbox(&mut self.section, "Show cross-section through here");
+            ui.add_enabled(self.section, Slider::new(&mut self.azimuth, 0.0..=180.0).suffix("\u{b0}").text("Direction from north").max_decimals(0));
+            ui.add_enabled(self.section, Slider::new(&mut self.length, 1000.0..=20000.0).suffix(" km").text("Length").max_decimals(0));
+        });
+    }
+
+    fn events(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for (k, s) in KINDS.iter().enumerate() {
+                ui.checkbox(&mut self.kinds[k], *s);
+            }
+        });
+        ui.separator();
+        if let Some(e) = self.story.clone().filter(|e| !e.after.is_empty()) {
+            let mut open = true;
+            eframe::egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("What followed, {}", when(e.t))).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| open = !ui.small_button("Close").clicked());
+                });
+                ui.label(RichText::new(&e.text).small().weak());
+                for line in e.after.lines() {
+                    ui.add_space(3.0);
+                    ui.label(line);
+                }
+                ui.add_space(3.0);
+                ui.label(RichText::new("Most of this is over within one time step, up to a million years. The planet's history gets its average over that time, plus the mud and CO\u{2082}, which stay.").small().weak());
+            });
+            if !open {
+                self.story = None;
+            }
+            ui.add_space(4.0);
+        }
+        let list: Vec<Event> = self.w.lock().events.iter().filter(|e| self.kinds[e.kind as usize]).cloned().collect();
+        let here = list.partition_point(|e| e.t <= self.time.t);
+        ui.label(RichText::new(format!("{} events. Click one to go there.", list.len())).weak().small());
+        let mut go = None;
+        ScrollArea::vertical().auto_shrink(false).stick_to_bottom(self.time.follow).show_rows(ui, 34.0, list.len(), |ui, r| {
+            for k in r {
+                let e = &list[k];
+                let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::click());
+                let p = ui.painter_at(rect);
+                if k + 1 == here {
+                    p.rect_filled(rect, 3.0, ui.visuals().selection.bg_fill.gamma_multiply(0.6));
+                } else if resp.hovered() {
+                    p.rect_filled(rect, 3.0, ui.visuals().widgets.hovered.bg_fill.gamma_multiply(0.5));
+                }
+                glyph(&p, rect.left_top() + vec2(10.0, 9.0), e.kind, 4.5, ui.visuals().text_color());
+                p.text(rect.left_top() + vec2(22.0, 2.0), Align2::LEFT_TOP, when(e.t), FontId::proportional(11.0), ui.visuals().strong_text_color());
+                let w = p.layout(e.text.clone(), FontId::proportional(11.5), ui.visuals().text_color(), 9999.0);
+                p.galley(rect.left_top() + vec2(22.0, 16.0), w, ui.visuals().text_color());
+                let tip = if e.after.is_empty() { e.text.clone() } else { format!("{}\n\n{}", e.text, e.after) };
+                if resp.on_hover_text(tip).clicked() {
+                    go = Some(e.clone());
+                }
+            }
+        });
+        if let Some(e) = go {
+            self.visit(&e);
+        }
+    }
+
+    fn planet(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            let d = Params::default();
+            let e = &mut self.edit;
+            ui.label(RichText::new("Starting conditions").strong());
+            ui.label(RichText::new("These need a new planet.").small().weak());
+            ui.horizontal(|ui| {
+                ui.add(DragValue::new(&mut e.seed).range(0..=999_999));
+                ui.label("Random seed");
+                if ui.button("Shuffle").clicked() {
+                    e.seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |t| t.subsec_nanos() as u64 % 100_000);
+                }
+            });
+            ComboBox::from_label("Grid").selected_text(GRIDS[(e.level - 5).min(2) as usize]).show_ui(ui, |ui| {
+                for k in 0..3 {
+                    ui.selectable_value(&mut e.level, k + 5, GRIDS[k as usize]);
+                }
+            });
+            let sl = |ui: &mut Ui, v: &mut f32, d: f32, r: std::ops::RangeInclusive<f32>, unit: &str, name: &str, tip: &str| {
+                ui.horizontal(|ui| {
+                    ui.add(Slider::new(v, r).suffix(unit)).on_hover_text(tip);
+                    ui.label(name).on_hover_text(tip);
+                    if (*v - d).abs() > 1e-4 && ui.small_button("Reset").on_hover_text("Back to Earth's value").clicked() {
+                        *v = d;
+                    }
+                });
+            };
+            sl(ui, &mut e.tp0, d.tp0, 1400.0..=1750.0, " \u{b0}C", "Mantle temperature", "Potential temperature at 4 Ga. Today's mantle is near 1350 \u{b0}C.");
+            sl(ui, &mut e.water0, d.water0, 0.1..=2.5, "\u{d7}", "Water", "Surface water at 4 Ga, in present-day oceans.");
+            sl(ui, &mut e.crust0, d.crust0, 0.0..=0.8, "\u{d7}", "Early continents", "Continental crust at 4 Ga, as a share of today's volume.");
+            ui.add_space(6.0);
+            ui.label(RichText::new("Ongoing processes").strong());
+            ui.label(RichText::new("1\u{d7} is Earth. These can change partway through history.").small().weak());
+            sl(ui, &mut e.radiogenic, d.radiogenic, 0.0..=3.0, "\u{d7}", "Radioactive heating", "Uranium, thorium and potassium in the mantle.");
+            sl(ui, &mut e.slab_pull, d.slab_pull, 0.0..=2.0, "\u{d7}", "Slab pull", "Weight of sinking plates, the main force that drives motion.");
+            sl(ui, &mut e.viscosity, d.viscosity, 0.2..=5.0, "\u{d7}", "Mantle drag", "Resistance of the asthenosphere under moving plates.");
+            sl(ui, &mut e.strength, d.strength, 0.2..=4.0, "\u{d7}", "Plate strength", "Higher values make plates harder to break.");
+            sl(ui, &mut e.plumes, d.plumes, 0.0..=3.0, "\u{d7}", "Plume volcanism", "Hotspots and flood basalts.");
+            sl(ui, &mut e.erosion, d.erosion, 0.0..=5.0, "\u{d7}", "Erosion", "How easily rock wears away.");
+            sl(ui, &mut e.outgassing, d.outgassing, 0.0..=4.0, "\u{d7}", "Volcanic CO\u{2082}", "Carbon dioxide released by ridges, arcs and plumes.");
+            sl(ui, &mut e.solar, d.solar, 0.7..=1.3, "\u{d7}", "Sunlight", "The Sun still brightens by ~30% over 4.5 billion years.");
+            sl(ui, &mut e.life, d.life, 0.0..=1.0, "\u{d7}", "Life on land", "Mats, fungi and plants bind soil, speed weathering and return rain to the air. 0 keeps the land bare.");
+            sl(ui, &mut e.impact_flux, d.impact_flux, 0.0..=10.0, "\u{d7}", "Random impacts", "The rate already falls ~30-fold from the Archean to today.");
+            ui.checkbox(&mut e.known_impacts, "Include Earth's dated large impacts").on_hover_text("Vredefort, Sudbury, Popigai, Chicxulub and others, at their real ages and sizes. They take the place of random impacts of the same size.");
+            ui.add_space(8.0);
+            let changed = self.edit != self.used;
+            let start = |p: &Params| (p.seed, p.level, p.tp0, p.water0, p.crust0);
+            let only_ongoing = start(&self.edit) == start(&self.used);
+            if ui.add_sized([260.0, 28.0], Button::new("Start a new planet")).clicked() {
+                self.restart();
+            }
+            let b = ui.add_enabled(changed && only_ongoing, Button::new(format!("Change history from {} onward", when(self.time.t))).min_size(vec2(260.0, 28.0)));
+            if b.on_disabled_hover_text(if changed { "Starting conditions changed, so this needs a new planet." } else { "Change an ongoing process first." }).clicked() {
+                self.used = self.edit.clone();
+                self.branch(None);
+                self.say(format!("Recomputing from {}", when(self.time.t)));
+            }
+            if self.edit != (Params { seed: self.edit.seed, level: self.edit.level, ..d.clone() }) && ui.button("Reset to Earth").clicked() {
+                self.edit = Params { seed: self.edit.seed, level: self.edit.level, ..d };
+            }
+        });
+    }
+
+    fn canvas(&mut self, ui: &mut Ui) {
+        let rect = ui.available_rect_before_wrap();
+        let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+        ui.painter().rect_filled(rect, 0.0, BACK);
+        let area = rect.shrink2(vec2(10.0, 44.0));
+        if resp.dragged_by(PointerButton::Primary) || resp.dragged_by(PointerButton::Middle) {
+            let k = self.view.scale(area);
+            let d = resp.drag_delta();
+            self.view.lon -= (d.x / k).to_degrees() / if self.view.kind == Projection::Globe { self.view.lat.to_radians().cos().max(0.3) } else { 1.0 };
+            self.view.lon = (self.view.lon + 540.0).rem_euclid(360.0) - 180.0;
+            self.view.lat = (self.view.lat + (d.y / k).to_degrees()).clamp(-89.0, 89.0);
+        }
+        if resp.hovered() {
+            let (s, z) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
+            if s != 0.0 || z != 1.0 {
+                self.view.zoom = (self.view.zoom * z * (s * 0.003).exp()).clamp(0.6, 24.0);
+            }
+        }
+        if resp.double_clicked() {
+            if let Some(q) = resp.interact_pointer_pos().and_then(|p| self.view.unproject(area, p)) {
+                (self.view.lat, self.view.lon) = q.lat_lon();
+            }
+        } else if resp.clicked() {
+            if let Some(q) = resp.interact_pointer_pos().and_then(|p| self.view.unproject(area, p)) {
+                self.click(q);
+            }
+        }
+        let (Some(f), Some(s)) = (self.frame.clone(), self.scene.clone()) else {
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Building the planet\u{2026}", FontId::proportional(18.0), ui.visuals().text_color());
+            return;
+        };
+        render::paint(ui, rect, area, s, self.view, self.show, self.pick);
+        let p = ui.painter_at(rect);
+        self.marks(&p, area, &f);
+        let mouse = resp.hover_pos().and_then(|p| self.view.unproject(area, p));
+
+        // Readout under the pointer.
+        if let Some(q) = mouse {
+            let i = f.grid.nearest(q) as usize;
+            let (la, lo) = q.lat_lon();
+            let l = &LAYERS[self.layer];
+            let v = (l.get)(&f, i);
+            let z = f.get(F::Z, i) * 1000.0;
+            let mut s = format!("{}   {} {:.0} m", section::place(la, lo), if f.land(i) { "elevation" } else { "depth" }, if f.land(i) { z } else { -z });
+            if l.kind == Kind::Scalar && l.name != "Elevation" {
+                s += &if v.is_nan() { format!("   {}: not applicable here", l.name) } else { format!("   {}: {v:.*} {}", l.name, if v.abs() < 10.0 { 2 } else { 0 }, l.unit) };
+            }
+            if let Some(c) = f.craters.iter().filter(|c| self.craters && (c.pos - q).len() * 6371.0 < (c.d * 0.5).max(12.0 * 6371.0 / self.view.scale(area))).max_by(|a, b| a.d.total_cmp(&b.d)) {
+                s += &format!("   {} crater, {:.0} km, {}", c.name.unwrap_or("Unnamed"), c.d, when(c.t));
+            }
+            let font = FontId::proportional(12.0);
+            let g = p.layout_no_wrap(s, font, ui.visuals().strong_text_color());
+            let at = pos2(rect.left() + 10.0, rect.bottom() - 24.0);
+            p.rect_filled(Rect::from_min_size(at, g.size()).expand(4.0), 3.0, BACK.gamma_multiply(0.85));
+            p.galley(at, g, Color32::WHITE);
+            if self.tool == Tool::Impact {
+                let d = crater_km(self.impactor);
+                let r = (d * 0.5 / 6371.0 * self.view.scale(area)).max(5.0);
+                let m = resp.hover_pos().unwrap();
+                p.circle_stroke(m, r, Stroke::new(1.5, COLLIDE));
+                p.line_segment([m - vec2(r + 6.0, 0.0), m - vec2(r, 0.0)], Stroke::new(1.5, COLLIDE));
+                p.line_segment([m + vec2(r + 6.0, 0.0), m + vec2(r, 0.0)], Stroke::new(1.5, COLLIDE));
+            }
+        }
+        if self.time.t > f.t + 0.5 {
+            let s = format!("Rebuilding history: {} of {}", when(f.t), when(self.time.t));
+            p.text(pos2(rect.center().x, rect.top() + 72.0), Align2::CENTER_TOP, s, FontId::proportional(15.0), COLLIDE);
+        }
+        if let Some((s, at)) = &self.note {
+            if at.elapsed().as_secs_f32() < 5.0 {
+                p.text(pos2(rect.center().x, rect.bottom() - 46.0), Align2::CENTER_BOTTOM, s, FontId::proportional(14.0), ui.visuals().strong_text_color());
+                ui.ctx().request_repaint_after_secs(0.5);
+            }
+        }
+        if self.tool == Tool::Impact {
+            let bar = Rect::from_min_size(rect.min + vec2(10.0, 40.0), vec2(rect.width() - 20.0, 26.0));
+            ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
+                ui.add(Slider::new(&mut self.impactor, 3.0..=500.0).logarithmic(true).suffix(" km wide").max_decimals(0));
+                let d = crater_km(self.impactor);
+                ui.label(format!("Digs a {d:.0} km crater on land, less in deep sea, and releases {:.0} million megatons. Click the planet to strike at {}.", energy(d) / 4.184e21, when(self.time.t)));
+            });
+        }
+        // Tools float over the top edge.
+        let bar = Rect::from_min_size(rect.min + vec2(10.0, 8.0), vec2(rect.width() - 20.0, 28.0));
+        ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
+            for (k, s) in [(Projection::Globe, "Globe"), (Projection::Mollweide, "Equal-area map"), (Projection::Equirect, "Rectangular map")] {
+                if ui.selectable_label(self.view.kind == k, s).clicked() && self.view.kind != k {
+                    self.view = View { kind: k, zoom: 1.0, lat: if k == Projection::Globe { 15.0 } else { 0.0 }, ..self.view };
+                }
+            }
+            if ui.button("Fit").on_hover_text("Reset the zoom").clicked() {
+                self.view.zoom = 1.0;
+                if self.view.kind != Projection::Globe {
+                    self.view.lat = 0.0;
+                }
+            }
+            ui.separator();
+            ui.selectable_value(&mut self.tool, Tool::Inspect, "Inspect").on_hover_text("Click the planet to read its properties");
+            ui.selectable_value(&mut self.tool, Tool::Impact, "Drop asteroid").on_hover_text("Click the planet to strike it at the time shown");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button("Save picture").clicked() {
+                    let path = out_path(&format!("tectonic-{}.png", when(self.time.t).replace([' ', '.'], "-")));
+                    capture(ui.ctx(), path.display().to_string(), self.saved.clone());
+                }
+            });
+        });
+    }
+
+    fn click(&mut self, q: V3) {
+        if self.tool == Tool::Inspect {
+            self.pick = Some(q);
+            self.tab = Tab::Place;
+            return;
+        }
+        let t = self.time.t;
+        let d = crater_km(self.impactor);
+        self.branch(Some(Hit { t, pos: q, km: self.impactor }));
+        self.struck = Some((t, q));
+        self.say(format!("A {:.0} km asteroid will strike at {} and leave a crater up to {d:.0} km wide", self.impactor, when(t)));
+    }
+
+    fn marks(&self, p: &Painter2, area: Rect, f: &Frame) {
+        let v = &self.view;
+        if self.section {
+            if let Some(c) = self.pick {
+                let pts: Vec<_> = (0..=96).map(|k| v.project(area, section::point(c, self.azimuth, (k as f32 / 96.0 - 0.5) * self.length))).collect();
+                for w in pts.windows(2) {
+                    if let [Some(a), Some(b)] = w {
+                        if a.distance(*b) < area.width() * 0.3 {
+                            p.line_segment([*a, *b], Stroke::new(1.5, Color32::WHITE));
+                        }
+                    }
+                }
+            }
+        }
+        if self.winds {
+            let n = if v.zoom > 2.0 { 2562 } else { 642 };
+            let ink = Color32::from_rgb(150, 215, 255);
+            for i in 0..n.min(f.grid.n) {
+                let x = f.grid.pos[i];
+                let (e, no) = x.east_north();
+                let u = e * f.get(F::WindE, i) + no * f.get(F::WindN, i);
+                let (Some(a), Some(b)) = (v.project(area, x), v.project(area, (x + u * 1e-3).norm())) else { continue };
+                let d = b - a;
+                if d.length() > 1e-4 && d.length() < 40.0 {
+                    p.arrow(a, d.normalized() * (u.len() * 3.4).min(30.0), Stroke::new(1.2, ink.gamma_multiply(0.8)));
+                }
+            }
+            let at = area.right_bottom() + vec2(-70.0, if self.arrows { -8.0 } else { 10.0 });
+            p.arrow(at, vec2(17.0, 0.0), Stroke::new(1.2, ink));
+            p.text(at + vec2(-6.0, 0.0), Align2::RIGHT_CENTER, "Wind 5 m/s", FontId::proportional(11.0), Color32::from_gray(210));
+        }
+        if self.arrows {
+            // The first cells of a refined icosahedral grid are the evenly spaced coarse ones.
+            let n = if v.zoom > 2.0 { 2562 } else { 642 };
+            for i in 0..n.min(f.grid.n) {
+                let (x, u) = (f.grid.pos[i], f.vel(i));
+                let (Some(a), Some(b)) = (v.project(area, x), v.project(area, (x + u * 1e-4).norm())) else { continue };
+                let d = b - a;
+                if d.length() > 1e-4 && d.length() < 40.0 {
+                    let len = (u.len() * 0.32).min(46.0);
+                    p.arrow(a, d.normalized() * len, Stroke::new(1.3, Color32::from_white_alpha(210)));
+                }
+            }
+            let at = area.right_bottom() + vec2(-70.0, 10.0);
+            p.arrow(at, vec2(32.0, 0.0), Stroke::new(1.3, Color32::WHITE));
+            p.text(at + vec2(-6.0, 0.0), Align2::RIGHT_CENTER, "100 mm/yr", FontId::proportional(11.0), Color32::from_gray(210));
+        }
+        if self.craters {
+            let k = v.scale(area) / 6371.0;
+            for (n, c) in f.craters.iter().take(140).enumerate() {
+                let r = c.d * 0.5 * k;
+                let since = f.t - c.t;
+                if r < 4.0 && c.name.is_none() && since > 15.0 {
+                    continue;
+                }
+                let Some(q) = v.project(area, c.pos) else { continue };
+                let a = (0.35 + 0.65 * c.fresh.min(1.0)) * if since < 15.0 { 1.0 } else { 0.8 };
+                let col = if since < 15.0 { Color32::from_rgb(255, 214, 130) } else { Color32::from_gray(225) };
+                let st = Stroke::new(if since < 15.0 { 2.2 } else { 1.2 }, col.gamma_multiply(a));
+                if r > 6.0 {
+                    let pts: Vec<_> = (0..=32).map(|k| v.project(area, section::point(c.pos, k as f32 * 11.25, c.d * 0.5))).collect();
+                    for w in pts.windows(2) {
+                        if let [Some(a), Some(b)] = w {
+                            if a.distance(*b) < r {
+                                p.line_segment([*a, *b], st);
+                            }
+                        }
+                    }
+                } else {
+                    p.circle_stroke(q, r.max(3.0), st);
+                }
+                if (c.name.is_some() || since < 15.0 && c.d > 150.0) && n < 24 {
+                    let s = c.name.map_or(format!("{:.0} km", c.d), |n| n.to_string());
+                    p.text(q + vec2(r.max(3.0) + 3.0, 0.0), Align2::LEFT_CENTER, s, FontId::proportional(11.0), Color32::from_gray(235));
+                }
+            }
+        }
+        if self.plumes {
+            for &(x, erupting) in &f.plumes {
+                let Some(q) = v.project(area, x) else { continue };
+                let r = if erupting { 9.0 } else { 5.5 };
+                let tri = vec![q + vec2(0.0, -r), q + vec2(r * 0.87, r * 0.5), q + vec2(-r * 0.87, r * 0.5)];
+                p.add(Shape::convex_polygon(tri, if erupting { Color32::from_rgb(0xe7, 0x66, 0x24) } else { Color32::from_rgb(0x60, 0x2a, 0x10) }, Stroke::new(1.3, Color32::WHITE)));
+            }
+        }
+    }
+
+    /// Apply scripted settings and take pictures.
+    fn script(&mut self, ctx: &Context) {
+        let head = self.head();
+        let Some(s) = &mut self.shot else { return };
+        if head < s.to || self.frame.is_none() {
+            s.wait = 0;
+            return;
+        }
+        if s.hit > 0.0 {
+            let km = std::mem::take(&mut s.hit);
+            // It strikes the middle of the first picture.
+            for (k, v) in &s.jobs[0].set {
+                match k.as_str() { "lat" => self.view.lat = v.parse().unwrap_or(0.0), "lon" => self.view.lon = v.parse().unwrap_or(0.0), _ => () }
+            }
+            let s_time = s.to - 150.0;
+            self.time.t = s_time;
+            let q = V3::from_lat_lon(self.view.lat, self.view.lon);
+            self.branch(Some(Hit { t: self.time.t, pos: q, km }));
+            self.struck = Some((s_time, q));
+            return;
+        }
+        s.wait += 1;
+        let job = s.jobs[s.k].clone();
+        if s.wait == 1 {
+            let num = |v: &str| v.parse::<f32>().unwrap_or(0.0);
+            for (k, v) in &job.set {
+                match k.as_str() {
+                    "at" => {
+                        (self.time.t, self.time.follow, self.time.playing) = (num(v), false, false);
+                    }
+                    "layer" => self.layer = LAYERS.iter().position(|l| l.name.eq_ignore_ascii_case(v)).unwrap_or(0),
+                    "proj" => self.view.kind = match v.as_str() { "globe" => Projection::Globe, "map" => Projection::Equirect, _ => Projection::Mollweide },
+                    "lat" => self.view.lat = num(v),
+                    "lon" => self.view.lon = num(v),
+                    "zoom" => self.view.zoom = num(v),
+                    "tab" => self.tab = match v.as_str() { "place" => Tab::Place, "events" => Tab::Events, "planet" => Tab::Planet, _ => Tab::Charts },
+                    "section" => self.section = v != "off",
+                    "arrows" => self.arrows = v != "off",
+                    "winds" => self.winds = v != "off",
+                    "plumes" => self.plumes = v != "off",
+                    "grid" => self.show.graticule = v != "off",
+                    "detail" => self.show.detail = v != "off",
+                    "lines" => self.show.boundaries = v != "off",
+                    "tool" => self.tool = if v == "impact" { Tool::Impact } else { Tool::Inspect },
+                    // Where the layer named before it is highest.
+                    "pick" if v == "most" => {
+                        let (f, l) = (self.frame.as_ref().unwrap(), &LAYERS[self.layer]);
+                        let at = |i: usize| Some((l.get)(f, i)).filter(|x| x.is_finite()).unwrap_or(f32::MIN);
+                        self.pick = (0..f.grid.n).max_by(|&a, &b| at(a).total_cmp(&at(b))).map(|i| f.grid.pos[i]);
+                    }
+                    "pick" => self.pick = v.split_once(',').map(|(a, b)| V3::from_lat_lon(num(a), num(b))),
+                    "play" => (self.time.playing, self.time.rate) = (true, num(v)),
+                    o => eprintln!("unknown option {o}"),
+                }
+            }
+        }
+        if s.wait == 10 {
+            s.timing.0 = Some(Instant::now());
+        }
+        if s.wait == 40 {
+            let ms = s.timing.0.unwrap().elapsed().as_secs_f32() * 1000.0 / 30.0;
+            eprintln!("{}: {ms:.1} ms per frame, t = {:.1}", job.path, self.time.t);
+            capture(ctx, job.path, self.saved.clone());
+        }
+        if s.wait > 40 && self.saved.lock().unwrap().is_some() {
+            eprintln!("{}", self.saved.lock().unwrap().take().unwrap());
+            s.wait = 0;
+            s.k += 1;
+            if s.k == s.jobs.len() {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.shot = None;
+            }
+        }
+        ctx.request_repaint();
+    }
+}
+type Painter2 = eframe::egui::Painter;
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.advance();
+        self.tell();
+        self.script(&ctx);
+        if let Some(s) = self.saved.lock().unwrap().take_if(|_| self.shot.is_none()) {
+            self.note = Some((s, Instant::now()));
+        }
+        if !ctx.egui_wants_keyboard_input() {
+            let (sp, l, r) = ctx.input(|i| (i.key_pressed(Key::Space), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
+            if sp {
+                self.toggle(self.head());
+            }
+            if l || r {
+                self.time.playing = false;
+                self.go(self.time.t + if l { -10.0 } else { 10.0 });
+            }
+        }
+        Panel::bottom("time").exact_size(92.0).show(ui, |ui| {
+            ui.add_space(4.0);
+            self.timeline(ui);
+        });
+        Panel::left("layers").default_size(200.0).size_range(170.0..=280.0).show(ui, |ui| self.left(ui));
+        Panel::right("data").default_size(330.0).size_range(300.0..=560.0).show(ui, |ui| {
+            Panel::bottom("legend").resizable(false).show(ui, |ui| {
+                ui.add_space(4.0);
+                self.legend(ui);
+                ui.add_space(4.0);
+            });
+            ui.add_space(4.0);
+            self.right(ui);
+        });
+        if self.section {
+            if let (Some(f), Some(q)) = (self.frame.clone(), self.pick) {
+                Panel::bottom("section").default_size(210.0).size_range(140.0..=420.0).resizable(true).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Cross-section").strong());
+                        for (s, c) in section::LAYERS_SHOWN {
+                            let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                            ui.painter().rect_filled(r, 2.0, c);
+                            ui.label(RichText::new(s).small());
+                        }
+                        ui.label(RichText::new("Mantle below: blue cool, red hot. Relief is stretched.").small().weak());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Close").clicked() {
+                                self.section = false;
+                            }
+                        });
+                    });
+                    section::show(ui, &f, q, self.azimuth, self.length);
+                });
+            }
+        }
+        CentralPanel::no_frame().show(ui, |ui| self.canvas(ui));
+        if self.time.playing && !self.time.follow {
+            ctx.request_repaint();
+        }
+    }
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+}
+
+const GRIDS: [&str; 3] = ["240 km cells (fastest)", "120 km cells", "60 km cells (slow)"];
+const KINDS: [&str; 8] = ["Impacts", "Flood basalts", "Rifts", "New subduction", "Collisions", "Climate", "Life", "Supercontinents"];
+
+/// Compass point a vector points to.
+fn point(east: f32, north: f32) -> &'static str {
+    let az = east.atan2(north).to_degrees().rem_euclid(360.0);
+    ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][((az + 22.5) / 45.0) as usize % 8]
+}
+
+/// Events worth a mark on the timeline.
+fn landmark(e: &Event) -> bool {
+    match e.kind {
+        EventKind::Climate | EventKind::Life | EventKind::Supercontinent => true,
+        EventKind::Impact => !e.text.starts_with(|c: char| c.is_ascii_digit()) || e.t > -2400.0 && e.text.contains("continent"),
+        _ => false,
+    }
+}
+fn glyph(p: &Painter2, c: Pos2, k: EventKind, r: f32, col: Color32) {
+    let poly = |v: &[(f32, f32)]| {
+        p.add(Shape::convex_polygon(v.iter().map(|q| c + vec2(q.0, q.1) * r).collect(), col, Stroke::NONE));
+    };
+    let st = Stroke::new(1.4, col);
+    match k {
+        EventKind::Impact => {
+            p.circle_stroke(c, r * 0.9, st);
+            p.circle_filled(c, r * 0.3, col);
+        }
+        EventKind::Lip => poly(&[(0.0, -1.0), (0.9, 0.7), (-0.9, 0.7)]),
+        EventKind::Rift => {
+            p.line_segment([c + vec2(-r * 0.4, -r), c + vec2(-r * 0.4, r)], st);
+            p.line_segment([c + vec2(r * 0.4, -r), c + vec2(r * 0.4, r)], st);
+        }
+        EventKind::Subduction => {
+            p.line_segment([c + vec2(-r, -r * 0.5), c + vec2(0.0, -r * 0.5)], st);
+            p.line_segment([c + vec2(0.0, -r * 0.5), c + vec2(r, r * 0.8)], st);
+        }
+        EventKind::Collision => {
+            p.line_segment([c + vec2(-r, r * 0.7), c + vec2(0.0, -r * 0.8)], st);
+            p.line_segment([c + vec2(0.0, -r * 0.8), c + vec2(r, r * 0.7)], st);
+        }
+        EventKind::Climate => poly(&[(0.0, -1.1), (0.9, 0.0), (0.0, 1.1), (-0.9, 0.0)]),
+        // A leaf.
+        EventKind::Life => poly(&[(-0.9, 0.9), (-0.8, -0.2), (0.0, -0.9), (0.9, -0.9), (0.9, 0.0), (0.2, 0.8)]),
+        EventKind::Supercontinent => {
+            p.circle_filled(c, r, col);
+        }
+    }
+}
+
+/// Pictures and tables go to the user's Pictures folder, or beside the program without one.
+fn out_path(name: &str) -> std::path::PathBuf {
+    let home = std::env::var_os("USERPROFILE").or(std::env::var_os("HOME")).map(std::path::PathBuf::from);
+    let dir = home.map(|h| h.join("Pictures")).filter(|d| d.is_dir()).unwrap_or(".".into()).join("Tectonic");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(name)
+}
+fn capture(ctx: &Context, path: String, saved: Arc<Mutex<Option<String>>>) {
+    let c = ctx.clone();
+    ctx.request_screenshot(move |img| {
+        let write = || -> Result<(), Box<dyn std::error::Error>> {
+            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path)?), img.width() as u32, img.height() as u32);
+            e.set_color(png::ColorType::Rgb);
+            e.set_depth(png::BitDepth::Eight);
+            let px: Vec<u8> = img.pixels().iter().flat_map(|c| [c.r(), c.g(), c.b()]).collect();
+            e.write_header()?.write_image_data(&px)?;
+            Ok(())
+        };
+        *saved.lock().unwrap() = Some(match write() {
+            Ok(()) => format!("Saved {path}"),
+            Err(e) => format!("Could not save {path}: {e}"),
+        });
+        c.request_repaint();
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The play and reset buttons once showed an empty box because the font lacks those symbols.
+    #[test]
+    fn every_symbol_in_the_interface_has_a_glyph() {
+        let mut text = String::new();
+        for src in [
+            include_str!("app.rs"), include_str!("charts.rs"), include_str!("section.rs"), include_str!("layers.rs"),
+            include_str!("history.rs"), include_str!("planet/climate.rs"), include_str!("planet/impacts.rs"), include_str!("planet/aftermath.rs"),
+            include_str!("planet/mantle.rs"), include_str!("planet/reorg.rs"),
+        ] {
+            text.extend(src.split("\\u{").skip(1).filter_map(|s| char::from_u32(u32::from_str_radix(s.split('}').next()?, 16).ok()?)));
+            text.extend(src.chars().filter(|c| !c.is_ascii()));
+        }
+        assert!(text.contains('\u{b0}') && text.contains('\u{d7}'));
+        let ctx = Context::default();
+        let mut missing = vec![];
+        let _ = ctx.run_ui(RawInput::default(), |ui| {
+            ui.ctx().fonts_mut(|f| missing.extend(text.chars().filter(|&c| !f.has_glyph(&FontId::proportional(12.0), c))));
+        });
+        assert!(missing.is_empty(), "no glyph for {missing:?}");
+    }
+
+    #[test]
+    fn layer_scales_invert_and_stay_in_range() {
+        for l in LAYERS {
+            for x in [0.0, 0.25, 0.5, 1.0] {
+                assert!((l.norm(l.at(x)) - x).abs() < 1e-4, "{}", l.name);
+            }
+            assert!(l.norm(f32::MAX) == 1.0 && l.norm(-1e30) == 0.0, "{}", l.name);
+        }
+    }
+}

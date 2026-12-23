@@ -1,0 +1,515 @@
+//! Regression tests for behaviour that went wrong while the model was being built.
+use super::*;
+
+/// Rock and sediment once leaked: buried sediment vanished, rifts got sediment from nowhere, rivers
+/// carried rock that was never eroded and plankton rained out of nothing. Every gigatonne must now
+/// sit in the crust or have been exchanged with the mantle.
+#[test]
+fn no_rock_is_made_or_lost() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 3.0, ..Default::default() });
+    let mut eroded = 0.0;
+    while s.t < -3600.0 {
+        s.step();
+        eroded += s.sed_flux + s.sol_flux;
+        let b = &s.books;
+        let held: f64 = b.due.iter().sum::<f64>() + b.mantle;
+        assert!((held / b.start - 1.0).abs() < 1e-9, "the books do not balance: {held} of {}", b.start);
+        for k in 0..3 {
+            // Plates may trade cells after the books are settled, but only in the last step.
+            assert!(b.due[k] >= 0.0 && b.due[k].is_finite());
+        }
+    }
+    assert!(eroded > 0.0, "nothing was eroded, so nothing was tested");
+    assert!(s.books.worst < 1e-8, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
+    s.reconcile();
+    let have = s.mass();
+    for k in 0..3 {
+        assert!((have[k] / s.books.due[k] - 1.0).abs() < 1e-3, "reservoir {k} holds {:.4e} Gt, the books say {:.4e}", have[k], s.books.due[k]);
+    }
+    // What is corrected each step must be rounding error. It once hid real losses of 1 to 35 parts in
+    // 10,000: columns asked for more rock than they held, and slivers lost when plates merged.
+    for k in 0..3 {
+        let per_step = s.books.fixed_abs[k] / s.steps as f64;
+        assert!(per_step < 1e-7, "reservoir {k} drifts {per_step:.1e} per step");
+    }
+}
+
+/// The ocean once shrank or grew without the mantle noticing. Only space may add or take any.
+#[test]
+fn no_water_is_made_or_lost() {
+    let mut s = Sim::new(Params { level: 4, ..Default::default() });
+    let all = s.water + s.deep_water;
+    for _ in 0..200 {
+        s.step();
+    }
+    assert!(((s.water + s.deep_water + s.to_space - s.from_space) / all - 1.0).abs() < 1e-9);
+    assert!(s.from_space > 0.0 && s.to_space > 0.0, "nothing came from or went to space, so little was tested");
+    assert!(s.lake_water >= 0.0 && s.lake_water < 0.05 * s.water, "lakes hold {:.1e} km3", s.lake_water);
+}
+
+/// Water held by ice, lakes, soil and plants must be missing from the ocean.
+#[test]
+fn stored_water_leaves_the_ocean() {
+    let mut s = Sim::new(Params { level: 4, ..Default::default() });
+    (0..60).for_each(|_| s.step());
+    let ocean = |s: &Sim| -> f64 { (0..s.g.n).filter(|&i| s.sea[i]).map(|i| ((s.sea_level - s.z[i]) * s.g.area[i]) as f64).sum() };
+    let part = 0.05 * s.water;
+    let mut left = Vec::new();
+    for held in [[0.0; 3], [part, 0.0, 0.0], [0.0, part, 0.0], [0.0, 0.0, part]] {
+        [s.lake_water, s.soil_water, s.plant_water] = held;
+        s.isostasy();
+        left.push(ocean(&s));
+    }
+    assert!(left[1..].iter().all(|l| ((left[0] - l) / part - 1.0).abs() < 0.01), "ocean {left:.0?} km3, taken {part:.0}");
+}
+
+/// How far the water of the worst river rises from one cell to the next, m, and how many stretches there are.
+fn worst_climb(s: &Sim) -> (f32, usize) {
+    let top = |i: usize| if s.sea[i] { s.sea_level } else { s.z[i] + s.lake[i] - s.gorge[i] };
+    let rivers = (0..s.g.n).filter(|&i| !s.sea[i] && s.discharge[i] > 1.0 && s.flow[i] < 6);
+    rivers.fold((0f32, 0), |w, i| (w.0.max((top(s.g.nb(i)[s.flow[i] as usize] as usize) - top(i)) * 1e3), w.1 + 1))
+}
+
+/// One river stretch in twenty once climbed, some by over a kilometre: up to the rims of closed basins.
+/// Checked at the end of a step, after erosion has changed the ground.
+#[test]
+fn rivers_never_climb() {
+    let mut s = Sim::new(Params { level: 4, t_start: -3000.0, crust0: 0.8, ..Default::default() });
+    let mut checked = 0;
+    for k in 1..=600 {
+        s.step();
+        if k % 25 == 0 {
+            let (rise, all) = worst_climb(&s);
+            assert!(rise < 3.0, "a river climbs {rise:.1} m at step {k}");
+            checked += all;
+        }
+    }
+    assert!(checked > 500, "only {checked} stretches were checked");
+}
+
+/// The ground of a moving plate looked rougher whenever its cells lined up with the grid, so shallow hollows and their
+/// lakes blinked in and out.
+#[test]
+fn ground_stays_as_rough_while_a_plate_moves() {
+    let mut s = Sim::new(Params { level: 5, impact_flux: 0.0, ..Default::default() });
+    let g = s.g.clone();
+    let mut r = Rng::new(11);
+    // One plate with crust that varies from cell to cell.
+    s.plates.truncate(0);
+    let p = s.new_plate();
+    s.plates.push(p);
+    for i in 0..g.n {
+        s.plates[0].insert(i as u32, Col { hc: 36.0 + r.range(-2.0, 2.0), lith: 110.0, ..Default::default() });
+    }
+    s.own.iter_mut().for_each(|o| *o = 0);
+    s.btype.iter_mut().for_each(|b| *b = 0);
+    let mut rough = |x: f32| {
+        // Turned by x cells about an axis through a point far from the cells looked at.
+        s.plates[0].m = Quat::from_rotvec([0.0, 0.0, (x * g.dx / R_EARTH) as f64]).mat();
+        s.refresh_view();
+        s.isostasy();
+        let here: Vec<f32> = (0..g.n).filter(|&i| g.pos[i].z.abs() < 0.5).map(|i| s.z[i]).collect();
+        let mean = here.iter().sum::<f32>() / here.len() as f32;
+        (here.iter().map(|z| (z - mean).powi(2)).sum::<f32>() / here.len() as f32).sqrt()
+    };
+    let v: Vec<f32> = [0.0, 0.25, 0.5, 0.75, 1.0].iter().map(|&x| rough(x)).collect();
+    let (lo, hi) = v.iter().fold((f32::MAX, 0f32), |a, &x| (a.0.min(x), a.1.max(x)));
+    assert!(lo > 0.02 && hi / lo < 1.3, "roughness, km: {v:?}");
+}
+
+/// Every hollow below sea level once counted as ocean, and a fifth of the water on continents stood in
+/// such pockets, which could never fill up.
+#[test]
+fn hollows_the_ocean_cannot_reach_are_land() {
+    let g = Grid::new(5);
+    let at = |i: usize, lon: f32| g.pos[i].dot(V3::from_lat_lon(0.0, lon)).clamp(-1.0, 1.0).acos() * R_EARTH;
+    let sea = |rim: f32| {
+        // Two basins 0.2 km deep in a wide continent, the second joined to the coast by a low channel.
+        let z: Vec<f32> = (0..g.n)
+            .map(|i| {
+                let (lat, lon) = g.pos[i].lat_lon();
+                if at(i, 0.0) > 4000.0 { -4.0 } else if at(i, -15.0) < 700.0 || at(i, 15.0) < 700.0 { -0.2 } else if lon > 15.0 && lat.abs() < 3.0 { rim } else { 0.5 }
+            })
+            .collect();
+        let s = crust::reached(&g, &z, 0.0);
+        let share = |lon: f32| (0..g.n).filter(|&i| at(i, lon) < 700.0 && s[i]).count();
+        assert!((0..g.n).filter(|&i| z[i] < -1.0).all(|i| s[i]) && (0..g.n).filter(|&i| z[i] > 0.0).all(|i| !s[i]));
+        (share(-15.0), share(15.0))
+    };
+    assert_eq!(sea(0.5), (0, 0), "both are cut off");
+    let (closed, open) = sea(-0.05);
+    assert!(closed == 0 && open > 10, "{closed} {open}");
+}
+
+/// Several rules once worked per cell, so finer grids had narrower margins, stiffer mountains and
+/// coasts that waves hardly touched, and ended with a quarter less continent.
+#[test]
+fn finer_grids_follow_the_same_physics() {
+    // A plateau 70 km thick spreads at the same speed.
+    let spread = |level: u32| -> f32 {
+        let mut s = Sim::new(Params { level, ..Default::default() });
+        let g = s.g.clone();
+        let c = V3::from_lat_lon(10.0, 20.0);
+        let out = |i: usize| g.pos[i].dot(c).clamp(-1.0, 1.0).acos() * R_EARTH > 1500.0;
+        for i in 0..g.n {
+            s.col[i] = Col { hc: if out(i) { 35.0 } else { 70.0 }, lith: 150.0, t_therm: -1e4, ..Default::default() };
+        }
+        (s.dt, s.mantle.tp) = (0.5, 1350.0);
+        for _ in 0..240 {
+            s.d.iter_mut().for_each(|d| *d = Delta::default());
+            s.crust_flow();
+            (0..g.n).for_each(|i| s.col[i].hc += s.d[i].hc);
+        }
+        (0..g.n).filter(|&i| out(i)).map(|i| (s.col[i].hc - 35.0) * g.area[i]).sum::<f32>()
+    };
+    let (coarse, fine) = (spread(5), spread(6));
+    assert!((fine / coarse - 1.0).abs() < 0.12, "spilled {coarse:.2e} and {fine:.2e} km3");
+    // Mud settles over the same distance offshore.
+    let left = |dx: f32| (1.0 - surface::per_cell(0.3, dx)).powf(960.0 / dx);
+    assert!((left(240.0) - left(60.0)).abs() < 1e-4);
+}
+
+/// Rock that a column cannot hold or supply was once dropped. Its neighbours must take part.
+#[test]
+fn neighbours_settle_what_a_column_cannot() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+    let p = (0..s.plates.len()).max_by_key(|&p| s.plates[p].cols.len()).unwrap();
+    let l = s.plates[p].loc[0];
+    for (kind, km3) in [(books::BASALT, 4.0e6), (books::BASALT, -4.0e6), (books::FELSIC, 5.0e5), (books::SEDIMENT, 3.0e3)] {
+        let before = s.mass()[kind];
+        assert_eq!(s.settle(p, l, kind, km3), 0.0, "nowhere to put it");
+        let change = (s.mass()[kind] - before) / RHO[kind];
+        assert!((change / km3 - 1.0).abs() < 2e-3, "asked for {km3:.1e} km3, moved {change:.1e}");
+        assert!(s.plates[p].cols.iter().all(|c| c.hc >= 0.0 && c.ho >= 0.0 && c.sed >= 0.0));
+    }
+    // More than the whole plate has cannot be taken, and must be reported, not lost.
+    assert_eq!(s.settle(p, l, books::BASALT, -1e12), -1e12);
+}
+
+/// Hot early settings once froze the planet into a single motionless lid for good.
+#[test]
+fn young_planet_keeps_its_plates_moving() {
+    for seed in 1..=2 {
+        let mut s = Sim::new(Params { level: 4, seed, ..Default::default() });
+        while s.t < -3500.0 {
+            s.step();
+        }
+        let late: Vec<&Stat> = s.stats.iter().filter(|k| k.t > -3700.0).collect();
+        let v = late.iter().map(|k| k.v_rms).sum::<f32>() / late.len() as f32;
+        assert!(v > 10.0, "seed {seed}: plates crawl at {v:.1} mm/yr");
+        assert!(late.iter().any(|k| k.subduct_rate > 0.5), "seed {seed}: nothing subducts");
+        assert!(s.events.iter().any(|e| e.kind == EventKind::Subduction), "seed {seed}: no new trench ever formed");
+        assert!(s.crust_volume() > 1.5 * 0.12 * CRUST_KM3, "seed {seed}: continents do not grow");
+    }
+}
+
+/// The flooded share of the continents was once worked out from the areas of land and continent. Every island arc
+/// then hid as much flooded continent.
+#[test]
+fn island_arcs_do_not_hide_flooded_continents() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+    while s.t < -3700.0 {
+        s.step();
+    }
+    let sum = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| f(i)).map(|i| s.g.area[i]).sum::<f32>();
+    let cont = |i: usize| s.col[i].cont();
+    let k = s.stats.last().unwrap();
+    let real = sum(&|i| cont(i) && s.sea[i]) / sum(&cont);
+    assert!((k.flooded - real).abs() < 1e-3, "{} is not {real}", k.flooded);
+    assert!(sum(&|i| !cont(i) && !s.sea[i]) > 0.0, "no arc stands above the sea, so this shows nothing");
+}
+
+/// Welding once scaled a whole plate up to make good the rock its rim lost in the move to the other plate's grid,
+/// so small continents jumped up by most of a kilometre, all at once.
+#[test]
+fn welding_does_not_lift_a_whole_continent() {
+    let mut worst = (0.0f32, 0.0f32);
+    for seed in 1..=3 {
+        let mut s = Sim::new(Params { level: 5, seed, impact_flux: 0.0, ..Default::default() });
+        for _ in 0..3 {
+            s.step();
+        }
+        let g = s.g.clone();
+        // A round continent of 35 km crust on a plate of its own, in a gap of the plate around it.
+        let mid = V3::from_lat_lon(20.0, 40.0);
+        let inside = |x: V3| x.dot(mid) > (1300.0 / R_EARTH).cos();
+        let disc: Vec<u32> = (0..g.n as u32).filter(|&i| inside(g.pos[i as usize])).collect();
+        let host = s.own[disc[0] as usize] as usize;
+        let small = s.detach(host, &disc);
+        for (k, p) in s.plates.iter_mut().enumerate() {
+            if k == host {
+                // Let the two frames drift apart, or nothing needs resampling.
+                p.q = Quat::from_rotvec([0.3 * seed as f64, -0.2, 0.25]).mul(p.q);
+                p.m = p.q.mat();
+            }
+            let m = p.m;
+            let gone: Vec<u32> = p.loc.iter().copied().filter(|&l| disc.contains(&g.nearest(m.mul(g.pos[l as usize])))).collect();
+            gone.iter().for_each(|&l| p.remove(l));
+        }
+        let m = s.plates[small].m;
+        for l in (0..g.n as u32).filter(|&l| disc.contains(&g.nearest(m.mul(g.pos[l as usize])))) {
+            s.plates[small].insert(l, Col { hc: 35.0, ho: 2.0, sed: 1.0, lith: 120.0, ..Default::default() });
+        }
+        disc.iter().for_each(|&i| s.own[i as usize] = small as u16);
+        let rock = |s: &Sim| s.plates.iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.hc * g.area[l as usize]) as f64).sum::<f64>()).sum::<f64>();
+        let before = rock(&s);
+        s.transfer(small, host, &disc);
+        let (big, inner) = (&s.plates[host], (900.0 / R_EARTH).cos());
+        let lift = big.loc.iter().zip(&big.cols).filter(|(&l, c)| c.cont() && big.m.mul(g.pos[l as usize]).dot(mid) > inner).map(|(_, c)| (c.hc / 35.0 - 1.0).abs()).fold(0.0, f32::max);
+        worst = (worst.0.max(lift), worst.1.max(((rock(&s) / before - 1.0) as f32).abs()));
+    }
+    assert!(worst.0 < 0.002, "crust far from the seam changed by {:.1}%", worst.0 * 100.0);
+    assert!(worst.1 < 1e-4, "welding changed the rock by {:.4}%", worst.1 * 100.0);
+}
+
+/// A continent hidden beneath another once weighed nothing until the plates were welded. Then the ground above it
+/// rose by up to 4 km in one step.
+#[test]
+fn hidden_continents_lift_the_ground_before_they_are_welded() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+    (0..3).for_each(|_| s.step());
+    let g = s.g.clone();
+    let mid = V3::from_lat_lon(20.0, 40.0);
+    let near = |x: V3, km: f32| x.dot(mid) > (km / R_EARTH).cos();
+    let disc: Vec<u32> = (0..g.n as u32).filter(|&i| near(g.pos[i as usize], 2000.0)).collect();
+    let host = s.own[g.nearest(mid) as usize] as usize;
+    let land = Col { hc: 35.0, ho: 2.0, sed: 1.0, lith: 120.0, ..Default::default() };
+    // The same continent twice: in sight on one plate, and under it on a plate of its own.
+    let low = s.detach(host, &disc);
+    for p in [host, low] {
+        let m = s.plates[p].m;
+        for l in (0..g.n as u32).filter(|&l| near(m.mul(g.pos[l as usize]), 2000.0)) {
+            s.plates[p].remove(l);
+            s.plates[p].insert(l, land);
+        }
+    }
+    disc.iter().for_each(|&i| s.own[i as usize] = host as u16);
+    let heights = |s: &mut Sim| -> Vec<f32> {
+        s.refresh_view();
+        s.isostasy();
+        (0..g.n).filter(|&i| near(g.pos[i], 1000.0)).map(|i| s.z[i]).collect()
+    };
+    let before = heights(&mut s);
+    s.drop_plate(low);
+    let after = heights(&mut s);
+    let jump = before.iter().zip(&after).map(|(a, b)| (b - a).abs()).fold(0.0, f32::max);
+    let thick = (0..g.n).filter(|&i| near(g.pos[i], 1000.0)).map(|i| s.col[i].hc).fold(f32::MAX, f32::min);
+    assert!(thick > 60.0, "the plates were not welded: {thick} km");
+    assert!(jump < 0.3, "welding lifted the ground by {jump} km");
+}
+
+/// A plume head once thinned the plate by a fixed amount per step, so by more on finer grids, whose steps are shorter.
+#[test]
+fn a_plume_thins_the_plate_as_much_whatever_the_step() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+    (0..3).for_each(|_| s.step());
+    let i = s.g.nearest(V3::from_lat_lon(10.0, 20.0)) as usize;
+    let mut thinned = |steps: usize, head: f32| {
+        s.mantle.plumes = vec![mantle::Plume { pos: s.g.pos[i], flux: 0.0, born: s.t as f32, life: 100.0, head, size: head, head_r: 700.0 }];
+        s.dt = 8.0 / steps as f32;
+        (0..steps).map(|_| {
+            s.d.iter_mut().for_each(|d| *d = Delta::default());
+            s.magmatism();
+            s.d[i].thin
+        }).sum::<f32>()
+    };
+    let (long, short) = (thinned(8, 2.0e6), thinned(64, 2.0e6));
+    assert!((long / short - 1.0).abs() < 0.01, "{long} in long steps, {short} in short ones");
+    assert!((0.55..0.7).contains(&long), "a large plume removed {long} of the plate");
+}
+
+/// Rain once fell without having evaporated anywhere. What falls must have risen, and what the
+/// land does not evaporate must reach the sea or a lake.
+#[test]
+fn the_water_cycle_closes() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+    for _ in 0..150 {
+        s.step();
+    }
+    let sum = |f: &dyn Fn(usize) -> f32| (0..s.g.n).map(|i| (f(i) * 1e-3 * s.g.area[i]) as f64).sum::<f64>();
+    let (rain, evap) = (sum(&|i| s.precip[i]), sum(&|i| s.evap[i]));
+    assert!((rain / evap - 1.0).abs() < 1e-4, "rain {rain:.0}, evaporation {evap:.0} km3/yr");
+    assert!((s.rain_closure - 1.0).abs() < 0.02, "vapour is out of balance: {}", s.rain_closure);
+    // Coasts that had just risen from the sea once lost their rain to evaporation from the time they were
+    // under water.
+    let (mut gain, mut sent) = (0.0, 0.0);
+    // Each half-year is worked out every other step, with the coast, lakes and floodplains as they were then.
+    let mut sea = [s.sea.clone(), s.sea.clone()];
+    let mut lakes = [s.lake_evap.clone(), s.lake_evap.clone()];
+    for k in 0..32 {
+        let turn = (s.steps % 2) as usize;
+        lakes[turn] = s.lake_evap.clone();
+        s.step();
+        sea[turn] = s.sea.clone();
+        if k < 2 {
+            continue;
+        }
+        for i in (0..s.g.n).filter(|&i| !s.sea[i]) {
+            let kept: f32 = (0..2).filter(|&h| !sea[h][i]).map(|h| s.seasons[h].rain[i] - s.seasons[h].evap[i] + lakes[h][i]).sum();
+            gain += (0.5 * kept * 1e-3 * s.g.area[i]) as f64;
+            // Rivers bring it to the sea, or lakes and floodplains give it back to the air.
+            sent += (s.lake_evap[i] * 1e-3 * s.g.area[i]) as f64;
+        }
+        sent += s.runoff as f64;
+    }
+    assert!((gain / sent - 1.0).abs() < 1e-4, "land kept {gain:.0} km3, rivers delivered {sent:.0}");
+}
+
+/// Life must arrive on schedule, change the ground, and stay away when switched off.
+#[test]
+fn life_arrives_unless_switched_off() {
+    let run = |life: f32| {
+        let mut s = Sim::new(Params { level: 4, t_start: -3220.0, crust0: 0.6, impact_flux: 0.0, life, ..Default::default() });
+        while s.t < -3000.0 {
+            s.step();
+        }
+        let news: Vec<f32> = s.events.iter().filter(|e| e.kind == EventKind::Life).map(|e| e.t).collect();
+        (news, s.cover.iter().map(|c| c.mats).fold(0.0, f32::max), s.veg.iter().fold(0f32, |a, &b| a.max(b)))
+    };
+    let (news, mats, green) = run(1.0);
+    assert!(news.len() == 1 && (news[0] + 3200.0).abs() < 2.0, "microbial mats should be the only news: {news:?}");
+    assert!(mats > 0.05 && green == 0.0, "mats cover {mats}, plants {green}");
+    let (news, mats, _) = run(0.0);
+    assert!(news.is_empty() && mats == 0.0, "life appeared on a lifeless planet");
+}
+
+/// Thin land bridges once made scattered continents count as a supercontinent for billions of years.
+#[test]
+fn narrow_necks_do_not_join_continents() {
+    let g = Grid::new(6);
+    let (a, b) = (V3::from_lat_lon(0.0, -25.0), V3::from_lat_lon(0.0, 25.0));
+    let mut hc = vec![0.0; g.n];
+    for c in [a, b] {
+        g.disc(c, 2000.0).iter().for_each(|&(i, _)| hc[i as usize] = 36.0);
+    }
+    let apart = largest_continent(&g, &hc);
+    assert!((0.45..0.55).contains(&apart), "{apart}");
+    for lon in -25..=25 {
+        g.disc(V3::from_lat_lon(0.0, lon as f32), 100.0).iter().for_each(|&(i, _)| hc[i as usize] = 36.0);
+    }
+    let neck = largest_continent(&g, &hc);
+    assert!((0.45..0.55).contains(&neck), "a 200 km neck joined them: {neck}");
+    for lon in -25..=25 {
+        g.disc(V3::from_lat_lon(0.0, lon as f32), 700.0).iter().for_each(|&(i, _)| hc[i as usize] = 36.0);
+    }
+    assert!(largest_continent(&g, &hc) > 0.99, "a 1400 km isthmus should join them");
+}
+
+/// Snow on ice sheets once ran straight off to the sea. It must be stored, then melt or calve.
+#[test]
+fn glaciers_give_back_their_snow() {
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, solar: 0.93, crust0: 0.6, ..Default::default() });
+    let mut iced = 0;
+    for _ in 0..400 {
+        s.step();
+        if s.ice_gain > 1.0 {
+            iced += 1;
+            let lost = s.ice_melt + s.calved;
+            assert!((lost / s.ice_gain - 1.0).abs() < 1e-3, "{} km3/yr of ice forms, {lost} is lost", s.ice_gain);
+            assert!(s.calved <= s.runoff * 1.001, "more icebergs than fresh water");
+        }
+    }
+    assert!(iced > 50, "only {iced} steps had glaciers, so little was tested");
+}
+
+/// Four billion years must end near Earth: `cargo test --release --lib -- --ignored`
+#[test]
+#[ignore = "runs the full history, 2 minutes"]
+fn full_history_ends_near_earth() {
+    ends_near_earth(5);
+}
+
+/// The app starts with this grid. It once lost a third of its continents while only the 240 km grid was checked.
+#[test]
+#[ignore = "runs the full history on the fine grid, 10 minutes"]
+fn full_history_on_the_fine_grid_ends_near_earth() {
+    ends_near_earth(6);
+}
+
+fn ends_near_earth(level: u32) {
+    let mut s = Sim::new(Params { level, ..Default::default() });
+    // How high crust 15-22 km thick stands, every 10 Myr: a sea that falls for a while lifts all land above it for a while.
+    let (mut heights, mut next) = (vec![], -250.0);
+    let mut local = 0f32;
+    while s.t < 0.0 {
+        s.step();
+        local = (0..s.g.n).fold(local, |m, i| m.max(s.ground_warmth(i).abs()));
+        assert!(s.temp.iter().zip(&s.swing).all(|(t, w)| t - w > -273.15), "a place below absolute zero at {} Myr", s.t);
+        if s.t >= next {
+            next += 10.0;
+            let thin: Vec<f32> = (0..s.g.n).filter(|&i| (15.0..22.0).contains(&s.col[i].hc)).map(|i| s.z[i] - s.sea_level).collect();
+            heights.push(thin.iter().sum::<f32>() / thin.len().max(1) as f32);
+        }
+    }
+    let thin_z = heights.iter().sum::<f32>() / heights.len() as f32;
+    let late: Vec<&Stat> = s.stats.iter().filter(|k| k.t > -250.0).collect();
+    let mean = |f: fn(&Stat) -> f32| late.iter().map(|k| f(k)).sum::<f32>() / late.len() as f32;
+    let old: Vec<f32> = s.stats.iter().filter(|k| (k.t + 3000.0).abs() < 50.0).map(|k| k.crust_vol).collect();
+    let part = |f: &dyn Fn(usize) -> bool| {
+        let sum = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| s.col[i].cont() && f(i)).map(|i| s.g.area[i]).sum::<f32>();
+        sum(f) / sum(&|_| true)
+    };
+    let (rise, rivers) = worst_climb(&s);
+    let on_land = |f: &dyn Fn(usize) -> f32| {
+        let (x, a) = (0..s.g.n).filter(|&i| !s.sea[i]).fold((0.0, 0.0), |t, i| (t.0 + f(i) * s.g.area[i], t.1 + s.g.area[i]));
+        x / a
+    };
+    let breath = s.stats.iter().find(|k| k.o2 > -4.0).map_or(0.0, |k| -k.t / 1000.0);
+    // Forest, then grass on all open land under the same air.
+    let under = |c: Cover| {
+        let (mut s, ppm) = (s.clone(), s.clim.co2);
+        s.planted = Some(c);
+        for _ in 0..12 {
+            s.clim.hold(ppm);
+            s.climate_step();
+        }
+        s.clim.gmst + s.clim.local
+    };
+    let forest = Cover { wood: 1.0, herb: 0.0, moss: 0.0, mats: 0.0, ..s.cover[0] };
+    let cleared = under(Cover { wood: 0.0, herb: 1.0, ..forest }) - under(forest);
+    let checks = [
+        ("steepest climb of a river, m (0)", rise, 0.0, 3.0),
+        // Mountains cover a quarter of the land (from memory).
+        ("cells with a valley over 1 km deep, share of land (up to 0.25)", on_land(&|i| (s.valley[i].depth() > 1.0) as u8 as f32), 0.02, 0.25),
+        ("swamps, share of land (0.06-0.1)", on_land(&|i| s.swamp[i]), 0.02, 0.15),
+        ("sand in what rivers bring to the sea (0.2)", s.sand_flux, 0.12, 0.32),
+        ("river deltas, million km2 (0.85)", (0..s.g.n).map(|i| s.delta[i] * s.g.area[i]).sum::<f32>() / 1e6, 0.3, 2.0),
+        ("river stretches", rivers as f32, 500.0, 20000.0),
+        ("mantle temperature, C (1350)", mean(|k| k.tp), 1300.0, 1400.0),
+        ("heat loss, TW (46)", mean(|k| k.q_total), 34.0, 56.0),
+        ("plate speed, mm/yr (40)", mean(|k| k.v_rms), 25.0, 65.0),
+        ("continental area (0.41)", mean(|k| k.cont_area), 0.33, 0.50),
+        ("crust volume (1.0)", mean(|k| k.crust_vol), 0.75, 1.30),
+        ("land (0.29)", mean(|k| k.land), 0.18, 0.45),
+        ("temperature, C (14)", mean(|k| k.temp), 9.0, 20.0),
+        ("log oxygen (0)", mean(|k| k.o2), -0.6, 0.2),
+        ("oxygen first seen, billion years ago (2.4-2.9)", breath, 1.8, 3.1),
+        ("carbon from life in rock, million Gt (15)", mean(|k| k.fossil), 5.0, 30.0),
+        // Davin & de Noblet-Ducoudre (2010) find -1.0.
+        ("grass instead of forest, C (-1.0)", cleared, -2.0, -0.3),
+        // Once ran away to -106,000.
+        ("most that ground warms or cools a place, C", local, 1.0, 9.0),
+        ("seafloor age, Myr (64)", mean(|k| k.seafloor_age), 40.0, 135.0),
+        ("ridge production, km2/yr (3.4)", mean(|k| k.ridge_rate), 2.0, 5.5),
+        ("erosion, m/Myr (50)", mean(|k| k.erosion), 20.0, 90.0),
+        ("ocean volume (1.0)", mean(|k| k.water), 0.8, 1.2),
+        ("ice cover (0.10)", mean(|k| k.ice), 0.01, 0.2),
+        ("rain on land, m/yr (0.8)", mean(|k| k.rain), 0.6, 1.2),
+        ("sediment to the sea, Gt/yr (17.8)", mean(|k| k.sed_flux), 9.0, 32.0),
+        ("forest, share of land (0.4)", mean(|k| k.forest), 0.2, 0.65),
+        ("crust by 3 Ga (0.6-0.8)", old.iter().sum::<f32>() / old.len() as f32, 0.5, 0.95),
+        // Rivers once buried thin crust until it stood above the sea.
+        ("elevation of thin crust, km (< 0)", thin_z, -4.0, 0.25),
+        // Hollows once dotted every continent with lakes and pockets of sea.
+        // The oceans must do without the water that plants and soil hold: about 500 and 16,500 km3 today.
+        ("water in plants, km3 (500-800)", s.plant_water as f32, 200.0, 1500.0),
+        ("water in soil, km3 (16,500)", s.soil_water as f32, 6000.0, 35000.0),
+        ("continent under lakes (0.02)", mean(|k| k.lakes), 0.0, 0.05),
+        ("continent under sea (0.3)", mean(|k| k.flooded), 0.08, 0.45),
+        ("continent under inland sea (< 0.01)", part(&|i| s.sea[i] && s.shelter[i] > 0.65), 0.0, 0.03),
+    ];
+    checks.iter().for_each(|c| println!("{:>8.3}  {} [{} to {}]", c.1, c.0, c.2, c.3));
+    let bad: Vec<String> = checks.iter().filter(|c| !(c.2..=c.3).contains(&c.1)).map(|c| format!("{}: {:.2} not in {}..{}", c.0, c.1, c.2, c.3)).collect();
+    assert!(bad.is_empty(), "{bad:#?}");
+    assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
+}

@@ -1,0 +1,844 @@
+//! Climate and carbon. A zonal energy-balance model with ice-albedo feedback (North 1975) sets
+//! temperature by latitude. CO2 follows from volcanic outgassing against continental and seafloor
+//! weathering, in the form used by Krissansen-Totton et al. (2018), and against the carbon that life buries (carbon.rs).
+use super::carbon::{self, Drive, Store};
+use super::shine::{Shine, VEIL};
+use super::*;
+
+const NB: usize = 48;
+/// Present outgassing, Tmol C/yr (6-10 in Krissansen-Totton et al. 2018).
+const F_OUT: f32 = 8.0;
+/// Carbon in the present ocean + atmosphere, Tmol.
+const M0: f32 = 3.2e6;
+
+#[derive(Clone)]
+pub struct Climate {
+    /// Zonal mean sea-level temperature by equal-area latitude band, south to north, degC.
+    pub band: Vec<f32>,
+    pub gmst: f32,
+    /// What dry ground, still air and the like add to the mean temperature of the surface without changing the planet's heat, C.
+    pub local: f32,
+    /// CO2, ppm.
+    pub co2: f32,
+    carbon: f32,
+    /// log10 of O2 relative to the present atmosphere.
+    pub log_o2: f32,
+    /// Carbon from life in the rocks, Tmol, and how fast more is laid down than comes back to the air, Tmol/yr.
+    pub fossil: f64,
+    pub net_burial: f32,
+    /// Extra CO2 this step, as million km^3 of flood basalt that release as much.
+    pub(crate) pulse_co2: f32,
+    /// Sunlight that impacts have kept from the ground since the last step, less the heat they brought, W yr/m^2.
+    pub(crate) missed: f32,
+    pub forcing: f32,
+    pub solar: f32,
+    /// Heat that comes up from inside, W/m^2. Without a sun it would still keep the planet at some 35 K.
+    pub inner: f32,
+    pub outgas: f32,
+    pub weathering: f32,
+    pub snowball: bool,
+    whiff: bool,
+    /// Oxygen is plentiful now; it has been before.
+    oxic: bool,
+    rose: bool,
+}
+
+impl Climate {
+    pub fn new(_t: f32) -> Climate {
+        Climate {
+            band: (0..NB).map(|i| 30.0 - 45.0 * x_of(i).powi(2)).collect(),
+            gmst: 15.0, local: 0.0, co2: 60000.0, carbon: M0 * (60000f32 / 280.0).sqrt(), log_o2: -6.0, fossil: 0.0, net_burial: 0.0,
+            pulse_co2: 0.0, missed: 0.0, forcing: 0.0, solar: 1.0, inner: 0.09, outgas: 1.0, weathering: 1.0,
+            snowball: false, whiff: false, oxic: false, rose: false,
+        }
+    }
+}
+/// Area of land, of all ground and of land under ice by latitude band, and water in present-day oceans.
+#[derive(Clone)]
+pub(super) struct Bands {
+    land: [f32; NB],
+    tot: [f32; NB],
+    lice: [f32; NB],
+    /// Share of the other land under forest, which hides snow.
+    wood: [f32; NB],
+    /// Extra share of sunlight that land sends back and extra heat that its clouds keep in (W/m^2), as in shine.rs but over the whole band.
+    glare: [f32; NB],
+    kept: [f32; NB],
+    pub ocean: f32,
+}
+impl Default for Bands {
+    /// An Earth with its land spread evenly.
+    fn default() -> Bands {
+        Bands { tot: [1.0; NB], land: [0.29; NB], lice: [0.0; NB], wood: [0.0; NB], glare: [0.0; NB], kept: [0.0; NB], ocean: 1.0 }
+    }
+}
+pub(super) const BANDS: usize = NB;
+pub(super) fn band_of(y: f32) -> usize {
+    (((y + 1.0) * 0.5 * NB as f32) as usize).min(NB - 1)
+}
+/// A value between the centres of the bands.
+pub(super) fn along(v: &[f32], y: f32) -> f32 {
+    let b = ((y + 1.0) * 0.5 * NB as f32 - 0.5).clamp(0.0, NB as f32 - 1.001);
+    lerp(v[b as usize], v[b as usize + 1], b.fract())
+}
+/// Share of the year with snow on open ground where the yearly mean at sea level is `temp`.
+fn snowy(temp: f32) -> f32 {
+    1.0 - smooth(-16.0, -4.0, temp)
+}
+/// Cooling by the clouds that today's algae seed, W/m^2: 1.7-2.0 (Fiddes et al. 2018; Mahajan et al. 2015). Bacteria are taken to seed none.
+const SEEDS: f32 = 1.7;
+/// Warming where fewer clouds form over the sea than today, W/m^2. `algae` is the share of the planet that is sea with algae in it, 0.71 today.
+fn fewer_clouds(algae: f32) -> f32 {
+    SEEDS * (1.0 - algae / 0.71)
+}
+/// Ground under plants today, km^2.
+const GREEN: f32 = 1.0e8;
+/// Carbon in a tonne of CO2, Tmol/Gt.
+const TMOL: f32 = 1000.0 / 44.0;
+/// Tmol of CO2 from a million km^3 of lava: ~1e18 mol per 4 million km^3.
+const LAVA: f32 = 2.5e5;
+
+/// Heat that warms the top 100 m of the sea by a degree, and all of today's sea if spread over the planet, W yr/m^2.
+pub(super) const TOP: f32 = 13.2;
+const DEEP: f32 = 350.0;
+/// How fast warm water gives way to cold with depth, in units of 100 m. As the surface cools it sinks through ever more of it. Set so that
+/// a Chicxulub cools the upper 1000 m by 11-15 C.
+const WARM: f32 = 10.0;
+/// Heat that winds carry from sea to land, W/m^2 per degree. In the dark, land gets 17 C colder than the sea in Bardeen et al. (2017) and
+/// 32 C in Brugger et al. (2017); this gives ~22 C.
+pub(super) const BREEZE: f32 = 8.5;
+/// Heat the surface gives up to a deep sea that is colder than it used to be, W/m^2 per degree (about what the ocean takes up today).
+const MIXING: f32 = 0.7;
+
+/// The years after an impact.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Winter {
+    /// Largest cooling of the planet, its land and its sea air, C.
+    pub mean: f32,
+    pub land: f32,
+    pub sea: f32,
+    /// Years until the planet is within 1 C of what it was.
+    pub years: f32,
+    /// Sunlight that did not reach the ground, less heat brought, W yr/m^2.
+    pub missed: f32,
+    /// The planet froze over and stays so.
+    pub froze: bool,
+}
+impl Climate {
+    /// Yearly mean sunlight at the top of the air, W/m^2, at sine of latitude `y`.
+    pub(super) fn sun(&self, y: f32) -> f32 {
+        340.2 * self.solar * (1.0 - 0.482 * 0.5 * (3.0 * y * y - 1.0))
+    }
+    #[cfg(test)]
+    pub(super) fn hold(&mut self, ppm: f32) {
+        (self.co2, self.carbon) = (ppm, M0 * (ppm / 280.0).sqrt());
+    }
+    pub(super) fn snowy(&self, y: f32) -> f32 {
+        snowy(along(&self.band, y))
+    }
+    /// Add carbon from `gt` Gt of CO2; it stays until weathering takes it up.
+    pub(super) fn add_co2(&mut self, gt: f32) {
+        self.pulse_co2 += gt * TMOL / LAVA;
+    }
+    /// Warming while `gt` Gt of CO2 is all in the air, C. One ppm weighs 7.8 Gt.
+    pub(super) fn warming(&self, gt: f32) -> f32 {
+        (co2_forcing(self.co2 + gt / 7.8) - co2_forcing(self.co2)) / COOLING
+    }
+    /// Live through the years after an impact. `haze` is the logarithm of the light blocked at first, `stay` how fast that fades (years)
+    /// and `heat` what the asteroid brought, W yr/m^2. The sea cools from the top and mixes ever deeper. Once its surface is as cold as
+    /// the deep, the whole ocean has to cool, which keeps warm planets from freezing. If the cold outlasts that too, ice can lock the
+    /// planet up.
+    pub(super) fn winter(&mut self, b: &Bands, haze: f32, stay: f32, heat: f32) -> Winter {
+        let start = self.band.clone();
+        let mean = |x: &[f32]| x.iter().sum::<f32>() / NB as f32;
+        let before = mean(&start);
+        let share: Vec<f32> = (0..NB).map(|i| 1.0 - b.land[i] / b.tot[i].max(1.0)).collect();
+        let dry = 1.0 - mean(&share);
+        // Deep water is ~1.5 C today. In the last ice age, 6 C colder at the surface, it was close to freezing (from memory).
+        let deep0 = (1.5 + 0.5 * (before - 15.0)).max(FREEZES + 0.3);
+        let mut deep = deep0;
+        let mut w = Winter { missed: -heat, ..Default::default() };
+        self.band.iter_mut().for_each(|t| *t += (heat / TOP).min((100.0 - *t).max(0.0)));
+        // Coldest each band has been: it mixes deeper only while it cools beyond that.
+        let mut least = start.clone();
+        let mut t = 0.0;
+        while t < 3000.0 {
+            let dt = if t < 40.0 { 0.25 } else { 2.0 };
+            let light = (-haze * (-(t + 0.5 * dt) / stay).exp()).exp();
+            let old = self.band.clone();
+            let open = |i: usize| share[i] * smooth(-9.0, -1.0, old[i]);
+            let mixed = |i: usize| {
+                let (warm, now) = ((start[i] - deep0).max(0.0), (old[i] - deep0).max(0.0));
+                if old[i] > least[i] + 0.01 || warm < 0.1 { 1.0 } else { 1.0 + WARM * (warm / now.max(0.05 * warm)).ln().max(0.0) }
+            };
+            let sun = ebm(self, b, light, |i| (0.4 + TOP * mixed(i) * open(i)) / dt, |i| MIXING * (deep - deep0) * open(i));
+            let mut drawn = 0.0;
+            for i in 0..NB {
+                least[i] = least[i].min(old[i]);
+                if old[i] > FREEZES && self.band[i] < deep {
+                    drawn += (deep - self.band[i]) * TOP * open(i) / NB as f32;
+                    self.band[i] = lerp(self.band[i], deep, open(i));
+                }
+            }
+            deep = (deep - (drawn + MIXING * (deep - deep0) * mean(&share) * dt) / (DEEP * b.ocean.max(0.01))).max(FREEZES);
+            t += dt;
+            let dark = sun * (1.0 - light);
+            w.missed += dark * dt;
+            // Land has no store of heat, so it cools as far as winds from the sea allow.
+            let (sea, air) = (before - mean(&self.band), mean(&self.band) + KELVIN);
+            let land = air - settles(air, self.forcing, radiates(before + KELVIN, self.forcing).0 - dark, 0.0);
+            let all = sea + dry * land;
+            (w.mean, w.sea, w.land) = (w.mean.max(all), w.sea.max(sea), w.land.max(sea + land));
+            if all > 1.0 {
+                w.years = t;
+            } else if t > 5.0 * stay && all.abs() < 0.5 {
+                break;
+            }
+        }
+        // Either it recovers, and the next step gets only the average, or it has found another balance.
+        w.froze = !self.snowball && mean(&self.band) < before - 5.0;
+        if !w.froze {
+            self.band = start;
+        }
+        self.gmst = mean(&self.band);
+        w
+    }
+}
+/// Sea water freezes, C.
+const FREEZES: f32 = -2.0;
+/// How well air and sea spread heat, W/m^2 per degree over the planet's radius squared.
+const MERIDIONAL: f32 = 0.58;
+/// Heat radiated to space per degree, W/m^2, and all of it at 0 C (North 1975).
+pub(super) const COOLING: f32 = 2.05;
+const AT_ZERO: f32 = 203.5;
+/// 0 C in kelvin.
+pub(super) const KELVIN: f32 = 273.15;
+
+/// Heat that a place at `k` kelvin radiates to space, W/m^2, and how much more it would per degree. `kept` is what greenhouse gases and
+/// clouds hold back beyond today's. Over some 60 degrees around today's warmth water vapour makes this grow in a straight line, because
+/// warmer air holds more of it (Koll & Cronin 2018). A line would pass below absolute zero. Colder air is dry, and there it follows the fourth power of
+/// `k`, as any warm thing does. The two meet where they have the same height and slope, so nothing about the join is chosen. What
+/// is left at 0 K is nothing, however thick the greenhouse.
+pub(super) fn radiates(k: f32, kept: f32) -> (f32, f32) {
+    let k = k.max(1e-3);
+    let foot = (KELVIN - (AT_ZERO - kept) / COOLING).max(1.0);
+    let join = foot * 4.0 / 3.0;
+    if k > join {
+        (COOLING * (k - foot), COOLING)
+    } else {
+        let heat = COOLING * (join - foot) * (k / join).powi(4);
+        (heat, 4.0 * heat / k)
+    }
+}
+/// Temperature at which a place gives off the `heat` it gets, W/m^2, to space and to winds that blow at `air`, both in kelvin. `drain` is
+/// heat taken away in other ways while the place is as warm as `air`. Those too fade as it cools, at least as fast as light does: water
+/// evaporates far more slowly in the cold. So a place that loses heat gets nearer to 0 K but never there.
+pub(super) fn settles(air: f32, kept: f32, heat: f32, drain: f32) -> f32 {
+    let mut k = air;
+    // Every term curves upwards, so each guess after the first lies above the answer, and that above zero.
+    for _ in 0..6 {
+        let (out, more) = radiates(k, kept);
+        let gone = drain * (k / air).powi(4);
+        k -= (out + BREEZE * (k - air) + gone - heat.max(0.0)) / (more + BREEZE + 4.0 * gone / k);
+    }
+    k
+}
+/// How warm air is `km` up that has `k` kelvin by the sea. It loses 6 C per km up to where it is three quarters as warm (217 K
+/// of 288 today), and no more above that.
+pub(super) fn uphill(k: f32, km: f32) -> f32 {
+    (k - 6.0 * km).max(0.75 * k)
+}
+/// By what share of its warmth in kelvin a place at `air` differs from it when it gets `extra` heat, W/m^2, or loses it if negative.
+pub(super) fn place_warmth(air: f32, kept: f32, extra: f32) -> f32 {
+    settles(air, kept, radiates(air, kept).0 + extra.max(0.0), (-extra).max(0.0)) / air - 1.0
+}
+/// How far the warmest and coldest months lie from a yearly mean of `k` kelvin where today's Sun would give `swing`. Cold ground has little
+/// heat left to lose, so the coldest month stays above 0 K.
+fn seasonal(k: f32, swing: f32) -> f32 {
+    swing * k / swing.hypot(k)
+}
+
+/// Sine of latitude at the centre of band i.
+fn x_of(i: usize) -> f32 {
+    (i as f32 + 0.5) / NB as f32 * 2.0 - 1.0
+}
+/// Radiative forcing of CO2 relative to 280 ppm, W/m^2 (Byrne & Goldblatt 2014 fit).
+fn co2_forcing(ppm: f32) -> f32 {
+    let l = (ppm / 280.0).max(1e-3).ln();
+    5.32 * l + 0.39 * l * l * l.signum().max(0.0)
+}
+pub fn solar(t: f32) -> f32 {
+    // Gough (1981).
+    1.0 / (1.0 + 0.4 * (-t).max(-1000.0) / 4570.0)
+}
+
+/// Seasonal swing of the air column relative to the ground's (roughly; from memory of weather records).
+const AIR_SWING: f32 = 0.6;
+
+impl Season {
+    /// What the air could take from leaves in this half-year, m/yr.
+    fn thirst(&self, i: usize) -> f32 {
+        self.need[i] * water::drying(self.damp[i], self.air.wind[i].len())
+    }
+}
+impl Sim {
+    /// A year's rain over what the air could take from leaves: under 0.2 is desert, over 1 can carry forest.
+    pub fn wetness(&self, i: usize) -> f32 {
+        let [a, b] = &self.seasons;
+        (a.rain[i] + b.rain[i]) / (a.thirst(i) + b.thirst(i)).max(0.02)
+    }
+    /// Rain that plants return to the air and bare ground would let run off, km^3/yr.
+    pub fn extra_evaporation(&self) -> f64 {
+        let [a, b] = &self.seasons;
+        let more = |i: usize| {
+            let need = 0.5 * (a.need[i] + b.need[i]);
+            let share = |c: Cover| water::evaporated_share(self.precip[i], need, c.reach());
+            self.precip[i] * (share(self.cover[i]) - share(Cover::default()))
+        };
+        (0..self.g.n).filter(|&i| !self.sea[i]).map(|i| (more(i) * 1e-3 * self.g.area[i]) as f64).sum()
+    }
+    /// Land and ice cover by latitude.
+    pub(super) fn bands(&self, shine: &[Shine]) -> Bands {
+        let g = &self.g;
+        let zero = [0.0; NB];
+        let mut x = Bands { land: zero, tot: zero, lice: zero, wood: zero, glare: zero, kept: zero, ocean: 1.0 };
+        for i in 0..g.n {
+            let b = band_of(g.pos[i].y);
+            x.glare[b] += g.area[i] * shine[i].glare;
+            x.kept[b] += g.area[i] * shine[i].kept;
+            x.tot[b] += g.area[i];
+            if !self.sea[i] {
+                x.land[b] += g.area[i];
+                if self.ice[i] > 0.05 {
+                    x.lice[b] += g.area[i];
+                } else {
+                    x.wood[b] += g.area[i] * self.cover[i].wood;
+                }
+            }
+        }
+        for b in 0..NB {
+            x.wood[b] /= (x.land[b] - x.lice[b]).max(1.0);
+            x.glare[b] /= x.tot[b].max(1.0);
+            x.kept[b] /= x.tot[b].max(1.0);
+        }
+        x
+    }
+    pub(crate) fn climate_step(&mut self) {
+        let g = self.g.clone();
+        let lost = self.regrow();
+        let shine = self.shine();
+        self.spread_heat(&shine);
+        let (dt, t, sl) = (self.dt, self.t as f32, self.sea_level);
+        let z = &self.z;
+        let bands = self.bands(&shine);
+        let plants: f32 = (0..g.n).map(|i| self.cover[i].green() * g.area[i]).sum();
+        let c = &mut self.clim;
+        c.solar = solar(t) * self.p.solar;
+        // Biogenic methane warmed the anoxic Earth; it collapses once oxygen rises.
+        let ch4 = 11.0 * smooth(-3700.0, -3300.0, t) * (1.0 - smooth(-5.2, -3.6, c.log_o2)) + 1.5 * smooth(-3.6, -2.0, -c.log_o2.abs());
+        // Years of darkness after impacts, averaged over the step.
+        let algae = smooth(-659.0, -560.0, t);
+        let sea_frac = 1.0 - bands.land.iter().sum::<f32>() / bands.tot.iter().sum::<f32>();
+        c.forcing = co2_forcing(c.co2) + ch4 + fewer_clouds(algae * sea_frac) - std::mem::take(&mut c.missed) / (dt * 1e6);
+        c.inner = self.mantle.q_total / 510.0;
+        solve_ebm(c, &bands);
+
+        // Outgassing scales with ridge, arc and plume activity.
+        let ridge = self.area_new / dt / 3.4e6;
+        let sub = self.area_sub / dt / 3.4e6;
+        let heat = (self.mantle.q_total / 46.0).clamp(0.3, 4.0);
+        let raw = 0.35 * ridge + 0.35 * sub + 0.30 * heat.powf(1.3);
+        c.outgas += (raw * self.p.outgassing - c.outgas) * (1.0 - (-dt / 6.0).exp());
+        let lip = LAVA * c.pulse_co2;
+        c.pulse_co2 = 0.0;
+
+        // Weathering: land by runoff, relief and temperature; seafloor by spreading.
+        let (tmp, er, cover) = (&self.temp, &self.erosion, &self.cover);
+        let run = |i: usize| self.spare[i];
+        let wland: f32 = (0..g.n)
+            .into_par_iter()
+            .with_min_len(2048)
+            .map(|i| {
+                if self.sea[i] || self.ice[i] > 0.3 {
+                    return 0.0;
+                }
+                // Supply limited where erosion is slow.
+                let fresh = (er[i].max(0.0) / 0.05 + 0.05).powf(0.45).min(4.0);
+                g.area[i] * (run(i) / 0.27).powf(0.65) * ((tmp[i] - 15.0) / 17.0).exp().min(6.0) * fresh * cover[i].weathers()
+            })
+            .collect::<Vec<_>>()
+            .iter()
+            .sum::<f32>()
+            / 0.85e8;
+        // Life. Food for the sea is weathered off the land, and little grows under ice.
+        let last = self.stats.last();
+        let drive = Drive {
+            life: smooth(-3300.0, -2800.0, t) * if c.snowball { 0.15 } else { 1.0 },
+            algae,
+            food: (0.25 + 0.75 * ((1.0 - sea_frac) / 0.27).min(1.3)) * (0.6 + 0.4 * c.weathering.clamp(0.2, 2.0)),
+            green: plants / GREEN,
+            erosion: last.map_or(0.0, |k| k.sed_flux / 20.0),
+            coal: self.coal,
+            outgas: c.outgas,
+            subducts: sub,
+            mantle: self.mantle.tp,
+        };
+        let mut store = Store { air: carbon::AIR * 10f64.powf(c.log_o2 as f64), rock: c.fossil };
+        let flows = store.step(&drive, dt as f64 * 1e6);
+        (c.log_o2, c.fossil) = ((store.air / carbon::AIR).log10() as f32, store.rock);
+        c.net_burial = (flows.buried - flows.burnt) as f32;
+        let laid = dt * 1e6 * c.net_burial;
+
+        let r = c.co2 / 280.0;
+        let deep = ((c.gmst.max(-2.0) - 15.0) / 14.0).exp().min(8.0);
+        let co2dep = |r: f32| r.powf(0.30);
+        let sens = 5.32 / COOLING; // K per e-fold of CO2 before ice feedback
+        let sea0 = 0.22 * c.outgas.max(0.2).powf(0.8) * deep * r.powf(-0.0);
+        // Implicit step: find carbon M with (M - M_old)/dt = sources - sinks(M).
+        let old = c.carbon;
+        let frozen = c.snowball;
+        let f = |m: f32| -> f32 {
+            let rn = (m / M0).powi(2);
+            let dl = (rn / r).ln().clamp(-3.0, 3.0);
+            let w = 0.43 * wland * co2dep(rn) * (sens * dl / 17.0).exp() + sea0 * rn.powf(0.12) * (sens * dl / 14.0).exp() * if frozen { 0.15 } else { 1.0 };
+            old + (dt * 1e6 * F_OUT * (c.outgas - w)) + lip - laid - m
+        };
+        let (mut lo, mut hi) = (M0 * 0.45, M0 * 60.0);
+        for _ in 0..40 {
+            let m = (lo * hi).sqrt();
+            if f(m) > 0.0 {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        let m = (lo * hi).sqrt();
+        // Ease large swings so temperature and CO2 stay in step.
+        let l = ((m / old).ln()).clamp(-0.35, 0.35);
+        c.carbon = old * l.exp();
+        // From the carbon that is really left, so that the account adds up.
+        c.weathering = c.outgas - (c.carbon - old - lip + laid) / (dt * 1e6 * F_OUT);
+        c.co2 = 280.0 * (c.carbon / M0).powi(2);
+
+        let mut notes = vec![];
+        if !c.whiff && c.log_o2 > -4.5 {
+            c.whiff = true;
+            notes.push("First whiffs of free oxygen, soon used up again by volcanic gases");
+        }
+        if !c.oxic && c.log_o2 > -3.0 {
+            c.oxic = true;
+            notes.push(if c.rose { "Oxygen builds up again and the methane greenhouse fades" } else { "Great Oxidation: oxygen builds up in the air, and the methane greenhouse collapses" });
+            c.rose = true;
+        } else if c.oxic && c.log_o2 < -4.2 {
+            c.oxic = false;
+            notes.push("Volcanic gases use the oxygen up again, and the methane greenhouse returns");
+        }
+        let eq = 0.5 * (c.band[NB / 2] + c.band[NB / 2 - 1]);
+        if !c.snowball && eq < -8.0 {
+            c.snowball = true;
+            notes.push("Snowball Earth begins: ice reaches the equator");
+        } else if c.snowball && eq > 2.0 {
+            c.snowball = false;
+            notes.push("Snowball Earth ends: volcanic CO\u{2082} melts the ice");
+        }
+
+        // Local climate: temperature, the water cycle in each season, then what grows and freezes.
+        let band = &self.clim.band;
+        let gmst = self.clim.gmst;
+        let (cg, c2f) = (&*self.cg, &self.c2f);
+        let (mut dry, mut all, mut icy) = (vec![0f32; cg.n], vec![0f32; cg.n], vec![0f32; cg.n]);
+        for i in 0..g.n {
+            let (id, w) = &c2f[i];
+            for k in 0..3 {
+                all[id[k] as usize] += w[k];
+                if !self.sea[i] {
+                    dry[id[k] as usize] += w[k];
+                    icy[id[k] as usize] += w[k] * sat(self.ice[i] / 0.5);
+                }
+            }
+        }
+        for x in [&mut dry, &mut icy] {
+            x.iter_mut().zip(&all).for_each(|(d, a)| *d /= a.max(1e-6));
+        }
+        let (near, icy) = (winds::landness(cg, &dry), winds::landness(cg, &icy));
+        let to_fine = |v: &dyn Fn(usize) -> f32, i: usize| (0..3).map(|k| v(c2f[i].0[k] as usize) * c2f[i].1[k]).sum::<f32>();
+        for i in 0..g.n {
+            let low = (along(band, g.pos[i].y) + KELVIN) * (1.0 + self.warmth[i]);
+            let k = uphill(low, (z[i] - sl).max(0.0) + self.ice[i] * 0.7);
+            self.temp[i] = k - KELVIN;
+            self.shelter[i] = to_fine(&|c| near[c], i);
+            self.swing[i] = seasonal(k, winds::swing(g.pos[i].y, self.shelter[i]) * self.clim.solar);
+        }
+        self.clim.local = self.mean_warmth();
+        // One season per step; both settle within a few steps because they start from the last state.
+        let first = self.steps == 0;
+        for s in 0..2 {
+            if !first && self.steps % 2 != s as u64 {
+                continue;
+            }
+            let sign = [1.0, -1.0][s];
+            let belts = Belts::new(day_length(t), gmst, sign).follow_land(cg, &near, sign);
+            let push = winds::thermal(cg, &near, &icy, sign, belts.spin);
+            let o = &self.seasons[1 - s];
+            let ground: Vec<water::Ground> = (0..g.n)
+                .into_par_iter()
+                .with_min_len(1024)
+                .map(|i| {
+                    let sea = self.sea[i];
+                    let warmer = sign * g.pos[i].y.signum() * winds::HALF_YEAR * self.swing[i];
+                    let (temp, air) = (self.temp[i] + warmer, self.temp[i] + AIR_SWING * warmer);
+                    let ice = if sea { smooth(-1.5, -7.0, temp) } else { sat(self.ice[i] / 0.5) };
+                    let other = (!o.rain.is_empty()).then(|| (o.rain[i], o.need[i]));
+                    water::Ground { temp, air, sea, ice, reach: self.cover[i].reach(), lakes: self.lake_evap[i], other }
+                })
+                .collect();
+            let e = &mut self.seasons[s];
+            e.air = water::Air::new(&g, &belts, |i| {
+                let (near, share) = &c2f[i];
+                (0..3).fold((V3::ZERO, V3::ZERO), |v, k| {
+                    let (a, b) = push[near[k] as usize];
+                    (v.0 + a * share[k], v.1 + b * share[k])
+                })
+            });
+            let w = water::cycle(&g, &e.air, &mut e.vapour, &ground, gmst, if first { 800 } else { 8 });
+            self.rain_closure = w.closure;
+            (e.rain, e.evap, e.need, e.damp) = (w.rain, w.evap, w.need, w.damp);
+            e.spare = ground.iter().enumerate().map(|(i, x)| if x.sea { 0.0 } else { e.rain[i] - e.evap[i] + x.lakes }).collect();
+        }
+        let biota = life::Biota::at(t, self.clim.log_o2, self.p.life);
+        let rate = 1.0 - (-dt / 0.4).exp();
+        let [a, b] = &self.seasons;
+        (self.plant_water, self.soil_water) = (0.0, 0.0);
+        for i in 0..g.n {
+            let sea = self.sea[i];
+            self.precip[i] = 0.5 * (a.rain[i] + b.rain[i]);
+            self.evap[i] = 0.5 * (a.evap[i] + b.evap[i]);
+            // A coast that has just risen from the sea keeps no memory of the sea's evaporation.
+            self.spare[i] = (0.5 * (a.spare[i] + b.spare[i])).max(0.0);
+            self.wind[i] = (a.air.wind[i] + b.air.wind[i]) * 0.5;
+            let half = winds::HALF_YEAR * self.swing[i] * g.pos[i].y.signum();
+            let snow = |s: &Season, sign: f32| s.rain[i] * glaciers::snow_share(self.temp[i] + sign * half);
+            self.snow[i] = 0.5 * (snow(a, 1.0) + snow(b, -1.0));
+            // Sea ice. Ice on land is worked out with the rivers.
+            if sea {
+                self.ice[i] += (if self.temp[i] < -7.0 { 0.06 } else { 0.0 } - self.ice[i]) * rate;
+            }
+            self.damp[i] = 0.5 * (a.damp[i] + b.damp[i]);
+            // Nothing grows under the sea, ice or a lake.
+            self.cover[i] = if sea || self.ice[i] > 0.05 || self.lake[i] > 0.002 {
+                Cover::default()
+            } else {
+                let halves = if half >= 0.0 { [a, b] } else { [b, a] };
+                biota.grow(&life::Site {
+                    temp: self.temp[i],
+                    swing: self.swing[i],
+                    rain: halves.map(|s| s.rain[i]),
+                    thirst: halves.map(|s| s.thirst(i)),
+                    banks: 1.0 - (1.0 - self.banks[i]) * (1.0 - self.swamp[i]),
+                    sand: self.col[i].sandy(),
+                })
+            };
+            #[cfg(test)]
+            if let (Some(c), true) = (self.planted, !sea && self.ice[i] <= 0.05) {
+                self.cover[i] = c;
+            }
+            if let Some(&x) = lost.get(i) {
+                self.cover[i].fell(x);
+            }
+            if !sea && self.ice[i] <= 0.05 {
+                let wet = self.precip[i] / (0.5 * (a.need[i] + b.need[i])).max(0.02);
+                self.plant_water += (self.cover[i].sap() * 1e-3 * g.area[i]) as f64;
+                self.soil_water += (self.cover[i].soil(wet) * 1e-3 * g.area[i]) as f64;
+            }
+            self.veg[i] = self.cover[i].green();
+        }
+        while let Some(&(from, air, text)) = life::STAGES.get(self.life_stage) {
+            if t < from || air && self.clim.log_o2 < -3.0 || self.p.life <= 0.0 {
+                break;
+            }
+            self.life_stage += 1;
+            self.log(EventKind::Life, text.into(), None);
+        }
+
+        for s in notes {
+            self.log(EventKind::Climate, s.into(), None);
+        }
+
+        // Deep water cycle: slabs carry water down, melting returns it. Hotter slabs dewater
+        // early, so the ocean shrinks slowly as the planet cools (Korenaga et al. 2017).
+        let down = 1.6 * (self.area_sub as f64 / 1e6) / 3.4 * smooth(1620.0, 1350.0, self.mantle.tp) as f64;
+        // Melting releases water in proportion to how much the mantle holds.
+        let upw = (self.area_new as f64 / 1e6) / 3.4 * self.deep_water / OCEAN_KM3;
+        // km^3 per Myr scaled so the net loss is ~0.2 ocean since the Archean.
+        let sink = ((down - upw) * 2.0e5).clamp(-self.deep_water, self.water);
+        self.water -= sink;
+        self.deep_water += sink;
+        self.space();
+    }
+}
+
+fn solve_ebm(c: &mut Climate, b: &Bands) {
+    // Pseudo-time keeps the ice-albedo jump from oscillating and preserves hysteresis.
+    for _ in 0..14 {
+        ebm(c, b, 1.0, |_| 6.0, |_| 0.0);
+    }
+    c.gmst = c.band.iter().sum::<f32>() / NB as f32;
+}
+/// One implicit step of S(1-a) - R(T) + H + d/dx[D (1-x^2) dT/dx] = C dT/dt on equal-area bands, with R from `radiates` and H from inside, with a share `light` of the
+/// sunlight. `lag` is C/dt and `gain` is extra heat, W/m^2. Returns the sunlight that a clear sky would give the ground.
+fn ebm(c: &mut Climate, b: &Bands, light: f32, lag: impl Fn(usize) -> f32, gain: impl Fn(usize) -> f32) -> f32 {
+    let dx = 2.0 / NB as f32;
+    let mut lo = [0f32; NB];
+    let mut di = [0f32; NB];
+    let mut up = [0f32; NB];
+    let mut rhs = [0f32; NB];
+    let mut sun = 0.0;
+    for i in 0..NB {
+        let x = x_of(i);
+        let p2 = 0.5 * (3.0 * x * x - 1.0);
+        let s = 340.2 * c.solar * (1.0 - 0.482 * p2);
+        let fl = b.land[i] / b.tot[i].max(1.0);
+        let sea_ice = 1.0 - smooth(-9.0, -1.0, c.band[i]);
+        // Trees stand above the snow and keep the land dark.
+        let sheet = b.lice[i] / b.land[i].max(1e-6);
+        let snow = sheet + (snowy(c.band[i]) - sheet).max(0.0) * (1.0 - VEIL * b.wood[i]);
+        let clear = 0.300 + 0.075 * p2 + 0.035 * fl + b.glare[i];
+        let ice_f = (1.0 - fl) * sea_ice + fl * snow.min(1.0);
+        let alb = clear + (0.61 - clear) * ice_f;
+        let ke = MERIDIONAL * (1.0 - (x + 0.5 * dx).powi(2)).max(0.0) / (dx * dx);
+        let kw = MERIDIONAL * (1.0 - (x - 0.5 * dx).powi(2)).max(0.0) / (dx * dx);
+        let (ke, kw) = (if i + 1 < NB { ke } else { 0.0 }, if i > 0 { kw } else { 0.0 });
+        let m = lag(i);
+        sun += s * (1.0 - alb) / NB as f32;
+        lo[i] = -kw;
+        up[i] = -ke;
+        let (out, more) = radiates(c.band[i] + KELVIN, c.forcing + b.kept[i]);
+        di[i] = more + ke + kw + m;
+        rhs[i] = s * (1.0 - alb) * light + c.inner + gain(i) + m * c.band[i] - (out - more * c.band[i]);
+    }
+    for i in 1..NB {
+        let f = lo[i] / di[i - 1];
+        di[i] -= f * up[i - 1];
+        rhs[i] -= f * rhs[i - 1];
+    }
+    c.band[NB - 1] = rhs[NB - 1] / di[NB - 1];
+    for i in (0..NB - 1).rev() {
+        c.band[i] = (rhs[i] - up[i] * c.band[i + 1]) / di[i];
+    }
+    sun
+}
+
+#[cfg(test)]
+impl Climate {
+    /// Settle over an Earth with evenly spread land and the CO2 of `forcing`. `land` tells, from the temperature and the place, what the
+    /// ground does with sunlight and how much of it is forest. Returns the mean temperature of the planet and that of land in each band.
+    pub(super) fn on_even_land(forcing: f32, land: impl Fn(&Climate, f32, f32) -> (Shine, f32)) -> (f32, Vec<f32>) {
+        let mut c = Climate { forcing, ..Climate::new(0.0) };
+        let mut b = Bands::default();
+        let mut local = vec![0.0; NB];
+        for _ in 0..60 {
+            for i in 0..NB {
+                let (x, wood) = land(&c, x_of(i), c.band[i] + local[i]);
+                (b.glare[i], b.kept[i], b.wood[i]) = (0.29 * x.glare, 0.29 * x.kept, wood);
+                local[i] = (c.band[i] + KELVIN) * place_warmth(c.band[i] + KELVIN, c.forcing, x.dries + x.gains * (1.0 - 0.29));
+            }
+            solve_ebm(&mut c, &b);
+        }
+        (c.gmst + 0.29 * local.iter().sum::<f32>() / NB as f32, (0..NB).map(|i| c.band[i] + local[i]).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn present_day_and_snowball_states() {
+        let b = Bands::default();
+        let mut c = Climate::new(0.0);
+        c.forcing = 0.0;
+        for _ in 0..40 {
+            solve_ebm(&mut c, &b);
+        }
+        assert!((11.0..18.0).contains(&c.gmst), "present GMST {}", c.gmst);
+        // Dim sun without extra greenhouse freezes over...
+        c.solar = 0.80;
+        for _ in 0..60 {
+            solve_ebm(&mut c, &b);
+        }
+        assert!(c.gmst < -20.0, "snowball {}", c.gmst);
+        // ...and stays frozen when the sun returns to normal (hysteresis).
+        c.solar = 0.94;
+        for _ in 0..60 {
+            solve_ebm(&mut c, &b);
+        }
+        assert!(c.gmst < -10.0, "hysteresis {}", c.gmst);
+    }
+
+    /// Heat loss was once a straight line in temperature, which goes on below absolute zero.
+    #[test]
+    fn heat_loss_ends_at_absolute_zero() {
+        for kept in [-30.0, 0.0, 40.0, 90.0] {
+            let mut last = 0.0;
+            for i in 1..3500 {
+                let k = i as f32 * 0.1;
+                let (heat, more) = radiates(k, kept);
+                assert!(heat > last && more > 0.0, "{k} K radiates {heat} W/m2, less than when colder ({last})");
+                assert!(kept < 0.0 || heat < 5.67e-8 * k.powi(4) * 1.0001 + 1e-9, "{k} K radiates {heat} W/m2, more than anything can");
+                let slope = (radiates(k + 0.05, kept).0 - radiates(k - 0.05, kept).0) / 0.1;
+                assert!((slope - more).abs() < 0.03 * more + 0.01, "at {k} K the slope is {slope}, not {more}");
+                last = heat;
+            }
+            assert!(radiates(0.01, kept).0 < 1e-9);
+        }
+        // Today's climates are as before.
+        for c in [-40.0, -10.0, 15.0, 30.0] {
+            assert!((radiates(c + KELVIN, 0.0).0 - (AT_ZERO + COOLING * c)).abs() < 1e-3, "{c} C");
+        }
+    }
+    #[test]
+    fn a_place_drained_of_heat_nears_absolute_zero_but_never_gets_there() {
+        for air in [3.0, 40.0, 150.0, 288.0f32] {
+            let mut last = air;
+            for drain in [0.1, 10.0, 1e3, 1e5, 1e7, 1e9] {
+                let k = settles(air, 0.0, 0.0, drain);
+                assert!(k > 0.0 && k <= last, "{air} K less {drain} W/m2: {k} K");
+                last = k;
+                assert!(place_warmth(air, 0.0, -drain) > -1.0);
+                if drain < 100.0 {
+                    // What comes in from the winds goes out again.
+                    let (wind, out) = (BREEZE * (air - k), radiates(k, 0.0).0 + drain * (k / air).powi(4));
+                    assert!((wind - out).abs() < 0.01 * out, "at {k} K {wind} W/m2 come in and {out} go out");
+                }
+            }
+            assert!(last < 0.3 * air, "it hardly cooled: {last} K");
+            assert!((settles(air, 0.0, radiates(air, 0.0).0, 0.0) - air).abs() < 1e-3 * air);
+            assert!(uphill(air, 9.0) > 0.0 && seasonal(air, 31.0) < air);
+        }
+        // Small changes are as before: so many W/m2 per degree.
+        for extra in [-20.0, 20.0] {
+            let c = 288.0 * place_warmth(288.0, 0.0, extra);
+            assert!((c / (extra / (COOLING + BREEZE)) - 1.0).abs() < 0.04, "{extra} W/m2 changes it by {c} C");
+        }
+    }
+    /// A planet whose Sun goes out cools towards what its inner heat can keep up, in every place and season.
+    #[test]
+    fn a_planet_without_a_sun_stays_above_absolute_zero() {
+        let mut s = Sim::new(crate::params::Params { level: 3, seed: 2, t_start: -400.0, crust0: 0.8, water0: 0.25, ..Default::default() });
+        for _ in 0..5 {
+            s.step();
+        }
+        s.p.solar = 0.0;
+        // Worse than anything real: ground that once lost all the heat it could.
+        s.warmth.iter_mut().for_each(|w| *w = -0.9);
+        s.pending_impacts.push((s.g.pos[0], 180.0));
+        let mut last = f32::MAX;
+        for k in 0..250 {
+            s.step();
+            for i in 0..s.g.n {
+                let coldest = s.temp[i] - s.swing[i] + KELVIN;
+                assert!(coldest > 0.0, "step {k}: {coldest} K at {i}");
+            }
+            assert!(s.clim.band.iter().all(|c| c + KELVIN > 5.0) && s.clim.local.is_finite());
+            if k % 50 == 49 {
+                let now = s.clim.gmst + KELVIN;
+                eprintln!("{k} {now} K, inner heat {} W/m2", s.clim.inner);
+                assert!(now < last, "it stopped cooling at {now} K");
+                last = now;
+            }
+        }
+        // The same shock, now that there is little left to lose.
+        s.warmth.iter_mut().for_each(|w| *w = -0.9);
+        s.step();
+        assert!(s.temp.iter().zip(&s.swing).all(|(t, w)| t - w + KELVIN > 0.0), "a cold planet's ground fell below absolute zero");
+        let floor = (s.clim.inner / 5.67e-8).powf(0.25);
+        assert!(last > floor && last < 2.0 * floor, "{last} K, where inner heat alone keeps up {floor} K");
+        assert!(s.precip.iter().chain(&s.evap).chain(&s.ice).all(|x| x.is_finite() && *x >= 0.0));
+    }
+
+    #[test]
+    fn a_sea_without_algae_has_fewer_clouds() {
+        assert!(fewer_clouds(0.71).abs() < 1e-6 && (1.5..2.1).contains(&fewer_clouds(0.0)) && fewer_clouds(0.8) < 0.0);
+    }
+    /// Carbon that life buries is taken from the air, and old remains that burn give it back.
+    #[test]
+    fn burying_carbon_lowers_co2_and_cools() {
+        let end = |fossil: f64| {
+            let mut s = Sim::new(crate::params::Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, known_impacts: false, dt_max: 1.0, ..Default::default() });
+            for k in 0..30 {
+                (s.clim.fossil, s.clim.log_o2) = (fossil, 0.0);
+                let had = s.clim.carbon;
+                s.climate_step();
+                let c = &s.clim;
+                let gained = s.dt * 1e6 * (F_OUT * (c.outgas - c.weathering) - c.net_burial);
+                assert!((c.carbon - had - gained).abs() < 0.01 * had, "step {k}: {} Tmol came, {} stayed", gained, c.carbon - had);
+                s.step();
+            }
+            assert!(s.stats.last().unwrap().sed_flux > 1.0, "nothing erodes, so nothing old can burn");
+            (s.clim.co2, s.clim.gmst, s.clim.net_burial)
+        };
+        let (buries, burns) = (end(0.0), end(5.0 * carbon::ROCK));
+        eprintln!("CO2, temperature, net burial: {buries:?} {burns:?}");
+        assert!(buries.2 > burns.2 + 0.5, "{buries:?} {burns:?}");
+        assert!(buries.0 < 0.95 * burns.0 && buries.1 < burns.1, "{buries:?} {burns:?}");
+    }
+
+    /// A climate settled at a mean near `goal`, by its CO2.
+    fn settled(goal: f32) -> (Climate, Bands) {
+        let b = Bands::default();
+        let (mut lo, mut hi) = (-40f32, 40f32);
+        let mut c = Climate::new(0.0);
+        for _ in 0..30 {
+            c = Climate::new(0.0);
+            c.forcing = 0.5 * (lo + hi);
+            (0..60).for_each(|_| solve_ebm(&mut c, &b));
+            if c.gmst < goal { lo = c.forcing } else { hi = c.forcing }
+        }
+        (c, b)
+    }
+
+    /// Studies of Chicxulub find 15-27 C of cooling, 11-15 C at sea and 28-47 C on land, and 15 to over 30 years of recovery.
+    #[test]
+    fn an_impact_winter_is_as_cold_as_studies_find() {
+        let (mut c, b) = settled(20.0);
+        let before = c.band.clone();
+        let w = c.winter(&b, 10.0, 2.1, 1.5);
+        eprintln!("{w:?}");
+        assert!((13.0..28.0).contains(&w.mean) && (9.0..17.0).contains(&w.sea) && (24.0..48.0).contains(&w.land), "{w:?}");
+        assert!((8.0..60.0).contains(&w.years), "{w:?}");
+        assert!(!w.froze && c.band == before, "a warm planet should recover");
+        // Averaged over a step this is next to nothing.
+        assert!((500.0..2500.0).contains(&w.missed) && w.missed / 0.6e6 < 0.005, "{w:?}");
+        // No haze, no winter.
+        let calm = c.winter(&b, 0.0, 2.1, 0.0);
+        assert!(calm.mean < 0.05 && calm.missed == 0.0 && !calm.froze, "{calm:?}");
+    }
+
+    #[test]
+    #[ignore = "prints a table"]
+    fn which_climates_tip_over() {
+        for goal in [5.0, 7.0, 9.0, 11.0, 13.0, 15.0, 18.0, 25.0] {
+            for (haze, stay) in [(5.0, 2.1), (10.0, 2.1), (12.0, 2.1), (20.0, 2.1), (10.0, 4.3), (10.0, 10.6)] {
+                let (mut c, b) = settled(goal);
+                let from = c.gmst;
+                let w = c.winter(&b, haze, stay, 1.5);
+                eprintln!("from {from:5.1} haze {haze:4.0} stay {stay:4.1}: mean {:5.1} sea {:5.1} years {:6.1} {}", w.mean, w.sea, w.years, if w.froze { "FROZE" } else { "" });
+            }
+        }
+    }
+
+    /// Fu et al. (2024): the same impact freezes a cold planet over, but not a warm one.
+    #[test]
+    fn only_a_cold_planet_freezes_over() {
+        let end = |goal: f32, stay: f32| {
+            let (mut c, b) = settled(goal);
+            let w = c.winter(&b, 10.0, stay, 1.5);
+            assert!(w.froze == (c.gmst < -20.0) && (w.froze || c.gmst > goal - 1.0), "{w:?} left {}", c.gmst);
+            w
+        };
+        assert!([25.0, 18.0, 15.0, 9.0].iter().all(|&t| !end(t, 2.1).froze));
+        assert!(end(5.0, 4.3).froze && end(7.0, 4.3).froze && !end(15.0, 4.3).froze && !end(18.0, 4.3).froze);
+        // In Brugger et al. an 18 C planet starts to run away if the haze lingers for 10.6 years, but turns back.
+        let slow = end(18.0, 10.6);
+        assert!(!slow.froze && slow.years > 60.0, "{slow:?}");
+    }
+}

@@ -1,0 +1,7 @@
+# Build output
+/target
+# Results, pictures and scratch programs made by runs
+/out
+# Downloaded papers: under copyright, so not to be passed on with the code. docs/MODEL.md links to them
+/papers
+__pycache__/

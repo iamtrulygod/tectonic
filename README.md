@@ -1,0 +1,64 @@
+# Tectonic
+
+A desktop simulation of a rocky planet from 4 billion years ago to today and beyond. Plates move under
+their own weight, continents grow and collide, winds carry rain inland, rivers and glaciers wear down
+mountains, life spreads onto land, and asteroids strike. Everything emerges from physics and Earth's starting conditions, so each run gives a
+different Earth-like planet, not a replay of our map.
+
+[How the model works, its sources, and how close it gets to Earth](docs/MODEL.md)
+
+## Run it
+
+You need [Rust](https://rustup.rs) and a graphics card that supports Vulkan, DirectX 12 or Metal.
+
+```
+cargo run --release --bin tectonic
+```
+
+The first build takes a few minutes. After that, `target\release\tectonic.exe` starts directly.
+
+## Use it
+
+The planet is computed from 4.0 Ga forward while you watch. The whole history takes about
+10 to 15 minutes at the default 120 km grid, or 2 minutes at 240 km, on a four-core desktop from 2012. You can look at any earlier
+moment while the rest is still being computed.
+
+| To do this | Do that |
+|---|---|
+| Turn and zoom | Drag, scroll. Double-click to centre a point |
+| Move through time | Drag on the timeline, press space to play, or use the arrow keys (10 Myr) |
+| Change what is shown | Pick one of the 39 layers on the left. The legend is at the lower right |
+| See motion | Tick **Plate motion arrows** or **Prevailing winds** on the left |
+| Read a point | Click it. The **Place** tab lists everything there and can cut a cross-section |
+| See trends | **Charts** tab. Orange dots mark the real Earth today |
+| Find events | **Events** tab, or hover the marks above the timeline. Click one to go there |
+| Drop an asteroid | Choose **Drop asteroid**, set its width, click the planet. History is recomputed from that moment, then the **Events** tab tells what followed |
+| Change the planet | **Planet** tab: heat, water, slab pull, erosion, sunlight, life, impacts, seed, grid size |
+
+Changes to an ongoing process can apply to a whole new planet or only from the moment on screen onward.
+
+Pictures and spreadsheets are saved in `Pictures\Tectonic`.
+
+## Without a window
+
+```
+cargo run --release --bin headless -- --level 5 --seed 1 --every 250 --png out --events
+```
+
+prints a table of the planet's state and writes maps. `--set name=value` changes any input, for example
+`--set erosion=2`. `python tools/calibrate.py` runs four seeds side by side and compares them with Earth.
+`python tools/clips.py out/clips` records eight one-second clips spread over the history and measures how much
+the map flickers in each.
+
+## Code
+
+| | |
+|---|---|
+| `src/planet/` | The physics, one file per process |
+| `src/grid.rs`, `src/math.rs` | The spherical grid and vector maths |
+| `src/worker.rs`, `src/history.rs` | Background computation, the archive, and rewinding |
+| `src/render.rs`, `src/shader.wgsl`, `src/layers.rs` | Drawing |
+| `src/app.rs`, `src/charts.rs`, `src/section.rs` | The window |
+
+`cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on
+the 240 and 120 km grids, which takes much longer.
