@@ -105,6 +105,35 @@ const BELTS: [f32; 12] = [-45.0, -17.0, 2.0, 13.0, 22.5, 26.0, 27.0, 24.5, 14.5,
 mod tests {
     use super::*;
 
+    /// Storms once handed a mountain all the vapour above the lowland beside it, even what hung kilometres below its top. Tibet got five times
+    /// its rain, and a peak at -21 C got 13 m of snow a year.
+    #[test]
+    fn highlands_do_not_drain_the_air_of_the_lowlands() {
+        // South, north, west, east, and yearly rain in m from memory.
+        const REAL: [(&str, f32, f32, f32, f32, f32); 9] = [
+            ("Tibet", 28.0, 37.0, 78.0, 102.0, 0.4), ("Central Asia", 37.0, 50.0, 68.0, 100.0, 0.25), ("Iran", 28.0, 40.0, 44.0, 70.0, 0.25),
+            ("Rockies", 33.0, 50.0, -116.0, -104.0, 0.4), ("Mexico", 17.0, 28.0, -105.0, -99.0, 0.7), ("Andes", -32.0, 8.0, -76.0, -66.0, 1.1),
+            ("East Africa", -12.0, 12.0, 29.0, 40.0, 1.0), ("Greenland", 61.0, 83.0, -56.0, -20.0, 0.4), ("Antarctica", -90.0, -70.0, -180.0, 180.0, 0.17),
+        ];
+        let mut s = earth(5);
+        settle(&mut s, 60);
+        let mut error = 0.0;
+        for (name, south, north, west, east, real) in REAL {
+            let here = |i: usize| {
+                let p = s.g.pos[i];
+                !s.sea[i] && (south..north).contains(&p.y.clamp(-1.0, 1.0).asin().to_degrees()) && (west..east).contains(&p.x.atan2(p.z).to_degrees())
+            };
+            let (rain, area) = (0..s.g.n).filter(|&i| here(i)).fold((0.0, 0.0), |a, i| (a.0 + s.precip[i] * s.g.area[i], a.1 + s.g.area[i]));
+            let off = ((rain / area + 0.05) / (real + 0.05)).ln();
+            eprintln!("{name:16} {real:5.2} {:5.2}", rain / area);
+            assert!(off.abs() < 3f32.ln(), "{name} gets {} m a year, really {real}", rain / area);
+            error += off * off / REAL.len() as f32;
+        }
+        let error = error.sqrt().exp();
+        assert!(error < 1.7, "rain on highlands is typically off by a factor of {error}");
+        assert!((s.rain_closure - 1.0).abs() < 0.01, "slopes make or lose vapour: {}", s.rain_closure);
+    }
+
     /// The heat balance knows nothing of these places; only its few constants were fitted to them as a whole. With temperature worked out by
     /// latitude alone, the errors were 5.3 C for the yearly mean, 4.8 C for the swing and 8.3 C by latitude. What is left is mostly the
     /// North Atlantic, which a current that is not modelled keeps some 9 C warmer.

@@ -60,6 +60,16 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** the test now measures the water's surface as the map draws it.
 - **Test:** `rivers_do_not_climb_into_lakes_that_have_grown`
 
+### A mountain that drank the lowlands dry
+- **Seen:** in a picture taken to show off a new layer: a peak at −21 °C with 13 m of snow a year. All tests passed, and water balanced to the last drop.
+- **Cause:** storms mix the air of neighbouring cells, and the model mixed whole columns. A mountain was handed the vapour above the lowland beside it, even what hung kilometres
+  below its top. Its cold air could hold none of it, so all of it fell. Rain grew with height, up to 10 m a year at 2–3 km on one planet.
+- **Fix:** the higher the step, the less vapour gets up it, and both cells agree on how much passes. On a map of today's Earth, Tibet went from 1.96 to 0.41 m a year (really 0.4), the
+  Andes from 3.0 to 1.1 (1.1), and Delhi at their foot from 4.0 to 0.6 (0.8).
+- **Test:** `highlands_do_not_drain_the_air_of_the_lowlands`
+- **Lesson:** a balanced budget says nothing about whether things end up in the right place. Rain on land as a whole was a perfect 0.8 m, because mountains that were too wet hid
+  lowlands that were too dry.
+
 ### A dry basin that filled with sea every other step
 - **Seen:** right after lakes were rebuilt, all tests passed, but on one planet of six a quarter of all lake area lasted a single step.
 - **Cause:** a wide basin with its floor up to 900 m below the sea, and a river valley through its rim. When the valley's floor lay just below sea level, the new code let the sea run through and fill the basin. The flooded valley silted up, the basin was dry again, and the river cut the valley anew.

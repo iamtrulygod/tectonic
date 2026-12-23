@@ -2,7 +2,8 @@
 //!
 //! The vapour held above each cell, W, is in balance between transport by the mean winds and
 //! storms, evaporation and rain:  div(v W - D grad W) = E - P.  Rain grows steeply as the air nears
-//! saturation, so moist air climbing a mountain loses its water and the far side stays dry. Every
+//! saturation, so moist air climbing a mountain loses its water and the far side stays dry. Most vapour
+//! hangs low, so high ground gets only what is carried over its height. Every
 //! cubic kilometre that falls has evaporated somewhere, and what land does not evaporate runs off.
 use super::winds::Belts;
 use super::*;
@@ -14,6 +15,9 @@ pub(super) const EDDY: f32 = 2.0e6;
 /// Rain-out rate at 70% saturation, 1/yr: vapour stays up about nine days.
 const RAINOUT: f32 = 40.0;
 const FULL: f32 = 0.7;
+/// Over this climb, km, air loses all but 1/e of the vapour that would enter flat land. Vapour thins out over about 2 km, but slope winds and
+/// storms lift some of the low air. Tuned to rain on Earth's highlands, see `earth.rs`.
+const CLIMB: f32 = 5.0;
 
 /// Evaporation from a wet surface, m/yr, with the temperature dependence of Turc (1954). Warmth
 /// varies with sunlight from place to place, but a warmer planet evaporates only ~2.5% more per
@@ -52,8 +56,9 @@ pub struct Air {
     rise: Vec<f32>,
 }
 impl Air {
-    /// `extra` is added to the wind of the belts, m/s, with the part of it that air returning above undoes.
-    pub fn new(g: &Grid, belts: &Belts, extra: impl Fn(usize) -> (V3, V3) + Sync) -> Air {
+    /// `extra` is added to the wind of the belts, m/s, with the part of it that air returning above undoes. `top` is the height of ground
+    /// and ice above the sea, km.
+    pub fn new(g: &Grid, belts: &Belts, top: &[f32], extra: impl Fn(usize) -> (V3, V3) + Sync) -> Air {
         let cells = || (0..g.n).into_par_iter().with_min_len(1024);
         let (wind, net): (Vec<V3>, Vec<V3>) = cells()
             .map(|i| {
@@ -69,8 +74,11 @@ impl Air {
                     let j = j as usize;
                     let u = ((net[i] + net[j]) * (0.5 * MS)).dot((g.pos[j] - g.pos[i]).norm());
                     let mix = EDDY * 31.557 / g.dist[i][k];
-                    out += g.elen[i][k] * (u.max(0.0) + mix) / g.area[i];
-                    into[k] = g.elen[i][k] * ((-u).max(0.0) + mix) / g.area[i];
+                    // Both cells must agree on what passes, or water would be made or lost.
+                    let over = (-(top[i] - top[j]).abs() / CLIMB).exp();
+                    let (there, back) = if top[j] > top[i] { (over, 1.0) } else { (1.0, over) };
+                    out += g.elen[i][k] * (u.max(0.0) + mix) * there / g.area[i];
+                    into[k] = g.elen[i][k] * ((-u).max(0.0) + mix) * back / g.area[i];
                 }
                 (into, out)
             })
@@ -181,7 +189,7 @@ mod tests {
     }
     fn settle(g: &Grid, s: &[Ground]) -> (Weather, Vec<f32>) {
         let mut w: Vec<f32> = s.iter().map(|s| 0.6 * capacity(s.temp)).collect();
-        (cycle(g, &Air::new(g, &Belts::new(24.0, 14.0, 0.0), |_| (V3::ZERO, V3::ZERO)), &mut w, s, 14.0, 1500), w)
+        (cycle(g, &Air::new(g, &Belts::new(24.0, 14.0, 0.0), &vec![0.0; g.n], |_| (V3::ZERO, V3::ZERO)), &mut w, s, 14.0, 1500), w)
     }
     fn mean(g: &Grid, v: &[f32], pick: impl Fn(usize) -> bool) -> f32 {
         let (mut s, mut a) = (0.0, 0.0);
@@ -237,7 +245,7 @@ mod tests {
                     })
                     .collect();
                 let mut w: Vec<f32> = s.iter().map(|s| 0.6 * capacity(s.air)).collect();
-                cycle(&g, &Air::new(&g, &Belts::new(24.0, 14.0, sign), |_| (V3::ZERO, V3::ZERO)), &mut w, &s, 14.0, 1500).rain
+                cycle(&g, &Air::new(&g, &Belts::new(24.0, 14.0, sign), &vec![0.0; g.n], |_| (V3::ZERO, V3::ZERO)), &mut w, &s, 14.0, 1500).rain
             };
             let (a, b) = (season(&SUMMER, &WINTER, 1.0), season(&WINTER, &SUMMER, -1.0));
             let snow = 0.5 * (mean(&g, &a, |i| g.pos[i].y > 0.966) + mean(&g, &b, |i| g.pos[i].y > 0.966));

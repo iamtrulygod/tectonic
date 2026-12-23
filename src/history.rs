@@ -585,9 +585,9 @@ mod tests {
     /// stored moment.
     #[test]
     fn the_map_shows_water_that_lasts() {
-        // Two planets with many lakes: many others at this size have next to none.
-        let all = [13, 16].map(lasting_water);
-        let [lakes, blinks, kept, still]: [u32; 4] = std::array::from_fn(|k| all[0][k] + all[1][k]);
+        // Three planets with many lakes: many others at this size have next to none.
+        let all = [18, 19, 21].map(lasting_water);
+        let [lakes, blinks, kept, still]: [u32; 4] = std::array::from_fn(|k| all.iter().map(|a| a[k]).sum());
         assert!(blinks > 100 && lakes > 300, "too few to tell: {blinks} blinks, {lakes} lake cells");
         assert!(4 * still < blinks, "{still} of {blinks} blinks reach the map");
         assert!((0.5..1.6).contains(&(kept as f32 / lakes as f32)), "the map shows {kept} lake cells of {lakes}");

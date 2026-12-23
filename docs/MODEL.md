@@ -203,6 +203,12 @@ effects cover separate latitudes, so no monsoon is counted twice. Their strength
 **Vapour** evaporates from sea, soil, plants and lakes, travels with the winds and storms, and rains out more
 readily the closer the air is to saturation. Cold and high air holds less, so mountains catch rain on
 their windward side and leave a rain shadow behind them. Rain and evaporation balance exactly.
+Vapour hangs low: it thins out with height over [about 2 km](https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.835-6-201712-S!!PDF-E.pdf),
+and air tends to flow [around high mountains rather than over them](https://www.inscc.utah.edu/~u0028395/classes/CoolSeasonPrecip/lectures/OrographicPrecipitation.pdf).
+So of the vapour on its way to higher ground, a share of e^(−climb/5 km) gets there and the rest stays below. The 5 km is **tuned**, and longer than 2 because
+storms and slope winds lift some of the low air. On a rough map of today's Earth, nine highlands from Tibet to Antarctica then get their real rain (†) within
+a typical factor of 1.5, where they were off by 2.5 before. Lowlands are harder: at 41 places over the world, rain is typically off by a factor of 2.5. The Amazon and warm
+eastern coasts come out too dry, and the Sahara too wet.
 Over the poles and off ice sheets the outflowing surface wind is shallow, and air returns above it, so only 30% of
 that wind counts when moving vapour (**tuned**); storms bring in the snow. Polar snowfall is tested against Earth's 10–30 cm a year (†).
 Recycling matters: on Earth [40% of the rain on land](https://infoscience.epfl.ch/record/162492) evaporated from land.
@@ -259,17 +265,17 @@ larch forest and tundra each grow where they do (climates rounded, †).
 [about 57%](https://resources.environment.yale.edu/xlee-downloads/wei_grl_2017.pdf) (Wei et al. 2017) of the evaporation from land passes
 through plants. In the model, cover sets how much soil water evaporation can reach, so forests make rain farther inland and
 leave less for rivers. For growth, soil and deep roots are taken to carry two thirds of a tree's needs across a dry season (assumed).
-On the four planets below, plants send 18–19 thousand km³ a year back to the air that would run off bare ground. Without them,
+On the four planets below, plants send 15–19 thousand km³ a year back to the air that would run off bare ground. Without them,
 rivers would carry about a quarter to a third more.
 The water inside plants is counted, but it is tiny: [484 km³ above ground, replaced in about 8 days](https://www.conservationgateway.org/collections/freshwater/global-vegetation-water-storage-transit-time-hydrologic-cycle/)
 (Felton et al. 2025; their press release says 786 km³). The soil around their roots holds far more, about 16,500 km³ (†), and more under forest than on bare ground.
-Both amounts are taken from the ocean. Groundwater is not. The model's plants hold about twice Earth's 484 km³, because its
+Both amounts are taken from the ocean. Groundwater is not. The model's plants hold up to 1.7 times Earth's 484 km³, because its
 planets have more land and no farms.
 
-**Check on the four planets.** Where it is warm, plants cover 0–5% of the ground if rain meets under a tenth of the thirst, about half at
-a fifth to two fifths, and 98% or more where rain exceeds thirst. Where water is no limit, cover grows from nothing where even the warmest
-month stays below freezing to 99% or more where it passes 12 °C. In true deserts, cells with big rivers
-have more cover than those without on three planets (13 against 4% on one). On the fourth so few exist that it says nothing.
+**Check on the four planets.** Where it is warm, plants cover 1–10% of the ground if rain meets under a tenth of the thirst, 55–60% at
+a fifth to two fifths, and 97% or more where rain exceeds thirst. Where water is no limit, cover grows from nothing where even the warmest
+month stays below freezing to 97% or more where it passes 12 °C. In true deserts, cells with big rivers
+have more cover than those without on three planets (10 against 1% on one). On the fourth they have less.
 
 | From | What | Effect |
 |---|---|---|
@@ -299,8 +305,8 @@ changes plants' need for water.
 | Clouds from evaporated water | cool a little | follow the humidity of the air |
 | Clouds seeded by algae | cool | 1.7 W/m², about 0.8 °C, since 659 Ma |
 
-- **All together.** Two of the four planets below were run again without life on land. They ended 6 °C warmer, at 20 °C, with about 1,400 ppm of CO₂ instead of
-  about 400 and a quarter of today's oxygen. So plants cool the planet a great deal, mostly through CO₂ and the ice that the cold lets grow. By
+- **All together.** Two of the four planets below were run again without life on land. Over the last 250 million years they were 7–8 °C warmer, at 19–20 °C, with about 1,700 ppm of CO₂ instead of
+  300–370 and 19–29% of today's oxygen. So plants cool the planet a great deal, mostly through CO₂ and the ice that the cold lets grow. By
   their darkness alone they would warm it.
 - **Light.** Forest reflects 12% of sunlight, grass 17.5% and dry bare ground 35%
   ([Myhre et al. 2005](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2005GL024004), from MODIS). Snowy forest reflects about 25%
@@ -368,6 +374,7 @@ its water never rises. They also check that each lake is exactly as large as its
 
 **Sea** is only water joined to the ocean. A hollow below sea level that the ocean cannot reach is land, with a lake
 if enough rain falls. Straits are often narrower than a cell, so a low neck of land one cell wide does not cut a sea off.
+The sea backs up into river valleys that lie below its level, but does not run through them into a basin behind.
 
 **Erosion and deposition** happen together, after Davy & Lague (2009) as formulated by
 [Yuan et al. 2019](https://ui.adsabs.harvard.edu/abs/2019JGRF..124.1346Y). A river cuts at K Q^½ S, the
@@ -568,39 +575,39 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1338–1350 |
-| Heat loss, TW | 46 | 41–46 |
-| Plate speed, mm/yr | 40 | 39–44 |
-| Continents, % of surface | 41 | 40–45 |
-| Continental crust volume | 1 | 0.92–1.03 |
-| Land, % of surface | 29 | 30–36 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 15–34 |
-| Continent under lakes, % | ~2 † | 1.4–1.8 |
-| Mean land height, m | 800 | 450–570 |
-| Mean ocean depth, m | 3700 | 3620–3910 |
-| Surface temperature, °C | 14 | 12.0–14.5 |
-| CO₂, ppm | 280 | 260–390 |
-| Oxygen, today's air = 1 | 1 | 1.06–1.26 |
-| Ice, % of surface | 10 | 6–12 |
-| Mean seafloor age, Myr | 64 | 69–101 |
-| Rain on land, m/yr | 0.8 | 0.9–1.0 |
-| River water to the sea, thousand km³/yr | 36 | 58–71 |
-| Sediment to the sea, Gt/yr | 17.8 | 22–25 |
-| Forest, % of land | ~40 before farming † | 33–42 |
-| Land draining to closed lakes, % | ~18 † | 13–25 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 4.5–5.1 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.2–5.2 |
-| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.8–1.1 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 22–24 |
-| [Sandstone](https://hyperphysics.gsu.edu/hbase/Geophys/sedime.html) in the ground, and in all sediment, % (today) | 30 and 13 | 27–29 and 16–17 sand |
-| Water in plants, km³ (today) | 484 above ground | 760–1080 |
-| Water in soil, thousand km³ (today) | 16.5 † | 14–21 |
+| Mantle temperature, °C | 1350 | 1338–1349 |
+| Heat loss, TW | 46 | 41–43 |
+| Plate speed, mm/yr | 40 | 37–44 |
+| Continents, % of surface | 41 | 43–45 |
+| Continental crust volume | 1 | 0.99–1.03 |
+| Land, % of surface | 29 | 33–35 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 19–26 |
+| Continent under lakes, % | ~2 † | 1.5–2.0 |
+| Mean land height, m | 800 | 390–550 |
+| Mean ocean depth, m | 3700 | 3780–3900 |
+| Surface temperature, °C | 14 | 11.0–14.8 |
+| CO₂, ppm | 280 | 310–520 |
+| Oxygen, today's air = 1 | 1 | 1.15–1.26 |
+| Ice, % of surface | 10 | 9–16 |
+| Mean seafloor age, Myr | 64 | 84–93 |
+| Rain on land, m/yr | 0.8 | 0.7–0.9 |
+| River water to the sea, thousand km³/yr | 36 | 57–61 |
+| Sediment to the sea, Gt/yr | 17.8 | 20–22 |
+| Forest, % of land | ~40 before farming † | 26–36 |
+| Land draining to closed lakes, % | ~18 † | 9–22 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 4.0–5.0 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 5.2–7.8 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.9–1.1 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 23–25 |
+| [Sandstone](https://hyperphysics.gsu.edu/hbase/Geophys/sedime.html) in the ground, and in all sediment, % (today) | 30 and 13 | 24–26 and 14–16 sand |
+| Water in plants, km³ (today) | 484 above ground | 660–840 |
+| Water in soil, thousand km³ (today) | 16.5 † | 13–17 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 70–74% of today's crust exists (published: 60–80%).
-Supercontinents form five to eight times. The first whiffs of oxygen come 2.87–2.66 billion years ago and the first large rise 2.70–2.51,
-but volcanic gases use it up again two or three times, and it comes back to stay only 1.9–1.6 billion years ago. On Earth oxygen also came and
-went, from about 2.4 to 2.2 (†), so the model takes too long over it.
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 63–68% of today's crust exists (published: 60–80%).
+Supercontinents form five to eight times. The first whiffs of oxygen come 2.48–2.29 billion years ago and the first large rise 2.26–1.96,
+but volcanic gases use it up again one to three times, and it comes back to stay only 1.9–1.6 billion years ago. On Earth it rose about 2.4 billion
+years ago and also came and went until about 2.2 (†), so the model is late.
 
 Three planets (seeds 1–3) on the app's default 120 km grid ended with 0.83–0.90 of today's crust volume, continents on 34–36%
 of the surface, land on 30–32% and lakes on 2.0–2.5% of the continents.
@@ -609,13 +616,13 @@ of the surface, land on 30–32% and lakes on 2.0–2.5% of the continents.
 
 - **The 120 km grid keeps less continent** than the 240 km grid, by about a sixth, and wears its land down faster (86–91 m per Myr, against 66–75). The rock budget shows more mud sinking into the mantle there.
   Rivers were tuned as a compromise between the two.
-- **Rivers** carry 1.6 to 2.0 times the water, 1.2 to 1.4 times the sediment, and about twice the dissolved rock (7–8 Gt a year against 4).
+- **Rivers** carry 1.6 to 1.7 times the water, 1.1 to 1.3 times the sediment, and almost twice the dissolved rock (7 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Land is too low**, by a third to almost a half, and on most planets less of the continents lies under the sea. Rivers and waves were tuned for
+- **Land is too low**, by a third to a half, and on most planets less of the continents lies under the sea. Rivers and waves were tuned for
   sediment and shelves, not for height.
-- **Deserts** are too rare on most planets: 9–17% of land gets under 0.25 m of rain a year, against about a third (†).
-- **Seafloor** forms faster: 4.1–5.1 km² a year against 3.4, yet old patches linger, so its mean age is too high.
-- **Plates** are more numerous, 35–38 against about 15 large ones, because small fragments are counted.
+- **Deserts** are too rare on most planets: 10–24% of land gets under 0.25 m of rain a year, against about a third (†).
+- **Seafloor** forms faster: 3.8–4.5 km² a year against 3.4, yet old patches linger, so its mean age is too high.
+- **Plates** are more numerous, 24–32 against about 15 large ones, because small fragments are counted.
 
 ## Limits
 

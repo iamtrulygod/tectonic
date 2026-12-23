@@ -485,6 +485,7 @@ impl Sim {
             self.swing[i] = seasonal(k, to_fine(&|c| air.cycle[c][0], i).hypot(to_fine(&|c| air.cycle[c][1], i)));
         }
         self.clim.local = self.mean_warmth();
+        let top: Vec<f32> = (0..g.n).map(|i| (z[i] - sl).max(0.0) + self.ice[i] * 0.7).collect();
         // One season per step; both settle within a few steps because they start from the last state.
         let first = self.steps == 0;
         for s in 0..2 {
@@ -508,7 +509,7 @@ impl Sim {
                 })
                 .collect();
             let e = &mut self.seasons[s];
-            e.air = water::Air::new(&g, &belts, |i| {
+            e.air = water::Air::new(&g, &belts, &top, |i| {
                 let (near, share) = &c2f[i];
                 (0..3).fold((V3::ZERO, V3::ZERO), |v, k| {
                     let (a, b) = push[near[k] as usize];
