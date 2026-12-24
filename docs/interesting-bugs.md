@@ -25,6 +25,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `the_solver_never_makes_things_worse`. Its first version passed with the bug put back, so systems were searched for on which the old way fails: 7 of 240.
 - **Lesson:** double precision was expected to cure the misses, and did not. It turned out *faster*, though: in single precision some numbers shrank so far that the processor took several times as long over each.
 
+### Every planet began as a snowball
+- **Seen:** by chance, in the first lines of a history whose last 250 million years looked fine: −29 °C and 100% ice, for the first 400 million years.
+- **Cause:** a planet started with 60,000 ppm of CO₂ whatever its age. Four billion years ago the Sun was 26% fainter, and by the model's own balance that takes some 500,000. It had always been close to freezing over; clouds that sent back 0.6% more sunlight tipped it.
+- **Fix:** a planet starts with the CO₂ that makes up for its fainter Sun. Half or twice as much makes 0.5 °C of difference after 70 million years.
+- **Test:** `young_planets_have_open_seas`
+- **Lesson:** the tests looked at the end of each history and none at its beginning. One test had even come to rely on the cold start for its glaciers.
+
 ### Antarctica bathed in warm water
 - **Seen:** the first overturning current made the Antarctic coast 10–20 °C too warm.
 - **Cause:** warm water flowed straight to the pole across the Southern Ocean. A slope of the sea's surface can only push water towards a pole along a coast, and at those latitudes there is none.

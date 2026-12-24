@@ -18,6 +18,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Coasts as ragged as real ones | 133 pass | 4.6 | 3.4 | 0.73 / 0.73 | 0.43 / 0.39 | 0.86 / 0.97 | 0.68 / 0.71 | 19 | 1.0, no currents |
 | Sand is booked where it lies | 134 pass | 4.6 | 3.4 | 0.73 / 0.73 | 0.43 / 0.39 | 0.86 / 0.97 | 0.68 / 0.71 | 19 | 1.0, no currents |
 | Storms and ocean currents | 139 pass | 4.2 | 3.7 | 0.55 / 0.61 | 0.63 / 0.41 | **0.54 / 0.58** | **0.56 / 0.55** | **4** | 0.43 |
+| Young planets start with open seas | 140 pass | 4.2 | 3.7 | 0.55 / 0.61 | 0.63 / 0.41 | **0.54 / 0.58** | **0.56 / 0.55** | **4** | 0.43 |
 
 ## Whole histories
 
@@ -29,6 +30,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Coasts as ragged as real ones | 12.9 | 404 | 14 | 32 | 1.08 | 0.66 | 24 | 21 | 61 | 97 |
 | Sand is booked where it lies | – | – | – | – | – | – | – | – | – | – |
 | Storms and ocean currents | – | – | – | – | – | – | – | – | – | – |
+| Young planets start with open seas | 14.7 | 405 | 6 | 30 | 1.05 | 0.73 | **3** | 26 | 65 | 86 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.

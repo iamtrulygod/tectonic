@@ -139,6 +139,8 @@ little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpa
   in the form used by [Krissansen-Totton et al. 2018](https://faculty.washington.edu/dcatling/Krissansen-Totton2018_Early_Earth_C_Cycle.pdf).
   How fast rocks weather is set on a map of today's Earth, not on the model's own planets: at 280 ppm rocks and seafloor must take up what volcanoes
   give off, or CO₂ would not have held steady before industry. A test finds 1.00 of it.
+  A planet starts with as much CO₂ as makes up for its fainter Sun, since rocks weather slowly in the cold (Walker, Hays & Kasting 1981 †): half an atmosphere
+  4 billion years ago. That fits a young Earth with open seas, and twice or half as much makes no difference after 70 million years.
   CO₂ forcing follows Byrne & Goldblatt (2014 †). Biogenic methane warms the oxygen-free early Earth.
 - **Oxygen and buried carbon** are one account (`carbon.rs`). Each mole of carbon that is buried before it rots leaves a mole of oxygen
   behind. Erosion brings old remains to light and burns them, and volcanic gases, which fade as the mantle cools, use up more. Flows of

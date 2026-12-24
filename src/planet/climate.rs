@@ -52,10 +52,11 @@ pub struct Climate {
 }
 
 impl Climate {
-    pub fn new(_t: f32) -> Climate {
+    pub fn new(t: f32) -> Climate {
+        let co2 = co2_for(238.0 * (1.0 - solar(t)));
         Climate {
             band: (0..NB).map(|i| 30.0 - 45.0 * x_of(i).powi(2)).collect(),
-            gmst: 15.0, local: 0.0, co2: 60000.0, carbon: M0 * (60000f32 / 280.0).sqrt(), log_o2: -6.0, fossil: 0.0, net_burial: 0.0,
+            gmst: 15.0, local: 0.0, co2, carbon: M0 * (co2 / 280.0).sqrt(), log_o2: -6.0, fossil: 0.0, net_burial: 0.0,
             pulse_co2: 0.0, missed: 0.0, forcing: 0.0, solar: 1.0, inner: 0.09, kept: 0.0, lost: 0.0, outgas: 1.0, weathering: 1.0,
             snowball: false, whiff: false, oxic: false, rose: false,
         }
@@ -779,6 +780,23 @@ mod tests {
     #[test]
     fn a_sea_without_algae_has_fewer_clouds() {
         assert!(fewer_clouds(0.71).abs() < 1e-6 && (1.5..2.1).contains(&fewer_clouds(0.0)) && fewer_clouds(0.8) < 0.0);
+    }
+    /// The Earth had seas 4 billion years ago. How much CO2 the planet is given at first must not matter for long.
+    #[test]
+    fn young_planets_have_open_seas() {
+        assert!((co2_forcing(co2_for(60.0)) - 60.0).abs() < 0.1 && (Climate::new(0.0).co2 - 280.0).abs() < 1.0);
+        let warmth: Vec<[f32; 3]> = [1u64, 2].into_par_iter().map(|seed| [0.5, 1.0, 2.0].map(|part| {
+            let mut s = Sim::new(crate::params::Params { level: 4, seed, ..Default::default() });
+            s.clim.hold(s.clim.co2 * part);
+            while s.t < -3930.0 {
+                s.step();
+                let ice = s.stats.last().unwrap().ice;
+                assert!(ice < 0.3 && s.clim.gmst > 0.0, "{} C with {ice} under ice at {} Myr", s.clim.gmst, s.t);
+            }
+            s.clim.gmst
+        })).collect();
+        println!("{warmth:?}");
+        assert!(warmth.iter().all(|w| (w[0] - w[2]).abs() < 2.0), "after 70 million years the first air still matters: {warmth:?}");
     }
     /// Carbon that life buries is taken from the air, and old remains that burn give it back.
     #[test]
