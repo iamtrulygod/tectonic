@@ -226,6 +226,17 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** the drowned share was worked out as continent minus land, so every volcanic island cancelled some drowned continent.
 - **Test:** `island_arcs_do_not_hide_flooded_continents`
 
+## Sand
+
+### Sand that was cut off, and mud everywhere that paid for it
+- **Seen:** a test for lost sand failed by 1.75% on one planet, 1,000 km³ in one step, after changes that had nothing to do with sand.
+- **Cause:** three faults in a row. Ground gave up sand with the share it has on the map but booked it with its own share. Ground that was given more sand than it has room for lost the rest. And to make the total right again, all sand on the planet was
+  scaled up by a little, which ground that was all sand already could not take, so that part was lost for good.
+- **Fix:** each column books exactly the sand it was given, and passes what does not fit to its neighbours. The correction over the whole planet fell from 8,000–22,000 km³ a step to nothing.
+- **Tests:** `sand_is_only_moved_and_the_deep_sea_gets_little` (now five times stricter), `sand_that_does_not_fit_stays_nearby`
+- **Lesson:** the first repair spread the correction over all muddy ground, which conserved every tonne and passed the test. Someone asked whether that was the best fix. It was not: sand from one coast would have turned up on the other side of the planet.
+  A right total can hide wrong places here too.
+
 ## Pictures and replay
 
 ### Lakes pulsed four times a second

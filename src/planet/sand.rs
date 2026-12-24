@@ -110,13 +110,44 @@ mod tests {
         s.enter(None);
         s.apply();
         let gain = s.sand() - before;
-        assert!((gain - out).abs() < 0.01 * back.max(out), "{out:.0} km3 of sand settled, the plates gained {gain:.0}");
+        assert!((gain - out).abs() < 0.002 * back.max(out), "{out:.0} km3 of sand settled, the plates gained {gain:.0}");
         let mean = |on: &dyn Fn(usize) -> bool| {
             let (a, b) = (0..s.g.n).filter(|&i| on(i)).fold((0f64, 0f64), |x, i| (x.0 + (s.col[i].sed * s.g.area[i] * s.col[i].sand) as f64, x.1 + (s.col[i].sed * s.g.area[i]) as f64));
             a / b
         };
         let (land, deep) = (mean(&|i| !s.sea[i]), mean(&|i| s.sea[i] && s.sea_level - s.z[i] > 3.0));
         assert!(land > 1.5 * deep, "{land:.2} of the sediment on land is sand, {deep:.2} in the deep sea");
+    }
+
+    /// Ground that was given more sand than it has sediment once lost the rest, and later all the planet's mud made up for it.
+    #[test]
+    fn sand_that_does_not_fit_stays_nearby() {
+        let mut s = Sim::new(Params { level: 5, impact_flux: 0.0, ..Default::default() });
+        for _ in 0..5 {
+            s.step();
+        }
+        // The same half kilometre of sediment everywhere.
+        let ground = |c: &mut Col| (c.sed, c.sand) = (0.5, 0.3);
+        s.plates.iter_mut().for_each(|p| p.cols.iter_mut().for_each(ground));
+        s.col.iter_mut().for_each(ground);
+        s.books.due = s.mass();
+        let near = |i: usize, l: usize| s.g.pos[i].dot(s.g.pos[l]) > (700f32 / R_EARTH).cos();
+        let l = (0..s.g.n).find(|&i| (0..s.g.n).all(|j| !near(j, i) || s.own[j] == s.own[i])).expect("a place well inside a plate");
+        for grit in [2.0, -2.0] {
+            s.d.iter_mut().for_each(|d| *d = Default::default());
+            s.d[l].grit = grit * s.col[l].sed;
+            let (due, have) = (s.sand_due(), s.sand());
+            let was: Vec<Vec<f32>> = s.plates.iter().map(|p| p.cols.iter().map(|c| c.sand).collect()).collect();
+            s.apply();
+            let gain = s.sand() - have;
+            assert!((gain / due - 1.0).abs() < 0.02, "{due:.0} km3 of sand came, {gain:.0} arrived");
+            for (k, p) in s.plates.iter().enumerate() {
+                for (q, (&y, c)) in p.loc.iter().zip(&p.cols).enumerate() {
+                    let far = p.m.mul(s.g.pos[y as usize]).dot(s.g.pos[l]) < (2500f32 / R_EARTH).cos();
+                    assert!(!far || (c.sand - was[k][q]).abs() < 1e-4, "sand far away went from {} to {}", was[k][q], c.sand);
+                }
+            }
+        }
     }
 
     #[test]

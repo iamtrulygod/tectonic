@@ -121,8 +121,29 @@ impl Sim {
     /// Add rock (km^3; negative to take it) to the columns of plate `p` around its own cell `l`,
     /// widening the circle until they can hold or supply it. Returns what could not be placed.
     pub(crate) fn settle(&mut self, p: usize, l: u32, kind: usize, km3: f64) -> f64 {
-        let g = self.g.clone();
-        let plate = &mut self.plates[p];
+        // Take no more than a third of what is there, and add no more than 2 km.
+        let enough = |stock: f64, area: f64| if km3 < 0.0 { stock >= -3.0 * km3 } else { km3 <= 2.0 * area };
+        let Some((cells, stock, area)) = self.circle(p, l, |c| *ROCK[kind](c), enough) else { return km3 };
+        for j in cells {
+            let h = ROCK[kind](self.plates[p].get_mut(j).unwrap());
+            *h = if km3 < 0.0 { *h * (1.0 + km3 / stock) as f32 } else { *h + (km3 / area) as f32 };
+        }
+        0.0
+    }
+    /// The same for sand, in exchange for as much mud: a column that is given more sand than it has sediment passes it on and gets mud for it.
+    pub(crate) fn settle_sand(&mut self, p: usize, l: u32, km3: f64) -> f64 {
+        let gives = |c: &mut Col| c.sed * if km3 < 0.0 { c.sand } else { 1.0 - c.sand };
+        let Some((cells, stock, _)) = self.circle(p, l, gives, |stock, _| stock >= 3.0 * km3.abs()) else { return km3 };
+        let f = (km3.abs() / stock) as f32;
+        for j in cells {
+            let c = self.plates[p].get_mut(j).unwrap();
+            c.sand += if km3 < 0.0 { -c.sand } else { 1.0 - c.sand } * f;
+        }
+        0.0
+    }
+    /// Cells of plate `p` in a circle around its cell `l` that widens until there is `enough`, given all that they `hold` in km^3 and their area.
+    fn circle(&mut self, p: usize, l: u32, hold: impl Fn(&mut Col) -> f32, enough: impl Fn(f64, f64) -> bool) -> Option<(Vec<u32>, f64, f64)> {
+        let (g, plate) = (&self.g, &mut self.plates[p]);
         let mut ring = vec![l];
         let mut near = std::collections::HashSet::from([l]);
         let (mut cells, mut stock, mut area) = (vec![], 0f64, 0f64);
@@ -130,22 +151,17 @@ impl Sim {
             for &j in &ring {
                 if let Some(c) = plate.get_mut(j) {
                     let a = g.area[j as usize] as f64;
-                    stock += *ROCK[kind](c) as f64 * a;
+                    stock += hold(c) as f64 * a;
                     area += a;
                     cells.push(j);
                 }
             }
-            // Take no more than a third of what is there, and add no more than 2 km.
-            if !cells.is_empty() && if km3 < 0.0 { stock >= -3.0 * km3 } else { km3 <= 2.0 * area } {
-                for &j in &cells {
-                    let h = ROCK[kind](plate.get_mut(j).unwrap());
-                    *h = if km3 < 0.0 { *h * (1.0 + km3 / stock) as f32 } else { *h + (km3 / area) as f32 };
-                }
-                return 0.0;
+            if !cells.is_empty() && enough(stock, area) {
+                return Some((cells, stock, area));
             }
             ring = ring.iter().flat_map(|&i| g.nb(i as usize)).copied().filter(|&j| near.insert(j)).collect();
         }
-        km3
+        None
     }
     /// Make the rasters hold exactly what the books say.
     pub(crate) fn reconcile(&mut self) {

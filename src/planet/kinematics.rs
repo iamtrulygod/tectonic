@@ -522,25 +522,29 @@ impl Sim {
         let g = self.g.clone();
         let sand = self.sand_due();
         self.share_out();
+        // The sand in what comes and goes, km. It leaves with the share that the ground has on the map, which need not be that of each column.
+        let grit: Vec<f32> = self.d.iter().zip(&self.col).map(|(d, c)| d.sed * c.sand + d.grit).collect();
         let (own, d, dt, t, tp) = (&self.own, &self.d, self.dt, self.t as f32, self.mantle.tp);
         let phi_new = crust::depletion(tp);
         let lith_max = crust::ocean_lith_max(tp);
         // How long the ground remembers water, for the map: 1.5 times as long as a picture stands for, up to 15 Myr.
         let memory = 1.5 * crate::history::snap_interval(self.p.level).min(10.0);
         let (sea, lake, keep) = (&self.sea, &self.lake, (-dt / memory).exp());
-        // Per plate: sediment asked for beyond what was there and the sand there was, km^3, and columns that ran out of rock.
-        let ran_out: Vec<([f64; 2], Vec<(u32, [f32; 3])>)> = self.plates.par_iter_mut().enumerate().map(|(k, p)| {
+        // Per plate: sediment asked for beyond what was there and the sand there was, km^3, and columns that ran out of rock or
+        // cannot hold their sand.
+        let ran_out: Vec<([f64; 2], Vec<(u32, [f32; 4])>)> = self.plates.par_iter_mut().enumerate().map(|(k, p)| {
             let k = k as u16;
             let m = p.m;
             p.loc.par_iter().zip(p.cols.par_iter_mut()).with_min_len(512).map(|(&l, c)| {
                 let mut sums = [0.0, (c.sed * c.sand * g.area[l as usize]) as f64];
-                let mut owed = [0f32; 3];
+                let mut owed = [0f32; 4];
                 let (id, w) = g.bary(m.mul(g.pos[l as usize]));
                 let mut e = Delta::default();
-                let mut s = 0.0;
+                let (mut s, mut sand) = (0.0, 0.0);
                 for q in 0..3 {
                     if own[id[q] as usize] == k {
                         e.axpy(&d[id[q] as usize], w[q]);
+                        sand += grit[id[q] as usize] * w[q];
                         s += w[q];
                     }
                 }
@@ -559,11 +563,17 @@ impl Sim {
                     let cut = (lack * books::LITHIFY).min((c.hc + dh).max(0.0));
                     sums[0] = (cut * g.area[l as usize]) as f64;
                     let (hc, ho) = (c.hc + dh - cut, c.ho + e.ho * f);
-                    owed = [(-hc).max(0.0), (-ho).max(0.0), lack - cut / books::LITHIFY];
+                    let sand = c.sed * c.sand + sand * f;
                     c.hc = hc.max(0.0);
                     c.ho = ho.max(0.0);
                     c.sed = (c.sed + e.sed * f).max(0.0);
-                    c.sand = sat(c.sand + e.grit * f / c.sed.max(1e-4));
+                    let fits = sand.clamp(0.0, c.sed);
+                    if c.sed > 0.0 {
+                        c.sand = fits / c.sed;
+                    }
+                    let more = lack - cut / books::LITHIFY;
+                    // Sediment that the neighbours give brings its own sand.
+                    owed = [(-hc).max(0.0), (-ho).max(0.0), more, sand - fits + more * c.sand];
                     c.lith = (c.lith * (-e.thin * f).exp()).max(8.0);
                     c.weak = sat(c.weak + e.weak * f);
                     c.slab = (c.slab + e.slab * f).max(0.0);
@@ -593,7 +603,7 @@ impl Sim {
                 (sums, l, owed)
             }).fold(Default::default, |mut a: ([f64; 2], Vec<_>), (sums, l, owed)| {
                 a.0.iter_mut().zip(sums).for_each(|(a, b)| *a += b);
-                if owed.iter().any(|&h| h > 1e-7) {
+                if owed.iter().any(|h| h.abs() > 1e-7) {
                     a.1.push((l, owed));
                 }
                 a
@@ -611,18 +621,26 @@ impl Sim {
                         self.settle(p, l, k, -((owed[k] * g.area[l as usize]) as f64));
                     }
                 }
+                if owed[3] != 0.0 {
+                    self.settle_sand(p, l, (owed[3] * g.area[l as usize]) as f64);
+                }
             }
         }
         let short: f64 = ran_out.iter().map(|r| r.0[0]).sum();
         self.books.due[books::FELSIC] -= short * RHO[books::FELSIC];
         self.books.due[books::SEDIMENT] += short * RHO[books::FELSIC];
         self.reconcile();
-        // Shares are cut off at none and all, which would slowly add sand.
+        // What little is still off: rounding, and what no neighbour could take.
         let due = sand + ran_out.iter().map(|r| r.0[1]).sum::<f64>();
         let have = self.sand();
-        if have > 0.0 {
-            let f = (due / have).clamp(0.5, 2.0) as f32;
-            self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand = (c.sand * f).min(1.0)));
+        if have > due {
+            let f = (due / have).max(0.5) as f32;
+            self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand *= f));
+        } else {
+            // More sand takes the place of mud, so ground that is all sand already gets none.
+            let all: f64 = self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.sed * g.area[l as usize]) as f64).sum::<f64>()).sum();
+            let f = ((due - have) / (all - have).max(1.0)).min(0.5) as f32;
+            self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand += (1.0 - c.sand) * f));
         }
     }
     /// Sand that this step's changes add, km^3.

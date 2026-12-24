@@ -16,6 +16,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Change | Quick tests | Temperature, 41 places, °C | By latitude, °C | Rain, land / sea, m a year | Pattern | Contrast | Skill | Dry land, % | Ocean heat, PW |
 |---|---|---|---|---|---|---|---|---|---|
 | Coasts as ragged as real ones | 133 pass | 4.6 | 3.4 | 0.73 / 0.73 | 0.43 / 0.39 | 0.86 / 0.97 | 0.68 / 0.71 | 19 | 1.0, no currents |
+| Sand is booked where it lies | 134 pass | 4.6 | 3.4 | 0.73 / 0.73 | 0.43 / 0.39 | 0.86 / 0.97 | 0.68 / 0.71 | 19 | 1.0, no currents |
 
 ## Whole histories
 
@@ -25,3 +26,4 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 |---|---|---|---|---|---|---|---|---|---|---|
 | *Earth* | 14 | 280 | 10 | 29 | 1 | 0.8 | 20–33 | 40 | 50 | 64 |
 | Coasts as ragged as real ones | 12.9 | 404 | 14 | 32 | 1.08 | 0.66 | 24 | 21 | 61 | 97 |
+| Sand is booked where it lies | – | – | – | – | – | – | – | – | – | – |
