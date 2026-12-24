@@ -474,6 +474,7 @@ fn ends_near_earth(level: u32) {
         ("cells with a valley over 1 km deep, share of land (up to 0.25)", on_land(&|i| (s.valley[i].depth() > 1.0) as u8 as f32), 0.02, 0.25),
         ("swamps, share of land (0.06-0.1)", on_land(&|i| s.swamp[i]), 0.02, 0.15),
         ("sand in what rivers bring to the sea (0.2)", s.sand_flux, 0.12, 0.32),
+        ("share of sand that is not quartz (a third in sandstone)", s.soft_sand, 0.2, 0.45),
         ("river deltas, million km2 (0.85)", (0..s.g.n).map(|i| s.delta[i] * s.g.area[i]).sum::<f32>() / 1e6, 0.3, 2.0),
         ("river stretches", rivers as f32, 500.0, 20000.0),
         ("mantle temperature, C (1350)", mean(|k| k.tp), 1300.0, 1400.0),

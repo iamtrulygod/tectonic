@@ -245,6 +245,9 @@ dependence for parts of the circulation. The square root used here is a compromi
 The day was [stuck near 19–19.5 hours](https://www.nature.com/articles/s41561-023-01202-6.pdf) from 2 to 1 Ga; before that
 its length is extrapolated to 12.5 hours at 4 Ga (†).
 
+**The grid of the air** has cells of 480 km, whatever the grid of the ground. Each cell of the ground takes a smooth mean of the twelve nearest around it.
+Read off in straight lines between three of them, the winds had a kink at every edge of the coarse triangles, and the triangles showed in rain and plants.
+
 **Seasons** are approximated, not simulated: a step covers up to a million years, so it works with
 the two halves of an average year, a northern summer and a northern winter. The line where the trades meet
 strays 6° into the summer half.

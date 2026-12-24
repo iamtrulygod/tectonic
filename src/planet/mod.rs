@@ -390,6 +390,8 @@ pub struct Sim {
     pub cg: Arc<Grid>,
     /// Interpolation stencil from the coarse to the fine grid.
     pub(crate) c2f: Arc<Vec<([u32; 3], [f32; 3])>>,
+    /// The same for the climate, smooth enough that its slopes do not jump from one coarse triangle to the next.
+    pub(crate) blend: Arc<Vec<Blend>>,
     pub p: Params,
     pub t: f64,
     pub dt: f32,
@@ -549,7 +551,7 @@ crate::fields!(Sim {
     soft_sand, sand_flux, ice_wear, blur, lake_water, plant_water, soil_water, sea, shelter, summer_flow, runoff, sed_flux, sol_flux, inland, flow,
     erosion, heat, veg, craters, known_done, pending_impacts, impacts_total, events, stats, books, area_new, area_sub, volc_total, impact_energy,
     super_state, super_avg, last_reorg,
-} leave { g, cg, c2f, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
+} leave { g, cg, c2f, blend, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
 
 pub const PROF: [&str; 10] =
     ["forces", "remap", "boundary", "mantle", "magma", "isostasy", "climate", "surface", "apply", "reorg"];
@@ -562,13 +564,14 @@ impl Sim {
     pub fn with_grid(p: Params, g: Arc<Grid>) -> Sim {
         let cg = Arc::new(Grid::new(4));
         let c2f = Arc::new(g.pos.par_iter().map(|&x| cg.bary(x)).collect::<Vec<_>>());
+        let blend = Arc::new(g.pos.par_iter().map(|&x| cg.blend(x)).collect::<Vec<_>>());
         let n = g.n;
         let mut rng = Rng::new(p.seed);
         let t = p.t_start;
         let mantle = Mantle::new(&cg, &p, &mut rng);
         let clim = Climate::new(t);
         let mut s = Sim {
-            c2f, t: t as f64, dt: 1.0, steps: 0,
+            c2f, blend, t: t as f64, dt: 1.0, steps: 0,
             feet: vec![], dug: vec![], toll: vec![], soft_sand: 0.0, plates: vec![], next_id: 0, polarity: HashMap::new(), over: vec![],
             own: vec![0; n], col: vec![Col::default(); n], z: vec![0.0; n], btype: vec![0; n],
             conv: vec![0.0; n], overriding: vec![false; n], vel: vec![V3::ZERO; n],

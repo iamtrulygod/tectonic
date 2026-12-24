@@ -49,6 +49,7 @@ impl Sim {
         let old = std::mem::replace(&mut self.g, g.clone());
         let of = parents(&g, old.n);
         self.c2f = Arc::new(g.pos.par_iter().map(|&x| self.cg.bary(x)).collect());
+        self.blend = Arc::new(g.pos.par_iter().map(|&x| self.cg.blend(x)).collect());
 
         // Plates. A new column at a plate's edge has one neighbour in it and one beyond. It belongs to the plate if the map shows the plate there.
         let own = &self.own;

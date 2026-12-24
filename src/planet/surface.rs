@@ -136,7 +136,7 @@ impl Sim {
             .with_min_len(1024)
             .map(|i| {
                 let [a, b] = &self.seasons;
-                let half = winds::HALF_YEAR * self.swing[i] * g.pos[i].y.signum();
+                let half = self.lean(i);
                 let (sa, sb) = (glaciers::snow_share(self.temp[i] + half).powi(2) * a.rain[i], glaciers::snow_share(self.temp[i] - half).powi(2) * b.rain[i]);
                 let late = if half > 0.0 { sa + sb } else { 0.0 };
                 lerp(sat((a.rain[i] - sa + late) / (a.rain[i] + b.rain[i]).max(1e-6)), 0.5, GROUND)

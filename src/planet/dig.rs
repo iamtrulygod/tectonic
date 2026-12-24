@@ -172,6 +172,8 @@ mod tests {
         while s.t < -150.0 {
             s.step();
         }
+        // Some columns have so little mud that it runs out.
+        s.plates.iter_mut().for_each(|p| p.cols.iter_mut().step_by(3).for_each(|c| c.sed = c.sed.min(0.02)));
         let ask: Vec<f32> = s.sea.iter().map(|&w| if w { 0.0 } else { 0.4 }).collect();
         let (dug, toll) = s.dig(&ask);
         let a = &s.g.area;

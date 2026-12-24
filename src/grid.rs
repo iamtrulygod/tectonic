@@ -29,6 +29,9 @@ pub struct Grid {
     pub table: Vec<u32>,
 }
 
+/// Cells of a coarse grid and their shares in the value of a place between them.
+pub type Blend = ([u16; 12], [f32; 12]);
+
 impl Grid {
     pub fn new(level: u32) -> Grid {
         let p = (1.0 + 5f32.sqrt()) / 2.0;
@@ -209,6 +212,33 @@ impl Grid {
         let (w0, w1, w2) = (f(w0), f(w1), f(w2));
         let t = 1.0 / (w0 + w1 + w2);
         ([c, k1, k2], [w0 * t, w1 * t, w2 * t])
+    }
+    /// Weights that carry a value from this coarse grid to `q` without a trace of its triangles: the mean of the weights of `bary` over a hexagon
+    /// half as wide as the spacing of the cells is on either side. Between the corners of triangles alone, slopes jump at every edge.
+    pub fn blend(&self, q: V3) -> Blend {
+        const RINGS: i32 = 3;
+        let c = self.nearest(q);
+        let (e, n) = q.east_north();
+        let step = 0.5 * self.dx / R_EARTH / (RINGS as f32 + 0.5);
+        let mut sum = [(0u16, 0f32); 24];
+        let mut used = 0;
+        for a in -RINGS..=RINGS {
+            for b in (-RINGS).max(-a - RINGS)..=RINGS.min(RINGS - a) {
+                let p = (q + e * ((a as f32 + 0.5 * b as f32) * step) + n * (b as f32 * 0.75f32.sqrt() * step)).norm();
+                let (id, w) = self.bary_from(p, self.walk(p, c));
+                for (id, w) in id.into_iter().zip(w).filter(|x| x.1 > 0.0) {
+                    let k = sum[..used].iter().position(|s| s.0 as u32 == id).unwrap_or(used);
+                    if k == used {
+                        used += 1;
+                    }
+                    sum[k] = (id as u16, sum[k].1 + w);
+                }
+            }
+        }
+        // The least of them hardly count.
+        sum.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let all: f32 = sum[..12].iter().map(|s| s.1).sum();
+        (std::array::from_fn(|k| sum[k].0), std::array::from_fn(|k| sum[k].1 / all))
     }
     /// Tangent gradient of a cell field, per km.
     #[inline]

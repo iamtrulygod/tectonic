@@ -142,6 +142,9 @@ fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
     w
 }
 
+pub(super) fn blended(b: &Blend, v: impl Fn(usize) -> f32) -> f32 {
+    b.0.iter().zip(b.1).map(|(&c, w)| v(c as usize) * w).sum()
+}
 impl Sim {
     fn ground_at(&self, i: usize) -> Place {
         let y = self.g.pos[i].y;
@@ -176,8 +179,13 @@ impl Sim {
     }
     /// A value of the coarse grid between its cells.
     pub(super) fn fine(&self, v: &[f32], i: usize) -> f32 {
-        let (near, share) = &self.c2f[i];
-        (0..3).map(|k| v[near[k] as usize] * share[k]).sum()
+        blended(&self.blend[i], |c| v[c])
+    }
+    /// How much warmer the half-year around northern midsummer is than the year, C: negative in the south, and little where the year's cycle
+    /// lags far behind the Sun.
+    pub(super) fn lean(&self, i: usize) -> f32 {
+        let [now, late] = [0, 1].map(|k| blended(&self.blend[i], |c| self.air.cycle[c][k]));
+        winds::HALF_YEAR * self.swing[i] * now / now.hypot(late).max(1e-6)
     }
     /// What lies in each cell of the coarse grid, for the balance of heat.
     pub(super) fn under(&self, shine: &[Shine]) -> Vec<Under> {

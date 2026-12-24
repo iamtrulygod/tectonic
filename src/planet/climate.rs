@@ -319,7 +319,7 @@ impl Sim {
     pub fn warm_rain(&self, i: usize) -> f32 {
         let rain = |s: &Season| s.rain.get(i).copied().unwrap_or(0.0);
         let [a, b] = [rain(&self.seasons[0]), rain(&self.seasons[1])];
-        if a + b <= 0.0 { 0.5 } else if self.g.pos[i].y >= 0.0 { a / (a + b) } else { b / (a + b) }
+        if a + b <= 0.0 { 0.5 } else if self.lean(i) >= 0.0 { a / (a + b) } else { b / (a + b) }
     }
     /// Rain that plants return to the air and bare ground would let run off, km^3/yr.
     pub fn extra_evaporation(&self) -> f64 {
@@ -503,7 +503,8 @@ impl Sim {
             x.iter_mut().zip(&all).for_each(|(d, a)| *d /= a.max(1e-6));
         }
         let (near, icy) = (winds::landness(cg, &dry), winds::landness(cg, &icy));
-        let to_fine = |v: &dyn Fn(usize) -> f32, i: usize| (0..3).map(|k| v(c2f[i].0[k] as usize) * c2f[i].1[k]).sum::<f32>();
+        let blend = self.blend.clone();
+        let to_fine = |v: &dyn Fn(usize) -> f32, i: usize| shine::blended(&blend[i], v);
         let air = &self.air;
         for i in 0..g.n {
             let low = (to_fine(&|c| air.mean[c], i) + KELVIN) * (1.0 + self.warmth[i]);
@@ -516,6 +517,7 @@ impl Sim {
         let top: Vec<f32> = (0..g.n).map(|i| (z[i] - sl).max(0.0) + self.ice[i] * 0.7).collect();
         // One season per step; both settle within a few steps because they start from the last state.
         let first = self.steps == 0;
+        let lean: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| self.lean(i)).collect();
         for s in 0..2 {
             if !first && self.steps % 2 != s as u64 {
                 continue;
@@ -531,7 +533,7 @@ impl Sim {
                 .with_min_len(1024)
                 .map(|i| {
                     let sea = self.sea[i];
-                    let warmer = sign * g.pos[i].y.signum() * winds::HALF_YEAR * self.swing[i];
+                    let warmer = sign * lean[i];
                     let (temp, air) = (self.temp[i] + warmer, self.temp[i] + AIR_SWING * warmer);
                     let ice = if sea { smooth(-1.5, -7.0, temp) } else { sat(self.ice[i] / 0.5) };
                     let other = (!o.rain.is_empty()).then(|| (o.rain[i], o.need[i]));
@@ -549,10 +551,9 @@ impl Sim {
                 .collect();
             let storms: Vec<f32> = (0..g.n).map(|i| to_fine(&|c| storms[c], i)).collect();
             e.air = water::Air::new(&g, &belts, &top, &storms, |i| {
-                let (near, share) = &c2f[i];
-                (0..3).fold((V3::ZERO, V3::ZERO), |v, k| {
-                    let (a, b) = push[near[k] as usize];
-                    (v.0 + a * share[k], v.1 + b * share[k])
+                blend[i].0.iter().zip(blend[i].1).fold((V3::ZERO, V3::ZERO), |v, (&c, w)| {
+                    let (a, b) = push[c as usize];
+                    (v.0 + a * w, v.1 + b * w)
                 })
             });
             let w = water::cycle(&g, &e.air, &mut e.vapour, &ground, gmst, if first { 800 } else { 8 });
@@ -571,7 +572,7 @@ impl Sim {
             // A coast that has just risen from the sea keeps no memory of the sea's evaporation.
             self.spare[i] = (0.5 * (a.spare[i] + b.spare[i])).max(0.0);
             self.wind[i] = (a.air.wind[i] + b.air.wind[i]) * 0.5;
-            let half = winds::HALF_YEAR * self.swing[i] * g.pos[i].y.signum();
+            let half = lean[i];
             let snow = |s: &Season, sign: f32| s.rain[i] * glaciers::snow_share(self.temp[i] + sign * half);
             self.snow[i] = 0.5 * (snow(a, 1.0) + snow(b, -1.0));
             // Sea ice. Ice on land is worked out with the rivers.

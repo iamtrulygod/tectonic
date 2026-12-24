@@ -210,6 +210,19 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** ice followed the yearly mean. Siberia is colder than that and has no ice sheet, because its summers melt the snow. Snow on ice also ran straight to the sea as if it were rain.
 - **Tests:** `ice_needs_cold_summers_and_snow`, `glaciers_give_back_their_snow`
 
+### Triangles in the vegetation
+- **Seen:** by the user, on the vegetation map of a planet with 30 km cells.
+- **Cause:** winds are worked out on 480 km cells and were read off in straight lines between three of them. Rain follows how fast winds run together, and that is the slope of the winds: the same all over a
+  triangle, with a jump at each edge. The finer the cells, the sharper the triangles came out.
+- **Fix:** each fine cell takes a smooth mean of the twelve coarse cells around it. Jumps between neighbours are less than half as large.
+- **Test:** `the_triangles_of_the_coarse_grid_do_not_show`
+
+### Two dotted lines along the equator
+- **Seen:** on the same map, a row of dots 6 degrees north of the equator and another 6 degrees south.
+- **Cause:** the wind towards the equator halved from one side of that latitude to the other, where a line meant to weaken it smoothly had its limits in the wrong place. Rain fell where the air piled up.
+- **Fix:** it now weakens evenly from 5 degrees to nothing at the equator. The seasons, which changed sign at the equator in one step, now fade through it as the simulated yearly cycle does.
+- **Test:** `winds_do_not_jump_from_one_latitude_to_the_next`
+
 ## Rock and mud
 
 ### Mountains that got sharper on finer grids

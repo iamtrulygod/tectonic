@@ -74,7 +74,9 @@ impl Belts {
         let (h, c) = self.cell(lat);
         let (zonal, merid) = if c < 1.0 {
             // The spin turns them less near the equator, but the wind there blows from the east all the same.
-            let turn = (lat * h / 5.0).clamp(0.5, 1.0);
+            // It must not
+            // jump where the trades meet: one side of that line once blew twice as hard, and a row of cells there got odd rain.
+            let turn = (lat.abs() / 5.0).clamp(0.5, 1.0);
             (-6.0 * (c * FRAC_PI_2).cos() * turn, -(c * PI).sin())
         } else if c < 2.0 {
             (7.0 * ((c - 1.0) * PI).sin(), 0.8 * ((c - 1.0) * PI).sin())
@@ -188,6 +190,40 @@ mod tests {
     }
     fn north(w: V3, p: V3) -> f32 {
         w.dot(p.east_north().1)
+    }
+
+    #[test]
+    fn winds_do_not_jump_from_one_latitude_to_the_next() {
+        for season in [-1.0, 0.0, 1.0] {
+            let b = Belts::new(24.0, 14.0, season);
+            let at = |k: i32| b.wind(V3::from_lat_lon(k as f32 * 0.02, 50.0));
+            for k in -4400..4400 {
+                let jump = (at(k + 1) - at(k)).len();
+                assert!(jump < 0.1, "the wind changes by {jump} m/s within 2 km at latitude {}", k as f32 * 0.02);
+            }
+        }
+    }
+    /// Rain follows how fast winds run together. Taken from the corners of coarse triangles alone, that jumped at every edge, and the triangles showed
+    /// on the map of plants.
+    #[test]
+    fn the_triangles_of_the_coarse_grid_do_not_show() {
+        let (cg, g) = (Grid::new(4), Grid::new(7));
+        let mut rng = Rng::new(3);
+        let warm: Vec<f32> = (0..cg.n).map(|_| rng.range(-8.0, 8.0)).collect();
+        let wind = blown(&cg, |i| warm[i], 1.0);
+        // The largest jump of the convergence between neighbours, over its usual size.
+        let jump = |fine: Vec<V3>| {
+            let meets: Vec<f32> = (0..g.n)
+                .map(|i| g.nb(i).iter().enumerate().map(|(k, &j)| -g.elen[i][k] * ((fine[i] + fine[j as usize]) * 0.5).dot((g.pos[j as usize] - g.pos[i]).norm())).sum::<f32>() / g.area[i])
+                .collect();
+            let size = (meets.iter().map(|x| x * x).sum::<f32>() / g.n as f32).sqrt();
+            let jumps: f64 = (0..g.n).flat_map(|i| g.nb(i).iter().map(move |&j| (i, j as usize))).map(|(i, j)| ((meets[i] - meets[j]) / size).powi(4) as f64).sum();
+            (jumps / (6 * g.n) as f64).powf(0.25)
+        };
+        let corners = jump(g.pos.iter().map(|&x| { let (c, w) = cg.bary(x); (0..3).fold(V3::ZERO, |s, k| s + wind[c[k] as usize] * w[k]) }).collect());
+        let blend = jump(g.pos.iter().map(|&x| { let (c, w) = cg.blend(x); (0..12).fold(V3::ZERO, |s, k| s + wind[c[k] as usize] * w[k]) }).collect());
+        println!("jumps between neighbours: {corners:.2} from the corners of triangles, {blend:.2} blended");
+        assert!(blend < 0.6 * corners, "{blend} against {corners}");
     }
 
     /// The wind belts were once off by 15 degrees, with westerlies over the Sahara.
