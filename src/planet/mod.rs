@@ -447,6 +447,8 @@ pub struct Sim {
     pub coal: f64,
     /// Thickness of the ice at its greatest, now or in the last ice ages, km.
     pub ice_age: Vec<f32>,
+    /// Where the columns of each plate stand on the map: the three cells around each and their weights.
+    feet: Vec<Vec<([u32; 3], [f32; 3])>>,
     /// Share of sand in what rivers bring to the sea.
     pub sand_flux: f32,
     /// Share of all rock worn off that glaciers take.
@@ -514,7 +516,7 @@ impl Sim {
         let clim = Climate::new(t);
         let mut s = Sim {
             c2f, t: t as f64, dt: 1.0, steps: 0,
-            plates: vec![], next_id: 0, polarity: HashMap::new(), over: vec![],
+            feet: vec![], plates: vec![], next_id: 0, polarity: HashMap::new(), over: vec![],
             own: vec![0; n], col: vec![Col::default(); n], z: vec![0.0; n], btype: vec![0; n],
             conv: vec![0.0; n], overriding: vec![false; n], vel: vec![V3::ZERO; n],
             d: vec![Delta::default(); n], fcell: vec![V3::ZERO; n], drag: vec![0.0; n],
@@ -571,6 +573,7 @@ impl Sim {
         }
         self.open_books();
         self.rebuild_polarity();
+        self.refresh_feet();
         self.isostasy();
     }
     fn new_plate(&mut self) -> Plate {

@@ -157,6 +157,13 @@ impl Sim {
         self.vel.par_iter_mut().with_min_len(512).enumerate().for_each(|(i, v)| {
             *v = plates[own[i] as usize].vel(g.pos[i]);
         });
+        self.refresh_feet();
+    }
+
+    /// Work out where the plates' columns stand on the map. Needed whenever plates have moved or columns have come or gone.
+    pub(crate) fn refresh_feet(&mut self) {
+        let (g, plates) = (&self.g, &self.plates);
+        self.feet = plates.par_iter().map(|p| p.loc.par_iter().with_min_len(1024).map(|&l| g.bary(p.m.mul(g.pos[l as usize]))).collect()).collect();
     }
 
     /// Put a new column under uncovered cell `i` and account for where its rock came from.
@@ -465,15 +472,14 @@ impl Sim {
     /// read it too. Dividing its rock by the total of those readings makes the transfer exact.
     fn share_out(&mut self) {
         let g = self.g.clone();
-        let own = &self.own;
+        let (own, feet) = (&self.own, &self.feet);
         let read = self
             .plates
             .par_iter()
             .enumerate()
             .map(|(k, p)| {
                 let mut sum = vec![0f64; g.n];
-                for &l in &p.loc {
-                    let (id, w) = g.bary(p.m.mul(g.pos[l as usize]));
+                for (&l, (id, w)) in p.loc.iter().zip(&feet[k]) {
                     let mine = |q: usize| own[id[q] as usize] == k as u16;
                     let s: f32 = (0..3).filter(|&q| mine(q)).map(|q| w[q]).sum();
                     if s > 1e-3 {
@@ -529,16 +535,16 @@ impl Sim {
         let lith_max = crust::ocean_lith_max(tp);
         // How long the ground remembers water, for the map: 1.5 times as long as a picture stands for, up to 15 Myr.
         let memory = 1.5 * crate::history::snap_interval(self.p.level).min(10.0);
-        let (sea, lake, keep) = (&self.sea, &self.lake, (-dt / memory).exp());
+        let (sea, lake, feet, keep) = (&self.sea, &self.lake, &self.feet, (-dt / memory).exp());
         // Per plate: sediment asked for beyond what was there and the sand there was, km^3, and columns that ran out of rock or
         // cannot hold their sand.
         let ran_out: Vec<([f64; 2], Vec<(u32, [f32; 4])>)> = self.plates.par_iter_mut().enumerate().map(|(k, p)| {
+            let at = &feet[k];
+            assert_eq!(at.len(), p.loc.len(), "columns came or went since `refresh_feet`");
             let k = k as u16;
-            let m = p.m;
-            p.loc.par_iter().zip(p.cols.par_iter_mut()).with_min_len(512).map(|(&l, c)| {
+            p.loc.par_iter().zip(p.cols.par_iter_mut()).zip(at).with_min_len(512).map(|((&l, c), (id, w))| {
                 let mut sums = [0.0, (c.sed * c.sand * g.area[l as usize]) as f64];
                 let mut owed = [0f32; 4];
-                let (id, w) = g.bary(m.mul(g.pos[l as usize]));
                 let mut e = Delta::default();
                 let (mut s, mut sand) = (0.0, 0.0);
                 for q in 0..3 {

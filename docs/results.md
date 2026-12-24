@@ -20,6 +20,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Storms and ocean currents | 139 pass | 4.2 | 3.7 | 0.55 / 0.61 | 0.63 / 0.41 | **0.54 / 0.58** | **0.56 / 0.55** | **4** | 0.43 |
 | Young planets start with open seas | 140 pass | 4.2 | 3.7 | 0.55 / 0.61 | 0.63 / 0.41 | **0.54 / 0.58** | **0.56 / 0.55** | **4** | 0.43 |
 | One balance of forces for monsoons, and steeper rain | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
+| Where each column stands is looked up once a step | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 
 ## Whole histories
 
@@ -33,6 +34,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Storms and ocean currents | – | – | – | – | – | – | – | – | – | – |
 | Young planets start with open seas | 14.7 | 405 | 6 | 30 | 1.05 | 0.73 | **3** | 26 | 65 | 86 |
 | One balance of forces for monsoons, and steeper rain | 14.4 | 413 | 5 | 33 | 1.09 | 0.82 | 8 | 35 | 62 | 84 |
+| Where each column stands is looked up once a step | – | – | – | – | – | – | – | – | – | – |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -40,3 +42,5 @@ were on the error and the pattern, and both had improved. On 480 km cells its pl
 **One balance of forces** brought the contrast back on land. Not all of the lost dry land should return: of the land under 0.25 m in the first version only 42% is really dry, now 75% is.
 The driest quarter of the land is 67% in the right place (54% in the first version, 62% before this change). Steps back: rivers carry 53 thousand km³ a year (38 before, 36–46 on Earth),
 the land stands 570 m high on average (650 before, 800 on Earth), and grass in place of all forest cools the planet by 0.39 °C (0.52 before, 1.0 in a full climate model).
+
+**Where each column stands** is only a matter of speed: 2–5% less computing time per step. Seed 1 came out the same in every printed figure over its whole history.

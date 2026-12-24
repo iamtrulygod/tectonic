@@ -220,8 +220,7 @@ impl Sim {
         let (g, own) = (&*self.g, &self.own);
         let parts: Vec<Vec<(u32, f32)>> = self.plates.par_iter().enumerate().map(|(k, p)| {
             let mut out = vec![];
-            for (&l, c) in p.loc.iter().zip(&p.cols) {
-                let (id, w) = g.bary(p.m.mul(g.pos[l as usize]));
+            for ((&l, c), &(id, w)) in p.loc.iter().zip(&p.cols).zip(&self.feet[k]) {
                 let other = |q: usize| own[id[q] as usize] as usize != k;
                 // Half of a column at the very edge reads as covered by the neighbour, though nothing covers it.
                 let under: f32 = (0..3).filter(|&q| other(q)).map(|q| w[q]).sum();
