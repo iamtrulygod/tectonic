@@ -8,7 +8,7 @@ use tectonic::layers::*;
 use tectonic::math::*;
 use tectonic::params::Params;
 use tectonic::planet::valleys::is_canyon;
-use tectonic::planet::{crater_km, energy, Event, EventKind};
+use tectonic::planet::{crater_km, energy, finer, Event, EventKind};
 use tectonic::history::Frame;
 use tectonic::playback::Playback;
 use tectonic::render::{self, Overlays, Painter, Projection, Scene, View};
@@ -71,7 +71,7 @@ pub struct App {
     saved: Arc<Mutex<Option<String>>>,
 }
 
-/// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5]
+/// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5] [--coarse]
 /// [--seed 1] [--layer Plates] [--proj globe|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
 /// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]`
 /// Several pictures can be taken from one run by separating their settings with `--next`.
@@ -114,6 +114,7 @@ impl Shot {
                 "to" => s.to = v.parse().unwrap_or(0.0),
                 "level" => s.params.level = v.parse().unwrap_or(5),
                 "seed" => s.params.seed = v.parse().unwrap_or(1),
+                "coarse" => s.params.finish = false,
                 "hit" => s.hit = v.parse().unwrap_or(0.0),
                 "size" => {
                     if let Some((w, h)) = v.split_once('x') {
@@ -183,11 +184,11 @@ impl App {
             }
             self.w.request_frame();
         } else if now != t {
-            let grid = live.grid.clone();
-            let mut get = |s: Arc<Snap>| match self.near.iter().find(|f| f.t == s.t && Arc::ptr_eq(&f.grid, &grid)) {
+            let grids = (a.as_ref().map(|s| s.grid.n), b.as_ref().map_or(live.grid.n, |s| s.grid.n));
+            let mut get = |s: Arc<Snap>| match self.near.iter().find(|f| f.t == s.t && Arc::ptr_eq(&f.grid, &s.grid)) {
                 Some(f) => f.clone(),
                 None => {
-                    let f = Arc::new(s.unpack(&grid));
+                    let f = Arc::new(s.unpack());
                     self.near.push(f.clone());
                     if self.near.len() > 4 {
                         self.near.remove(0);
@@ -198,6 +199,8 @@ impl App {
             let a = a.map(&mut get);
             let b = b.map(&mut get).unwrap_or(live);
             self.frame = Some(match a {
+                // The step that made the grid finer.
+                Some(a) if grids.0 != Some(grids.1) => if t - a.t < b.t - t { a } else { b },
                 Some(a) => Arc::new(Frame::between(&a, &b, t)),
                 None => b,
             });
@@ -364,7 +367,7 @@ impl App {
                         self.w.send(Cmd::Run(self.time.running));
                     }
                     let left = if self.time.running && rate > 0.1 {
-                        let s = (self.time.until - head) / rate;
+                        let s = finer::myr_of_work(&self.used, head, self.time.until) / rate;
                         if s > 90.0 { format!(", about {:.0} min left", s / 60.0) } else { format!(", about {s:.0} s left") }
                     } else {
                         String::new()
@@ -662,6 +665,10 @@ impl App {
                     ui.selectable_value(&mut e.level, k + 5, GRIDS[k as usize]);
                 }
             });
+            let km = 480 >> (e.level - 3);
+            ui.checkbox(&mut e.finish, format!("Finer finish: {km} km cells for the last 100 Myr")).on_hover_text(
+                "Halves the cells and the time step for the last 100 million years, so today's planet has four times the detail. This takes about as long again as the rest of the history.",
+            );
             let sl = |ui: &mut Ui, v: &mut f32, d: f32, r: std::ops::RangeInclusive<f32>, unit: &str, name: &str, tip: &str| {
                 ui.horizontal(|ui| {
                     ui.add(Slider::new(v, r).suffix(unit)).on_hover_text(tip);
@@ -690,7 +697,7 @@ impl App {
             ui.checkbox(&mut e.known_impacts, "Include Earth's dated large impacts").on_hover_text("Vredefort, Sudbury, Popigai, Chicxulub and others, at their real ages and sizes. They take the place of random impacts of the same size.");
             ui.add_space(8.0);
             let changed = self.edit != self.used;
-            let start = |p: &Params| (p.seed, p.level, p.tp0, p.water0, p.crust0);
+            let start = |p: &Params| (p.seed, p.level, p.finish, p.tp0, p.water0, p.crust0);
             let only_ongoing = start(&self.edit) == start(&self.used);
             if ui.add_sized([260.0, 28.0], Button::new("Start a new planet")).clicked() {
                 self.restart();
@@ -701,8 +708,8 @@ impl App {
                 self.branch(None);
                 self.say(format!("Recomputing from {}", when(self.time.t)));
             }
-            if self.edit != (Params { seed: self.edit.seed, level: self.edit.level, ..d.clone() }) && ui.button("Reset to Earth").clicked() {
-                self.edit = Params { seed: self.edit.seed, level: self.edit.level, ..d };
+            if self.edit != (Params { seed: self.edit.seed, level: self.edit.level, finish: self.edit.finish, ..d.clone() }) && ui.button("Reset to Earth").clicked() {
+                self.edit = Params { seed: self.edit.seed, level: self.edit.level, finish: self.edit.finish, ..d };
             }
         });
     }

@@ -15,6 +15,16 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **A test that has never failed proves nothing.** Put the bug back and see whether the test notices.
 - **An average hides errors that cancel.** Judge by the root mean square, and keep the average only to notice a drift. The root mean square in turn rewards a bland answer, so check the contrast too.
 
+## The finer finish
+
+### Three quarters of all rock vanished, and the books put it back
+- **Seen:** by the first run of a new test. Halving the cells left 4.8 of 19.3 billion Gt of continental rock.
+- **Cause:** the rock was weighed just after the new grid was in place. Old columns were counted with the areas of cells a quarter the size, and that sum became the goal.
+- **Why it hid:** a second test ran the same planet on for 15 million years, compared six averages with an unrefined copy, and passed. The accounts that mend rounding errors had quietly doubled the rock twice in the next two steps.
+- **Fix:** weigh first. The second test now also asks how much the books had to mend.
+- **Test:** `a_finer_grid_keeps_the_planet`, `a_planet_lives_on_after_the_grid_is_halved`
+- **Lesson:** whatever repairs small errors in silence will repair large ones in silence too.
+
 ## Heat
 
 ### The planet that froze to absolute zero in two steps

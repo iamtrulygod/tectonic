@@ -1,6 +1,6 @@
 """Record one-second clips of the app's replay, spread over the planet's history, and measure flicker.
 
-usage: python tools/clips.py OUT_DIR [--exe path] [--level 6] [--seed 1] [--layer Natural] [--frames 20]
+usage: python tools/clips.py OUT_DIR [--exe path] [--level 6] [--seed 1] [--layer Natural] [--frames 20] [--finish 1]
 A clip covers 40 million years, what the app replays in a second. For each clip this writes a sheet of
 all frames and an animated GIF. Flicker is the share of the map that turns from land to sea or lake, or the
 other way, and is back two frames later. Rivers do not count: they are expected to move. Needs `cargo build --release` first.
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 read = argparse.ArgumentParser()
 read.add_argument("out", type=Path)
 read.add_argument("--exe", default=str(ROOT / "target/release/tectonic.exe"))
-for key, usual in dict(level="6", seed="1", layer="Natural", frames="20").items():
+for key, usual in dict(level="6", seed="1", layer="Natural", frames="20", finish="1").items():
     read.add_argument("--" + key, default=usual)
 opt = vars(read.parse_args())
 out = opt["out"]
@@ -33,7 +33,8 @@ if not all((out / name(c, k)).exists() for c in range(len(starts)) for k in rang
             jobs += ["--shot", name(c, k), "--at", f"{t:.2f}"]
             if len(jobs) == 4:
                 jobs += ["--layer", opt["layer"], "--proj", "mollweide", "--lat", "0", "--lon", "0", "--zoom", "1", "--lines", "off"]
-    subprocess.run([opt["exe"], "--to", "0", "--level", opt["level"], "--seed", opt["seed"], "--size", "1200x760", *jobs],
+    subprocess.run([opt["exe"], "--to", "0", "--level", opt["level"], "--seed", opt["seed"], "--size", "1200x760",
+                    *([] if opt["finish"] == "1" else ["--coarse"]), *jobs],
                    cwd=out, check=True, stdout=subprocess.DEVNULL)
 
 

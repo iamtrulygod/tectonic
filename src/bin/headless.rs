@@ -1,5 +1,5 @@
 //! Runs the planet without a window, prints diagnostics and writes map PNGs.
-//!   headless [--level 5] [--seed 1] [--from -4000] [--to 0] [--every 500] [--png dir] [--events] [--flicker] [--set name=value]
+//!   headless [--level 5] [--coarse] [--seed 1] [--from -4000] [--to 0] [--every 500] [--png dir] [--events] [--flicker] [--set name=value]
 use tectonic::params::Params;
 use tectonic::planet::*;
 
@@ -18,6 +18,12 @@ fn main() {
             "--every" => every = v.parse().unwrap(),
             "--threads" => threads = v.parse().unwrap(),
             "--png" => png = Some(v),
+            // Without the finer finish.
+            "--coarse" => {
+                p.finish = false;
+                i += 1;
+                continue;
+            }
             "--flicker" => {
                 flicker = true;
                 i += 1;

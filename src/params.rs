@@ -5,6 +5,8 @@ pub struct Params {
     pub seed: u64,
     /// Geodesic grid level: 5 = 10k cells (~240 km), 6 = 41k (~120 km), 7 = 164k (~60 km).
     pub level: u32,
+    /// Run the last 100 Myr on cells half as wide and with steps half as long, see `planet::finer`.
+    pub finish: bool,
     /// Start time in Myr relative to the present (negative = past).
     pub t_start: f32,
     /// Longest time step, Myr. Fast plates shorten it further.
@@ -44,6 +46,8 @@ impl Default for Params {
         Params {
             seed: 1,
             level: 6,
+            // Most tests look at one process on one grid. Those of the finer finish switch it on.
+            finish: !cfg!(test),
             t_start: -4000.0,
             dt_max: 1.0,
             tp0: 1570.0,

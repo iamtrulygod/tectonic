@@ -25,7 +25,8 @@ The first build takes a few minutes. After that, `target\release\tectonic.exe` s
 
 The planet is computed from 4.0 Ga forward while you watch. The whole history takes about
 10 to 15 minutes at the default 120 km grid, or 3 minutes at 240 km, on a four-core desktop from 2012. You can look at any earlier
-moment while the rest is still being computed.
+moment while the rest is still being computed. The last 100 million years run on cells half as wide, which takes a few minutes more. To
+leave that out, clear **Finer finish** on the **Planet** tab.
 
 | To do this | Do that |
 |---|---|
@@ -37,7 +38,7 @@ moment while the rest is still being computed.
 | See trends | **Charts** tab. Orange dots mark the real Earth today |
 | Find events | **Events** tab, or hover the marks above the timeline. Click one to go there |
 | Drop an asteroid | Choose **Drop asteroid**, set its width, click the planet. History is recomputed from that moment, then the **Events** tab tells what followed |
-| Change the planet | **Planet** tab: heat, water, slab pull, erosion, sunlight, life, impacts, seed, grid size |
+| Change the planet | **Planet** tab: heat, water, slab pull, erosion, sunlight, life, impacts, seed, grid size, finer finish |
 
 Changes to an ongoing process can apply to a whole new planet or only from the moment on screen onward.
 

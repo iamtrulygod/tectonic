@@ -39,6 +39,18 @@ but with motions solved from forces instead of prescribed. Full 3-D mantle conve
 grow their own plates exist ([Coltice et al. 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6821462))
 and need a supercomputer; this is a much cheaper approximation.
 
+### The finer finish
+
+The last 100 million years shaped most of what one sees on a planet today: its youngest mountains, coasts, lakes and rivers. So for that
+time the cells are halved, and so is the longest time step, to 0.5 Myr. A history on 120 km cells ends on 60 km cells. This is on unless the *Finer finish* box on the **Planet** tab is cleared
+(`--coarse` in the programs without a window, and off in most tests).
+
+Every cell of the coarse grid is also a cell of the finer one, and each new cell lies midway between two old ones. So all columns stay where they are, and those in between
+are the mean of their two neighbours. At a plate's edge, where one neighbour is missing, the new column goes to the plate that the map shows there. That draws the edges a little differently,
+so each kind of rock is multiplied by a factor very close to 1 to keep its mass exactly. The sea level is found again for the same water. The mantle and the balance of heat stay on their 480 km grid.
+
+The archive keeps the last moment on the old grid and the first on the new one. No picture blends the two.
+
 ## What moves the plates
 
 Plates have no inertia, so the torques on each must cancel. All forces are linear in the unknown

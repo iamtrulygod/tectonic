@@ -181,7 +181,7 @@ impl Frame {
         self.get(F::Hc, i) > CONT
     }
 
-    /// The planet between two archived frames. Each point is traced along its plate's motion back
+    /// The planet between two archived frames on the same grid. Each point is traced along its plate's motion back
     /// to `a` and on to `b`, so continents glide rather than cross-fade.
     pub fn between(a: &Frame, b: &Frame, t: f32) -> Frame {
         let g = &a.grid;
@@ -313,6 +313,8 @@ struct Packed {
 /// A frame quantised to roughly a third of its size.
 pub struct Snap {
     pub t: f32,
+    /// The last 100 Myr may have a finer grid than what came before.
+    pub grid: Arc<Grid>,
     f: Vec<Packed>,
     plate: Vec<u8>,
     marks: Vec<u8>,
@@ -341,14 +343,14 @@ impl Snap {
             })
             .collect();
         Snap {
-            t: fr.t, f, plate: fr.plate.clone(), marks: fr.marks.clone(), plates: fr.plates.clone(),
+            t: fr.t, grid: fr.grid.clone(), f, plate: fr.plate.clone(), marks: fr.marks.clone(), plates: fr.plates.clone(),
             craters: fr.craters.clone(), plumes: fr.plumes.clone(), o2: fr.o2,
         }
     }
-    pub fn unpack(&self, grid: &Arc<Grid>) -> Frame {
+    pub fn unpack(&self) -> Frame {
         Frame {
             t: self.t,
-            grid: grid.clone(),
+            grid: self.grid.clone(),
             f: self
                 .f
                 .par_iter()
@@ -423,7 +425,7 @@ mod tests {
         let (a, b) = (run(), run());
         assert_eq!(a.z, b.z, "same seed gives the same planet");
         let fr = Frame::of(&a);
-        let back = Snap::pack(&fr).unpack(&a.g);
+        let back = Snap::pack(&fr).unpack();
         for i in 0..a.g.n {
             assert!((fr.get(F::Z, i) - back.get(F::Z, i)).abs() < 0.001);
             assert!((fr.get(F::Temp, i) - back.get(F::Temp, i)).abs() < 0.6);
@@ -451,7 +453,7 @@ mod tests {
         let at: Vec<usize> = (0..s.g.n).filter(|&i| deep(&s, i)).step_by(7).collect();
         at.iter().for_each(|&i| s.sea[i] = false);
         let a = Frame::of(&s);
-        let back = Snap::pack(&a).unpack(&s.g);
+        let back = Snap::pack(&a).unpack();
         let same = Frame::between(&a, &a, a.t);
         for f in [&a, &back, &same] {
             for i in (0..s.g.n).filter(|&i| deep(&s, i)) {

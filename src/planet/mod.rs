@@ -11,6 +11,7 @@ pub mod books;
 mod carbon;
 mod climate;
 mod crust;
+pub mod finer;
 mod forces;
 mod impacts;
 mod kinematics;
@@ -599,11 +600,15 @@ impl Sim {
             s.prof[k] += clock.elapsed().as_secs_f64();
             clock = std::time::Instant::now();
         };
+        if self.due_finer() {
+            self.refine();
+        }
         self.d.par_iter_mut().for_each(|d| *d = Delta::default());
         self.impact_energy = 0.0;
         self.forces();
         let vmax = self.vel.par_iter().map(|v| v.dot(*v)).reduce(|| 0.0, f32::max).sqrt();
-        self.dt = self.p.dt_max.min(0.6 * self.g.dx / vmax.max(1.0)).max(0.02);
+        let most = self.p.dt_max * if self.finer() { 0.5 } else { 1.0 };
+        self.dt = most.min(0.6 * self.g.dx / vmax.max(1.0)).max(0.02);
         self.t += self.dt as f64;
         lap(self, 0);
         self.remap();

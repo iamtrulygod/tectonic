@@ -112,7 +112,8 @@ fn run(p: Params, mut until: f32, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>,
                 Ok(Cmd::Run(r)) => running = r,
                 Ok(Cmd::Until(t)) => until = t,
                 Ok(Cmd::Reset(p)) => {
-                    s = if p.level == s.p.level { Sim::with_grid(p, s.g.clone()) } else { Sim::new(p) };
+                    // The grid it began with: by now it may be on a finer one.
+                    s = if p.level == s.p.level { Sim::with_grid(p, saves[0].g.clone()) } else { Sim::new(p) };
                     saves = vec![s.clone()];
                     hits.clear();
                     let mut sh = lock();
@@ -140,22 +141,35 @@ fn run(p: Params, mut until: f32, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>,
             if fresh {
                 last = s.t as f32;
                 events_sent = s.events.len();
-                next_snap = if s.steps == 0 { last } else { next_multiple(last, snap_interval(s.p.level)) };
+                next_snap = if s.steps == 0 { last } else { next_multiple(last, s.snap_every()) };
                 next_save = last + checkpoint_interval(s.p.level);
                 clock = (Instant::now(), s.t, s.steps);
                 break;
             }
         }
         let stop = s.t as f32 >= until || !running;
+        let mut changed = false;
         if !stop {
             let now = s.t as f32;
             s.pending_impacts.extend(hits.iter().filter(|h| h.t > last && h.t <= now).map(|h| (h.pos, crater_km(h.km))));
             last = now;
+            // Keep the last moment on the old grid, and the first on the finer one, so that no picture has to blend the two.
+            changed = s.due_finer();
+            if changed {
+                let f = Frame::of(&s);
+                let mut sh = lock();
+                if sh.snaps.last().is_none_or(|l| l.t < f.t) {
+                    sh.snaps.push(Arc::new(Snap::pack(&f)));
+                }
+                drop(sh);
+                saves.push(s.clone());
+                next_save = now + checkpoint_interval(s.p.level);
+            }
             s.step();
         }
         let t = s.t as f32;
         let done = t >= until;
-        let snap = t >= next_snap || (done && !stop);
+        let snap = t >= next_snap || changed || (done && !stop);
         if snap || fresh || want.swap(false, Relaxed) || done {
             let f = Arc::new(Frame::of(&s));
             let packed = snap.then(|| Arc::new(Snap::pack(&f)));
@@ -165,7 +179,7 @@ fn run(p: Params, mut until: f32, rx: Receiver<Cmd>, shared: Arc<Mutex<Shared>>,
                 if sh.snaps.last().is_none_or(|l| l.t < p.t) {
                     sh.snaps.push(p);
                 }
-                next_snap = next_multiple(t, snap_interval(s.p.level));
+                next_snap = next_multiple(t, s.snap_every());
             }
         }
         fresh = false;
@@ -217,7 +231,7 @@ mod tests {
         assert!(first.craters.is_empty());
         let (past, n) = {
             let s = w.lock();
-            (s.snaps.iter().filter(|s| s.t < at).map(|s| s.unpack(&first.grid).f[0].clone()).collect::<Vec<_>>(), s.stats.len())
+            (s.snaps.iter().filter(|s| s.t < at).map(|s| s.unpack().f[0].clone()).collect::<Vec<_>>(), s.stats.len())
         };
         assert!(past.len() > 15 && n > 100);
         let pos = V3::from_lat_lon(15.0, 20.0);
@@ -229,10 +243,34 @@ mod tests {
         assert!((c.t - at).abs() < 2.5, "struck at {} not {at}", c.t);
         assert!(c.d > 1000.0);
         let s = w.lock();
-        let first_with = s.snaps.iter().map(|s| s.unpack(&f.grid)).find(|f| !f.craters.is_empty()).unwrap();
+        let first_with = s.snaps.iter().map(|s| s.unpack()).find(|f| !f.craters.is_empty()).unwrap();
         assert!((first_with.craters[0].pos - pos).len() < 0.12, "crater drifted to {:?}", first_with.craters[0].pos.lat_lon());
         for (a, b) in past.iter().zip(&s.snaps) {
-            assert!(a == &b.unpack(&f.grid).f[0], "history before the impact changed");
+            assert!(a == &b.unpack().f[0], "history before the impact changed");
         }
+    }
+
+    /// The archive holds both grids, side by side at the moment of the change, and a new planet starts on the coarse one again.
+    #[test]
+    fn the_grid_becomes_finer_at_the_end() {
+        let p = Params { level: 4, finish: true, t_start: -125.0, crust0: 0.8, impact_flux: 0.0, known_impacts: false, ..Default::default() };
+        let w = Worker::new(p.clone(), -94.0, || {});
+        let last = wait(&w, -94.0);
+        assert_eq!(last.grid.level, 5);
+        let times = |w: &Worker| w.lock().snaps.iter().map(|s| (s.t, s.grid.level)).collect::<Vec<_>>();
+        let first = times(&w);
+        let k = first.iter().position(|s| s.1 == 5).unwrap();
+        assert!(first[..k].iter().all(|s| s.1 == 4) && first[k..].iter().all(|s| s.1 == 5), "{first:?}");
+        assert!(first[k - 1].0 >= finer::FINISH && first[k].0 - first[k - 1].0 <= 0.5, "the change is not archived: {first:?}");
+        // Back to before the change, and through it again.
+        w.lock().live = None;
+        w.send(Cmd::Branch { t: -110.0, params: p.clone(), hits: vec![] });
+        let again = wait(&w, -94.0);
+        assert_eq!((again.grid.level, times(&w)), (5, first));
+        assert!(again.f[0] == last.f[0], "history came out differently");
+        *w.lock() = Shared::default();
+        w.send(Cmd::Until(-120.0));
+        w.send(Cmd::Reset(p));
+        assert_eq!(wait(&w, -120.0).grid.level, 4);
     }
 }

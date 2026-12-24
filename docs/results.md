@@ -21,6 +21,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Young planets start with open seas | 140 pass | 4.2 | 3.7 | 0.55 / 0.61 | 0.63 / 0.41 | **0.54 / 0.58** | **0.56 / 0.55** | **4** | 0.43 |
 | One balance of forces for monsoons, and steeper rain | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Where each column stands is looked up once a step | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
+| A finer finish: the last 100 million years on cells half as wide | 145 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 
 ## Whole histories
 
@@ -35,6 +36,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Young planets start with open seas | 14.7 | 405 | 6 | 30 | 1.05 | 0.73 | **3** | 26 | 65 | 86 |
 | One balance of forces for monsoons, and steeper rain | 14.4 | 413 | 5 | 33 | 1.09 | 0.82 | 8 | 35 | 62 | 84 |
 | Where each column stands is looked up once a step | – | – | – | – | – | – | – | – | – | – |
+| A finer finish: the last 100 million years on cells half as wide | – | – | – | – | – | – | – | – | – | – |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -44,3 +46,23 @@ The driest quarter of the land is 67% in the right place (54% in the first versi
 the land stands 570 m high on average (650 before, 800 on Earth), and grass in place of all forest cools the planet by 0.39 °C (0.52 before, 1.0 in a full climate model).
 
 **Where each column stands** is only a matter of speed: 2–5% less computing time per step. Seed 1 came out the same in every printed figure over its whole history.
+
+**A finer finish** must not shift the planet when the cells are halved. One young, wet planet (seed 4) was taken to 100 Ma on 240 km cells, then to the present both ways:
+
+| Mean of the last 80 million years | Temperature, °C | CO₂, ppm | Ice, % | Land, % | Crust, today's = 1 | Rain on land, m a year | Forest, % | Erosion, m/Myr | Height of land, m | Time, s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 240 km to the end | 17.6 | 521 | 2.7 | 6.2 | 0.94 | 1.04 | 45 | 72 | 636 | 88 |
+| 120 km from 100 Ma | 17.6 | 532 | 2.2 | 6.4 | 0.94 | 1.05 | 48 | 72 | 558 | 313 |
+
+Of these only the height of the land and the ice differ by more than a tenth. In the last 20 million years alone the two had drifted further apart: 368 and 332 ppm of CO₂, 72 and 60 m/Myr of erosion, 40 and 47% forest.
+One planet cannot tell how much of that is chance. Those 100 million years took 3.6 times as long (two threads, on a busy computer).
+
+## Slow tests
+
+Run by hand, because each takes from a minute to hours.
+
+| Version | Test | Result |
+|---|---|---|
+| One balance of forces for monsoons, and steeper rain | Whole history on 240 km cells ends near the Earth | Pass: all 33 quantities in range |
+| | Which climates tip over | Pass |
+| | What each kind of land does | Pass |

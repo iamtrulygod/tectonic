@@ -534,7 +534,7 @@ impl Sim {
         let phi_new = crust::depletion(tp);
         let lith_max = crust::ocean_lith_max(tp);
         // How long the ground remembers water, for the map: 1.5 times as long as a picture stands for, up to 15 Myr.
-        let memory = 1.5 * crate::history::snap_interval(self.p.level).min(10.0);
+        let memory = 1.5 * self.snap_every().min(10.0);
         let (sea, lake, feet, keep) = (&self.sea, &self.lake, &self.feet, (-dt / memory).exp());
         // Per plate: sediment asked for beyond what was there and the sand there was, km^3, and columns that ran out of rock or
         // cannot hold their sand.

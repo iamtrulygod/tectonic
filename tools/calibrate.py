@@ -1,6 +1,6 @@
 """Run several seeds of the headless simulation side by side and compare them with Earth.
 
-usage: python tools/calibrate.py [--seeds 1,2,3,4] [--exe path] [headless options, default: --level 5 --every 10]
+usage: python tools/calibrate.py [--seeds 1,2,3,4] [--exe path] [headless options, default: --level 5 --every 10 --coarse, that is without the finer finish]
 Needs `cargo build --release` first. Takes about five minutes on four cores at level 5.
 """
 import re, subprocess, sys
@@ -23,7 +23,7 @@ if "--seeds" in args:
     i = args.index("--seeds")
     seeds = [int(s) for s in args[i + 1].split(",")]
     del args[i:i + 2]
-args = args or ["--level", "5", "--every", "10"]
+args = args or ["--level", "5", "--every", "10", "--coarse"]
 # Other programs keep the processor when they need it.
 low = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {}
 jobs = {s: subprocess.Popen([EXE, "--seed", str(s), "--threads", "1", "--events", *args],
