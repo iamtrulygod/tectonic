@@ -32,7 +32,7 @@ fn main() -> eframe::Result {
     let shot = app::Shot::from_args();
     let size = shot.as_ref().map_or([1500.0, 920.0], |s| s.size);
     let opt = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("Tectonic").with_inner_size(size).with_min_inner_size([1180.0, 640.0]).with_icon(icon()),
+        viewport: egui::ViewportBuilder::default().with_title("Tectonic").with_inner_size(size).with_min_inner_size([1180.0, 640.0]).with_icon(icon()).with_active(!shot.as_ref().is_some_and(|s| s.quiet())),
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };

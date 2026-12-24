@@ -142,7 +142,7 @@ impl Shares {
         let mut all = vec![(c, (0..c.len()).into_par_iter().map(|i| [land(i) as u8 as f32, has.contains(&i) as u8 as f32]).collect::<Vec<_>>())];
         while all.last().unwrap().0.n >= 24 {
             let (c, v) = all.last().unwrap();
-            let half = Cube { n: c.n / 2 };
+            let half = Cube::new(c.n / 2);
             let next = (0..half.len()).into_par_iter().map(|i| {
                 let (f, x, y) = (i / (half.n * half.n), i % half.n, i / half.n % half.n);
                 (0..4).fold([0.0; 2], |s, k| {
@@ -206,7 +206,7 @@ struct Sight {
     water: Vec<Water>,
 }
 fn sight(f: &Frame, a: &Atlas, part: usize) -> Sight {
-    let (c, g) = (Cube { n: a.cube.n / part }, &*f.grid);
+    let (c, g) = (Cube::new(a.cube.n / part), &*f.grid);
     let z = |i: usize| f.get(F::Z, i).max(0.0);
     let relief: Vec<f32> = (0..g.n)
         .into_par_iter()
@@ -370,7 +370,7 @@ mod tests {
     /// Trees along a few rivers once covered the deserts of the map, as each kind of symbol only made room for its own kind.
     #[test]
     fn rare_things_do_not_stand_for_the_land_around_them() {
-        let c = Cube { n: 192 };
+        let c = Cube::new(192);
         let mut r = Rng::new(9);
         // One half is forest with some clearings, the other has a tree here and there.
         let tree: Vec<bool> = (0..c.len()).map(|i| r.f() < if c.dir(i).x > 0.0 { 0.9 } else { 0.05 }).collect();
@@ -383,5 +383,4 @@ mod tests {
             assert!(wood as f32 > 1.5 / (room * room) && open * 50 < wood, "with room {room} there are {wood} trees in the forest and {open} in the open");
         }
     }
-
 }

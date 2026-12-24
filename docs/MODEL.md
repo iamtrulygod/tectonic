@@ -721,6 +721,10 @@ Both can show any moment, in pixels of some 8 km, or 34 km while time passes (`s
 | Thickness of granite, basalt and sediment, the share of sand, the age of the crust, lava, oxygen | The shades these give: granite grey to pink, basalt black or weathered red, sand and mud in bands on steep walls, everything grey before there was oxygen |
 | How cloudy a place is | The shapes of the clouds |
 
+**Closer up**, the satellite view works out the part in view again, in pixels of down to 250 m. It starts from the picture of the whole planet, so land, water, heights and the water of each river
+stay as they were. Shores are bent by up to a pixel of that picture, slopes get ridges and gullies as rough as the ground around them, and the water runs over them anew and wears them down, without changing the mean height.
+All of it is made up. The simulation knows nothing smaller than a cell.
+
 The biome of each pixel is worked out from these with the same rules as on the map of biomes. It sets the colour of the plants, the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
 conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Grassland and ice are colour and texture only. What is hard to cross stands out: forest, jungle and mountains. Mountains stand where the ground is steep: where valleys are more than 0.75 km deep or a cell lies that much higher than the next.
 Snow lies on those that are high and cold enough. Symbols are equally large and equally close at every zoom and in every projection, and lines are equally wide. A kind is only drawn where it covers enough of the land, or a few trees along a river would turn a desert into a forest. A mountain or hill moves a little or shrinks until all of it stands on land, and is left out where there is no room.

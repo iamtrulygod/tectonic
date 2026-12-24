@@ -397,6 +397,23 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `rare_things_do_not_stand_for_the_land_around_them`
 - **Lesson:** when a picture looks wrong, first ask whether it shows what the model has.
 
+### Bays that shrank to dots up close
+- **Seen:** zoomed in, a bay or island one pixel wide in the picture of the whole planet became a small round dot.
+- **Cause:** the closer look read the distance to the shore between pixels. That distance is close to zero in anything one pixel wide, on both sides, so its bays all but vanished.
+- **Fix:** which side of the shore a place is on comes from land and water themselves, smoothed. The distance only says how far.
+- **Test:** `a_closer_look_adds_detail_to_the_same_land`
+
+### Straight parallel rivers on a plain
+- **Seen:** patches of rivers all running straight and side by side, like ruled lines.
+- **Cause:** on an even slope or a flat plain every way down is as good as the next, and ties always went to the same neighbour.
+- **Fix:** each step costs the water some metres more or less, at random, which breaks the ties. Heights stay as they were. The first try only helped on slopes: across flat ground the search counts steps, so those had to differ too.
+- **Test:** `rivers_wind_and_join_on_even_slopes`: 0.98 of an even slope drained the same way, now 0.48, and 0.30 of a flat plain.
+
+### Test pictures that followed the mouse
+- **Seen:** a series of test pictures zoomed in on the wrong place.
+- **Cause:** the test window opened under the user's mouse and listened to it.
+- **Fix:** windows that follow a script ignore the mouse and the keyboard, and open without coming to the front.
+
 ### Volcanoes that never showed
 - **Seen:** by the user, who asked for volcanoes to have a symbol of their own. They had one.
 - **Cause:** it needed more lava than nearly any cell ever has.

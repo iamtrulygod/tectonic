@@ -754,5 +754,4 @@ mod tests {
         assert!(s.y > 1.3 * s.x && s.x > 0.4, "{s:?}");
         assert!(fit(|_| false, middle, Sign::Peak, 1.0).is_none() && fit(|_| false, middle, Sign::Ship, 1.0).is_some());
     }
-
 }

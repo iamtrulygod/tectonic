@@ -4,7 +4,7 @@ use eframe::egui::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tectonic::atlas::{self, Atlas, Outline, River};
+use tectonic::atlas::{self, Atlas, Outline, Window};
 use tectonic::biome::{self, Biome, Site};
 use tectonic::history::*;
 use tectonic::layers::*;
@@ -15,7 +15,7 @@ use tectonic::planet::{crater_km, energy, finer, Event, EventKind};
 use tectonic::history::Frame;
 use tectonic::playback::Playback;
 use tectonic::saved;
-use tectonic::render::{self, Overlays, Painter, Pictures, Projection, Scene, View};
+use tectonic::render::{self, Close, Overlays, Painter, Pictures, Projection, Scene, View};
 use tectonic::symbols::{symbols, Symbol};
 use tectonic::worker::*;
 
@@ -45,8 +45,20 @@ struct Finished {
     size: usize,
     pictures: Arc<Pictures>,
     symbols: Arc<Vec<Symbol>>,
-    rivers: Vec<River>,
     outline: Outline,
+    atlas: Atlas,
+}
+/// Finer ground for the part in view, or its making.
+struct Closer {
+    /// The planet it belongs to.
+    of: Arc<Finished>,
+    window: Window,
+    /// Ground that a pixel covers, radians.
+    pixel: f32,
+    stop: Arc<AtomicBool>,
+    out: Arc<Mutex<Option<Arc<Close>>>>,
+    /// When it was first seen.
+    since: Option<Instant>,
 }
 /// Its making, on a thread of its own.
 struct Work {
@@ -64,6 +76,11 @@ pub struct App {
     w: Worker,
     work: Option<Work>,
     drawn: Option<Arc<Finished>>,
+    /// The closer look on screen, and the next one while it is being made.
+    close: Option<Closer>,
+    closing: Option<Closer>,
+    /// The last view, and since when it has not moved.
+    held: (View, Instant),
     pen: pen::Pen,
     /// Biomes of the moment on screen and their shares, for the legend.
     biomes: Vec<(Biome, f32)>,
@@ -102,6 +119,8 @@ pub struct App {
     kinds: [bool; 8],
     /// The event whose aftermath is on show, and the strike whose event is still to come.
     story: Option<Event>,
+    /// Where on the grid the event to be shown lies, until its moment is on screen.
+    heading: Option<V3>,
     struck: Option<(f32, V3)>,
     clock: Instant,
     note: Option<(String, Instant)>,
@@ -140,6 +159,10 @@ struct Job {
     set: Vec<(String, String)>,
 }
 impl Shot {
+    /// It takes pictures and closes again, so it need not get in the way of whoever is at the computer.
+    pub fn quiet(&self) -> bool {
+        !self.jobs[0].path.is_empty()
+    }
     pub fn from_args() -> Option<Shot> {
         let a: Vec<String> = std::env::args().skip(1).collect();
         if a.is_empty() {
@@ -205,13 +228,13 @@ impl App {
         }
         let (shot, open) = match shot { Some(s) if s.jobs[0].path.is_empty() => (None, s.jobs[0].set.clone()), s => (s, vec![]) };
         let mut app = App {
-            w, work: None, drawn: None, owed: 0.0, want: None, since: Instant::now(), pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
+            w, work: None, drawn: None, close: None, closing: None, held: (View { kind: Projection::Globe, lon: 0.0, lat: 0.0, zoom: 1.0 }, Instant::now()), owed: 0.0, want: None, since: Instant::now(), pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
             frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
             view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
             layer: 0,
             show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, clouds: true },
             arrows: false, winds: false, craters: true, plumes: false, tool: Tool::Inspect, impactor: 12.0, pick: None, section: false, azimuth: 90.0, length: 12000.0,
-            tab: Tab::Charts, kinds: [true; 8], story: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
+            tab: Tab::Charts, kinds: [true; 8], story: None, heading: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
             auto: false, shelf: vec![], looked: None, sure: None,
         };
         app.set(&open);
@@ -271,6 +294,11 @@ impl App {
         if self.want.as_ref().map_or(f32::NAN, |f| f.t) != now {
             self.since = Instant::now();
         }
+        if let (Some(p), Some(f)) = (self.heading.take(), &self.want) {
+            let q = f.shown(p);
+            (self.view.lat, self.view.lon) = q.lat_lon();
+            self.pick = Some(q);
+        }
         self.detail(ctx);
         // All that is on screen shows one moment.
         self.frame = self.drawn.as_ref().filter(|_| detailed).map(|d| d.of.clone()).or(self.want.clone());
@@ -327,8 +355,8 @@ impl App {
                     ctx.request_repaint();
                     !stop.load(Relaxed)
                 })?;
-                let symbols = Arc::new(symbols(&of, &a, seed));
-                Some(Finished { of: of.clone(), size, pictures: Arc::new(Pictures::new(&a)), symbols, outline: a.outline(), rivers: a.rivers })
+                let (symbols, pictures) = (Arc::new(symbols(&of, &a, seed)), Arc::new(Pictures::new(&a)));
+                Some(Finished { of: of.clone(), size, pictures, symbols, outline: a.outline(), atlas: a })
             });
             *out.lock().unwrap() = Some(made);
             ctx.request_repaint();
@@ -337,6 +365,61 @@ impl App {
     /// The detailed planet, if the layer chosen shows it.
     fn finished(&self) -> Option<Arc<Finished>> {
         self.drawn.clone().filter(|_| LAYERS[self.layer].finished())
+    }
+    /// Once the satellite view stands still, work out finer ground for what is in view, if the picture of the whole planet is too coarse for that.
+    /// Returns the finer ground there is and how far it has faded in.
+    fn closer(&mut self, ctx: &Context, rect: Rect, area: Rect) -> Option<(Arc<Close>, f32)> {
+        if self.held.0 != self.view {
+            self.held = (self.view, Instant::now());
+        }
+        let d = self.finished().filter(|d| LAYERS[self.layer].kind == Kind::Satellite && d.size == atlas::SIZE);
+        for c in [&mut self.close, &mut self.closing] {
+            if c.as_ref().is_some_and(|c| d.as_ref().is_none_or(|d| !Arc::ptr_eq(d, &c.of))) {
+                c.take().unwrap().stop.store(true, Relaxed);
+            }
+        }
+        let d = d?;
+        if self.closing.as_ref().is_some_and(|c| c.out.lock().unwrap().is_some()) {
+            self.close = self.closing.take();
+        }
+        // The least that a pixel may cover: 250 m. Below that there is nothing left to show.
+        let thin = (1.0 / (self.view.scale(area) * ctx.pixels_per_point())).max(0.25 / 6371.0);
+        let (c, r) = (rect.center(), rect.size() * 0.5);
+        let rim: Option<Vec<V3>> = [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (-1.0, 0.0)].iter().map(|&(x, y)| self.view.unproject(area, c + vec2(x * r.x, y * r.y))).collect();
+        if let (Some(rim), Some(mid)) = (rim, self.view.unproject(area, c)) {
+            let (east, north) = mid.east_north();
+            let near = |q: &V3| q.dot(mid) > 0.3;
+            let half = 1.35 * rim.iter().map(|q| (q.dot(east).abs().max(q.dot(north).abs())) / q.dot(mid).max(0.1)).fold(0.0, f32::max);
+            let fits = |c: &Closer| c.pixel < 1.7 * thin && rim.iter().all(|&q| c.window.has(q, 0.08));
+            if rim.iter().all(near) && half < 0.8 && thin < 0.6 * d.atlas.cube.pixel() && !self.close.as_ref().is_some_and(fits) && !self.closing.as_ref().is_some_and(fits) {
+                if self.held.1.elapsed().as_secs_f32() < 0.3 {
+                    ctx.request_repaint_after_secs(0.1);
+                } else {
+                    if let Some(c) = self.closing.take() {
+                        c.stop.store(true, Relaxed);
+                    }
+                    let n = ((2.0 * half / thin) as usize).clamp(256, atlas::SIZE);
+                    let window = Window { mid, east, north, half };
+                    let (stop, out) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
+                    self.closing = Some(Closer { of: d.clone(), window, pixel: 2.0 * half / n as f32, stop: stop.clone(), out: out.clone(), since: None });
+                    let (seed, ctx) = (self.used.seed, ctx.clone());
+                    std::thread::Builder::new().name("closer look".into()).spawn(move || {
+                        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+                        rayon::ThreadPoolBuilder::new().num_threads((cores - 1).max(1)).build().unwrap().install(|| {
+                            let a = Atlas::closer(&d.of, &d.atlas, window, n, seed, |_| !stop.load(Relaxed));
+                            *out.lock().unwrap() = a.and_then(|a| Close::new(&a)).map(Arc::new);
+                            ctx.request_repaint();
+                        });
+                    }).unwrap();
+                }
+            }
+        }
+        let c = self.close.as_mut()?;
+        let shows = (c.since.get_or_insert_with(Instant::now).elapsed().as_secs_f32() / 0.4).min(1.0);
+        if shows < 1.0 {
+            ctx.request_repaint();
+        }
+        c.out.lock().unwrap().clone().map(|p| (p, shows))
     }
     /// Another history begins, so what is on screen no longer holds.
     fn clear(&mut self) {
@@ -642,10 +725,7 @@ impl App {
         self.story = Some(e.clone());
         self.time.playing = false;
         self.go(e.t);
-        if let Some(q) = e.pos {
-            (self.view.lat, self.view.lon) = q.lat_lon();
-            self.pick = Some(q);
-        }
+        self.heading = e.pos;
     }
 
     fn right(&mut self, ui: &mut Ui) {
@@ -968,7 +1048,8 @@ impl App {
 
     fn canvas(&mut self, ui: &mut Ui) {
         let rect = ui.available_rect_before_wrap();
-        let resp = ui.allocate_rect(rect, Sense::click_and_drag());
+        // A scripted window takes its pictures of what it was told to, wherever the mouse happens to be.
+        let resp = ui.allocate_rect(rect, if self.shot.is_some() { Sense::empty() } else { Sense::click_and_drag() });
         ui.painter().rect_filled(rect, 0.0, BACK);
         let area = rect.shrink2(vec2(10.0, 44.0));
         if resp.dragged_by(PointerButton::Primary) || resp.dragged_by(PointerButton::Middle) {
@@ -978,7 +1059,7 @@ impl App {
             self.view.lon = (self.view.lon + 540.0).rem_euclid(360.0) - 180.0;
             self.view.lat = (self.view.lat + (d.y / k).to_degrees()).clamp(-89.0, 89.0);
         }
-        if resp.hovered() {
+        if resp.hovered() && self.shot.is_none() {
             let (s, z) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
             if s != 0.0 || z != 1.0 {
                 self.view.zoom = (self.view.zoom * z * (s * 0.003).exp()).clamp(0.6, 24.0);
@@ -999,10 +1080,11 @@ impl App {
         };
         let kind = LAYERS[self.layer].kind;
         let finished = self.finished();
-        render::paint(ui, rect, area, s, finished.as_ref().map(|f| (kind, f.pictures.clone())), self.view, self.show, self.pick);
+        let close = self.closer(ui.ctx(), rect, area);
+        render::paint(ui, rect, area, s, finished.as_ref().map(|f| (kind, f.pictures.clone())), close, self.view, self.show, self.pick);
         let p = ui.painter_at(rect);
         match &finished {
-            Some(d) if kind == Kind::Fantasy => self.pen.draw(ui, rect, area, &self.view, &d.symbols, &d.rivers, &d.outline),
+            Some(d) if kind == Kind::Fantasy => self.pen.draw(ui, rect, area, &self.view, &d.symbols, &d.atlas.rivers, &d.outline),
             Some(_) => self.line(&p, area),
             None => {
                 self.line(&p, area);
@@ -1013,7 +1095,7 @@ impl App {
             let s = format!("Drawing: {:.0}%", self.work.as_ref().map_or(0.0, |w| w.done.load(Relaxed) as f32 / 10.0));
             p.text(pos2(rect.center().x, rect.top() + 50.0), Align2::CENTER_TOP, s, FontId::proportional(14.0), ui.visuals().strong_text_color());
         }
-        let mouse = resp.hover_pos().and_then(|p| self.view.unproject(area, p));
+        let mouse = resp.hover_pos().filter(|_| self.shot.is_none()).and_then(|p| self.view.unproject(area, p));
 
         // Readout under the pointer.
         if let Some(q) = mouse {
@@ -1258,7 +1340,10 @@ impl App {
         }
         // Wait for the detailed planet if the picture shows it.
         let fine = self.drawn.as_ref().is_some_and(|d| self.want.as_ref().is_some_and(|w| w.t == d.of.t) && (d.size == atlas::SIZE || self.time.moving(head)));
-        if s.wait > 1 && s.wait < 10 && LAYERS[self.layer].finished() && !fine {
+        // And for the closer look, which starts a moment after the view has come to rest and then fades in.
+        let near = LAYERS[self.layer].kind != Kind::Satellite
+            || self.held.1.elapsed().as_secs_f32() > 0.5 && self.closing.is_none() && self.close.as_ref().is_none_or(|c| c.since.is_some_and(|t| t.elapsed().as_secs_f32() > 0.4));
+        if s.wait > 1 && s.wait < 10 && LAYERS[self.layer].finished() && (!fine || s.wait > 3 && !near) {
             return ctx.request_repaint_after_secs(0.1);
         }
         if s.hit > 0.0 {
@@ -1317,7 +1402,7 @@ impl eframe::App for App {
             eprintln!("{s}");
             (self.note, self.looked) = (Some((s, Instant::now())), None);
         }
-        if !ctx.egui_wants_keyboard_input() {
+        if !ctx.egui_wants_keyboard_input() && self.shot.is_none() {
             let (sp, l, r) = ctx.input(|i| (i.key_pressed(Key::Space), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
             if sp {
                 self.toggle(self.head());

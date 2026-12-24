@@ -5,7 +5,30 @@
 @group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var cover: texture_cube<f32>;   // shares of the land under grass, thick forest, sand and ice
 
-fn height(q: vec3f, lod: f32) -> f32 { return textureSampleLevel(relief, smp, q, lod).x; }
+// A closer look at a part of the planet: the same as `relief` and `color`, on one flat square that touches the sphere at its middle.
+@group(0) @binding(6) var close_relief: texture_2d<f32>;
+@group(0) @binding(7) var close_color: texture_2d<f32>;
+struct Window {
+    mid: vec4f,     // w = half its width, as the tangent of the angle
+    east: vec4f,    // w = how far it has faded in, 0 for no window
+    north: vec4f,
+};
+@group(0) @binding(8) var<uniform> window: Window;
+// Place on the square, 0 to 1 each way, and how much of the closer look shows there.
+fn closer(q: vec3f) -> vec3f {
+    let d = dot(q, window.mid.xyz) * window.mid.w;
+    if window.east.w <= 0.0 || d <= 0.0 { return vec3f(0.0); }
+    let at = vec2f(dot(q, window.east.xyz), -dot(q, window.north.xyz)) / d;
+    return vec3f(at * 0.5 + 0.5, window.east.w * smoothstep(0.94, 0.84, max(abs(at.x), abs(at.y))));
+}
+fn detail_of(near: vec3f, thin: f32) -> f32 { return max(log2(thin * f32(textureDimensions(close_relief).x) / (2.0 * max(window.mid.w, 1e-6))), 0.0); }
+
+fn height(q: vec3f, lod: f32, thin: f32) -> f32 {
+    let h = textureSampleLevel(relief, smp, q, lod).x;
+    let near = closer(q);
+    if near.z <= 0.0 { return h; }
+    return mix(h, textureSampleLevel(close_relief, smp, near.xy, detail_of(near, thin)).x, near.z);
+}
 fn to_light(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); }
 fn to_screen(c: vec3f) -> vec3f { return pow(max(c, vec3f(0.0)), vec3f(1.0 / 2.2)); }
 // Fractal noise from features `wide` radians across down to a pixel.
@@ -46,13 +69,19 @@ fn clouds(q: vec3f, thin: f32, cover: f32) -> f32 {
 fn satellite(p: Place) -> vec3f {
     let globe = u32(u.right.w) == 0u;
     let q = p.q;
-    let texel = 2.0 / f32(textureDimensions(relief).x);
-    let lod = max(log2(p.thin / texel), 0.0);
-    let base = textureSampleLevel(color, smp, q, lod);
-    let h = height(q, lod);
+    let wide = 2.0 / f32(textureDimensions(relief).x);
+    let lod = max(log2(p.thin / wide), 0.0);
+    var base = textureSampleLevel(color, smp, q, lod);
+    var texel = wide;
+    let near = closer(q);
+    if near.z > 0.0 {
+        base = mix(base, textureSampleLevel(close_color, smp, near.xy, detail_of(near, p.thin)), near.z);
+        texel = mix(wide, 2.0 * window.mid.w / f32(textureDimensions(close_relief).x), near.z);
+    }
+    let h = height(q, lod, p.thin);
     let step = max(p.thin, texel) * 0.9;
-    var gx = (height(normalize(q + p.lx * step), lod) - height(normalize(q - p.lx * step), lod)) / (2.0 * step * R);
-    var gy = (height(normalize(q + p.ly * step), lod) - height(normalize(q - p.ly * step), lod)) / (2.0 * step * R);
+    var gx = (height(normalize(q + p.lx * step), lod, p.thin) - height(normalize(q - p.lx * step), lod, p.thin)) / (2.0 * step * R);
+    var gy = (height(normalize(q + p.ly * step), lod, p.thin) - height(normalize(q - p.ly * step), lod, p.thin)) / (2.0 * step * R);
     var col = to_light(base.rgb);
     let wet = smoothstep(0.75, 0.95, base.a);
     if h > 0.0 && u.map.w > 0.0 {
@@ -64,7 +93,7 @@ fn satellite(p: Place) -> vec3f {
         col *= 1.0 + n.w * 0.35 * (1.0 - wet);
     }
     // Slopes are steeper than they are, as on any relief map, and those of the sea floor only shimmer through.
-    let steep = select(3.0, 13.0, h > 0.0) * u.map.z * mix(1.0, 0.15, wet * f32(h > 0.0));
+    let steep = select(3.0, 13.0 * sqrt(texel / wide), h > 0.0) * u.map.z * mix(1.0, 0.15, wet * f32(h > 0.0));
     let nrm = normalize(q - (p.lx * gx + p.ly * gy) * steep);
     let look = select(q, u.fwd.xyz, globe);
     let sun = normalize(select(q * 0.72 + p.ly * 0.45 - p.lx * 0.55, u.fwd.xyz * 0.80 + u.up.xyz * 0.38 - u.right.xyz * 0.48, globe));

@@ -21,14 +21,44 @@ pub(crate) const NONE: u32 = u32::MAX;
 /// Distance to the shore is known up to this, km. Also in views.wgsl.
 pub const FAR: f32 = 700.0;
 
-/// Six faces of a cube, in the order and with the axes that graphics cards use.
+/// A square piece of the planet to look at from close by, flat against the sphere at its middle.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Window {
+    pub mid: V3,
+    pub east: V3,
+    pub north: V3,
+    /// Half its width, as the tangent of the angle.
+    pub half: f32,
+}
+impl Window {
+    /// Place in it, from -1 to 1 from left to right and from top to bottom.
+    fn find(&self, q: V3) -> (f32, f32) {
+        let d = q.dot(self.mid).max(1e-3) * self.half;
+        (q.dot(self.east) / d, -q.dot(self.north) / d)
+    }
+    /// Is the place at least the share `rim` of its width away from the edge?
+    pub fn has(&self, q: V3, rim: f32) -> bool {
+        let (u, v) = self.find(q);
+        q.dot(self.mid) > 0.0 && u.abs().max(v.abs()) < 1.0 - 2.0 * rim
+    }
+}
+
+/// Six faces of a cube, in the order and with the axes that graphics cards use. Or a window in place of them all.
 #[derive(Clone, Copy)]
 pub struct Cube {
     pub n: usize,
+    pub window: Option<Window>,
 }
 impl Cube {
+    pub fn new(n: usize) -> Cube {
+        Cube { n, window: None }
+    }
     pub fn len(&self) -> usize {
-        6 * self.n * self.n
+        if self.window.is_some() { self.n * self.n } else { 6 * self.n * self.n }
+    }
+    /// Width of a pixel in the middle of a face, radians.
+    pub fn pixel(&self) -> f32 {
+        2.0 * self.window.map_or(1.0, |w| w.half) / self.n as f32
     }
     /// `u` and `v` run from -1 to 1 across a face. Beyond that lies the next face.
     fn face(f: usize, u: f32, v: f32) -> V3 {
@@ -47,14 +77,21 @@ impl Cube {
     }
     fn beside(&self, f: usize, x: i32, y: i32) -> V3 {
         let at = |x: i32| (x as f32 + 0.5) / self.n as f32 * 2.0 - 1.0;
-        Cube::face(f, at(x), at(y))
+        match &self.window {
+            Some(w) => w.mid + w.east * (at(x) * w.half) - w.north * (at(y) * w.half),
+            None => Cube::face(f, at(x), at(y)),
+        }
     }
     pub fn dir(&self, i: usize) -> V3 {
         let (f, x, y) = self.split(i);
         self.beside(f, x, y).norm()
     }
     /// Face, and place on it from -1 to 1.
-    fn find(q: V3) -> (usize, f32, f32) {
+    fn find(&self, q: V3) -> (usize, f32, f32) {
+        if let Some(w) = &self.window {
+            let (u, v) = w.find(q);
+            return (0, u, v);
+        }
         let (ax, ay, az) = (q.x.abs(), q.y.abs(), q.z.abs());
         if ax >= ay && ax >= az {
             if q.x > 0.0 { (0, -q.z / ax, -q.y / ax) } else { (1, q.z / ax, -q.y / ax) }
@@ -69,14 +106,14 @@ impl Cube {
     /// km^2. Pixels shrink towards the corners of a face.
     pub fn area(&self, i: usize) -> f32 {
         let q = self.dir(i);
-        (2.0 / self.n as f32 * R_EARTH).powi(2) * q.x.abs().max(q.y.abs()).max(q.z.abs()).powi(3)
+        (self.pixel() * R_EARTH).powi(2) * self.window.map_or(q.x.abs().max(q.y.abs()).max(q.z.abs()), |w| q.dot(w.mid)).powi(3)
     }
     pub fn at(&self, q: V3) -> usize {
-        let (f, u, v) = Cube::find(q);
+        let (f, u, v) = self.find(q);
         let k = |u: f32| (((u + 1.0) * 0.5 * self.n as f32) as usize).min(self.n - 1);
         (f * self.n + k(v)) * self.n + k(u)
     }
-    /// The pixel a step away, on the next face if need be.
+    /// The pixel a step away, on the next face if need be. A window ends at its edge.
     pub fn step(&self, i: usize, dx: i32, dy: i32) -> usize {
         let (f, x, y) = self.split(i);
         let (x, y, n) = (x + dx, y + dy, self.n as i32);
@@ -84,13 +121,16 @@ impl Cube {
     }
     /// A value between pixels.
     pub fn read(&self, v: &[f32], q: V3) -> f32 {
-        let (f, a, b) = Cube::find(q);
+        self.read_by(|i| v[i], q)
+    }
+    fn read_by(&self, v: impl Fn(usize) -> f32, q: V3) -> f32 {
+        let (f, a, b) = self.find(q);
         let k = |u: f32| (u + 1.0) * 0.5 * self.n as f32 - 0.5;
         let (a, b) = (k(a), k(b));
         let (x, y) = (a.floor(), b.floor());
         let n = self.n as i32;
         let get = |x: i32, y: i32| {
-            if x >= 0 && y >= 0 && x < n && y < n { v[(f * self.n + y as usize) * self.n + x as usize] } else { v[self.at(self.beside(f, x, y))] }
+            v(if x >= 0 && y >= 0 && x < n && y < n { (f * self.n + y as usize) * self.n + x as usize } else { self.at(self.beside(f, x, y)) })
         };
         let (x, y, s, t) = (x as i32, y as i32, a - x, b - y);
         lerp(lerp(get(x, y), get(x + 1, y), s), lerp(get(x, y + 1), get(x + 1, y + 1), s), t)
@@ -123,6 +163,8 @@ pub struct River {
     pub path: Vec<V3>,
     /// Water, km^3/yr, at each point. None where a lake or ice lies.
     pub flow: Vec<f32>,
+    /// The pixels it runs through, and all the water there.
+    bed: Vec<(u32, f32)>,
 }
 
 pub struct Atlas {
@@ -130,6 +172,8 @@ pub struct Atlas {
     pub cube: Cube,
     /// Height above the sea, km; the surface of lakes, the bottom of the sea.
     pub height: Vec<f32>,
+    /// Land that rivers have built out into the sea.
+    pub(crate) delta: Vec<bool>,
     pub water: Vec<Water>,
     /// Distance to the nearest shore of sea or lake, km, positive on land.
     pub coast: Vec<f32>,
@@ -171,6 +215,13 @@ struct Rock {
 impl Rock {
     fn noise(&self, scale: f32, seed: u32, octaves: u32) -> f32 {
         self.at[..self.n].iter().map(|(x, _, w)| fractal(*x * scale, seed, octaves) * w).sum()
+    }
+    /// Noise in all three directions.
+    fn bend(&self, f: &Frame, scale: f32, seed: u32, octaves: u32) -> V3 {
+        self.at[..self.n].iter().fold(V3::ZERO, |sum, &(x, k, w)| {
+            let x = x * scale;
+            sum + f.plates[k as usize].1.mul(v3(fractal(x, seed, octaves), fractal(x, seed + 1, octaves), fractal(x, seed + 2, octaves))) * w
+        })
     }
 }
 
@@ -261,11 +312,7 @@ impl<'a> Ground<'a> {
     fn spot(&self, q: V3, r: &Rock) -> Spot {
         // Bend the grid's straight lines.
         let cell = self.g.dx / R_EARTH;
-        let s = self.seed;
-        let bend = r.at[..r.n].iter().fold(V3::ZERO, |sum, &(x, k, w)| {
-            let x = x * (0.45 / cell);
-            sum + self.f.plates[k as usize].1.mul(v3(fractal(x, s + 1, 4), fractal(x, s + 2, 4), fractal(x, s + 3, 4))) * w
-        });
+        let bend = r.bend(self.f, 0.45 / cell, self.seed + 1, 4);
         let (id, w) = self.g.bary((self.f.under(q) + bend * (cell * 0.75)).norm());
         let w = w.map(|w| w * w * (3.0 - 2.0 * w));
         let sum: f32 = w.iter().sum();
@@ -306,8 +353,16 @@ struct Drains {
     order: Vec<u32>,
     to: Vec<u32>,
 }
-/// Fill the land from the sea inwards, always at the lowest rim (Barnes et al. 2014).
-fn drain(c: Cube, h: &[f32], water: &[Water], sinks: &[u32]) -> Drains {
+/// Small bumps that turn water aside where the ground hardly slopes. They ride on the plate.
+fn bumps(c: Cube, rocks: &[Rock], seed: u32) -> Vec<f32> {
+    // The usual size of the noise is 0.18, here 1.
+    rocks.par_iter().map(|r| r.noise(0.55 / c.pixel(), seed + 211, 1) / 0.18).collect()
+}
+/// Fill the land from the sea inwards, always at the lowest rim (Barnes et al. 2014). On an even slope the steepest way down is the same everywhere,
+/// and rivers would run side by side as if drawn with a ruler. `bumps` decide between ways that are nearly as steep, so that they wind and join.
+fn drain(c: Cube, h: &[f32], water: &[Water], sinks: &[u32], bumps: &[f32]) -> Drains {
+    /// They are lower than this, km.
+    const LOW: f32 = 0.01;
     let mut to = vec![NONE; c.len()];
     let mut seen: Vec<bool> = water.iter().map(|&w| w == Water::Sea).collect();
     let mut order = Vec::with_capacity(c.len() / 2);
@@ -338,7 +393,10 @@ fn drain(c: Cube, h: &[f32], water: &[Water], sinks: &[u32]) -> Drains {
             if !seen[j] {
                 seen[j] = true;
                 to[j] = i;
-                edge.push(Reverse((key(h[j]).max(z + 1), j as u32)));
+                let bump = 0.7 * bumps[j] * (h[j] - h[i as usize]).abs().min(LOW);
+                // Across flat ground and filled hollows, where only the way counts, some steps are longer than others.
+                let step = 1 + (8.0 * (bumps[j] + 1.5).clamp(0.0, 3.0)) as i32;
+                edge.push(Reverse((key(h[j] + bump).max(z + step), j as u32)));
             }
         }
     }
@@ -351,7 +409,7 @@ impl Atlas {
     }
     /// `go_on` hears how far the work is, 0..1, and says whether it is still wanted.
     pub fn unless(f: &Frame, n: usize, seed: u64, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
-        let cube = Cube { n };
+        let cube = Cube::new(n);
         let seed = (seed as u32).wrapping_mul(2654435761) >> 8;
         let ground = Ground::new(f, seed);
         let g = &*f.grid;
@@ -371,7 +429,7 @@ impl Atlas {
             let to = (f.marks[i] >> 4) as usize;
             if to < g.nn[i] as usize {
                 let (a, b) = (g.pos[i], g.pos[g.nb(i)[to] as usize]);
-                let steps = (g.dx / (2.0 / n as f32 * R_EARTH) * 1.5) as usize + 1;
+                let steps = (g.dx / (cube.pixel() * R_EARTH) * 1.5) as usize + 1;
                 for k in 0..=steps {
                     let p = a + (b - a) * (k as f32 / steps as f32);
                     let x = p * (1.1 * R_EARTH / g.dx);
@@ -394,13 +452,14 @@ impl Atlas {
             }
             m.into_iter().map(|(h, a)| if a > 0.0 { (h / a) as f32 } else { f32::NAN }).collect::<Vec<f32>>()
         };
-        let rain: Vec<f32> = (0..g.n).map(|i| (f.get(F::Precip, i) - f.get(F::Evap, i)).max(0.0) + 0.003).collect();
+        let rain = ground.rain();
         let first: Vec<f32> = mean(&height, &water);
         let mut flow = vec![0f32; 0];
         let mut drains = Drains { order: vec![], to: vec![] };
+        let aside = bumps(cube, &rocks, seed);
         const ROUNDS: usize = 4;
         for round in 0..ROUNDS {
-            drains = drain(cube, &height, &water, &sinks);
+            drains = drain(cube, &height, &water, &sinks, &aside);
             let Drains { order, to } = &drains;
             flow = (0..cube.len()).into_par_iter().map(|i| if water[i] == Water::Sea { 0.0 } else { rain[nearest[i] as usize] * size(i) * 1e-3 }).collect();
             for &i in order.iter().rev() {
@@ -450,8 +509,164 @@ impl Atlas {
         }
         let mut rivers = trace(cube, &drains, &flow, &water, &coast);
         rivers.extend(branches);
-        let mut look = Look { g: &ground, c: cube, spots: &spots, rocks: &rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta, seed };
-        look.dry = look.rank(&nearest);
+        ground.finish(cube, &spots, &rocks, &nearest, Shaped { height, water, coast, flow, delta }, rivers, go_on)
+    }
+    /// The same planet seen from close by: a window of `n` by `n` pixels with all that the wide picture `a` shows, and what is too small for it.
+    /// Its coasts, woods and hills have finer bends, and water digs small valleys on its way to the rivers that are already there.
+    pub fn closer(f: &Frame, a: &Atlas, w: Window, n: usize, seed: u64, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
+        let c = Cube { n, window: Some(w) };
+        let seed = (seed as u32).wrapping_mul(2654435761) >> 8;
+        let ground = Ground::new(f, seed);
+        let (wide, fine) = (a.cube.pixel(), c.pixel());
+        let all = |v: &(dyn Fn(usize) -> f32 + Sync)| (0..c.len()).into_par_iter().map(v).collect::<Vec<f32>>();
+        let q: Vec<V3> = (0..c.len()).into_par_iter().map(|i| c.dir(i)).collect();
+        let rocks: Vec<Rock> = q.par_iter().map(|&q| ground.rock(f.under(q))).collect();
+        let spots: Vec<Spot> = q.par_iter().zip(&rocks).map(|(&q, r)| ground.spot(q, r)).collect();
+        let nearest: Vec<u32> = q.par_iter().map(|&q| f.grid.nearest(f.under(q))).collect();
+        if !go_on(0.2) {
+            return None;
+        }
+        // Shift what the wide picture shows by up to one of its pixels. That turns their steps into bays and spurs.
+        const WAVE: f32 = 3.0;
+        let layers = (WAVE * wide / (2.0 * fine)).log2().ceil().clamp(1.0, 7.0) as u32;
+        let from: Vec<V3> = q.par_iter().zip(&rocks).map(|(&q, r)| (q + r.bend(f, 1.0 / (WAVE * wide), seed + 101, layers) * (1.1 * wide)).norm()).collect();
+        // Between two pixels the shore runs midway. Distances alone would shrink a bay or an island of a single pixel to a dot, because they are next to nothing there.
+        let shore = all(&|i| {
+            let (far, side) = (a.cube.read(&a.coast, from[i]), a.cube.read_by(|j| if a.water[j] == Water::Land { 1.0 } else { -1.0 }, from[i]));
+            let least = side * 0.5 * wide * R_EARTH;
+            if side > 0.0 { far.max(least) } else { far.min(least) }
+        });
+        let source: Vec<u32> = (0..c.len())
+            .into_par_iter()
+            .map(|i| {
+                // The pixel of the wide picture that is like this one: on the same side of the shore.
+                let j = a.cube.at(from[i]);
+                let same = |j: usize| (a.water[j] == Water::Land) == (shore[i] > 0.0);
+                let near = |j: usize| (a.cube.dir(j) - from[i]).len();
+                if same(j) { j as u32 } else { EIGHT.iter().map(|&(x, y)| a.cube.step(j, x, y)).filter(|&j| same(j)).min_by(|&x, &y| near(x).total_cmp(&near(y))).unwrap_or(j) as u32 }
+            })
+            .collect();
+        let water: Vec<Water> = source.par_iter().map(|&j| a.water[j as usize]).collect();
+        let delta: Vec<bool> = source.iter().map(|&j| a.delta[j as usize]).collect();
+        // Heights without the corners between the pixels, and how much they differ nearby.
+        let (east, north) = (w.east * wide, w.north * wide);
+        let around = |q: V3, r: f32| [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)].map(|(x, y)| a.cube.read(&a.height, (q + east * (x * r) + north * (y * r)).norm()));
+        let mut height = all(&|i| {
+            let s = around(from[i], 0.5);
+            let base = s.iter().map(|h| if water[i] == Water::Sea { h.min(0.0) } else { h.max(0.0) }).sum::<f32>() * 0.25;
+            match water[i] {
+                Water::Lake => a.height[source[i] as usize],
+                Water::Sea => base.min(-0.003),
+                Water::Land => {
+                    let far = around(from[i], 1.5);
+                    let rough = far.iter().map(|h| (h.max(0.0) - base).abs()).sum::<f32>() * 0.25;
+                    let r = &rocks[i];
+                    let folds = 0.42 - 2.0 * r.noise(1.0 / (1.6 * wide), seed + 107, layers).abs() + 0.5 * r.noise(1.0 / (0.6 * wide), seed + 111, layers.max(2) - 1);
+                    (base + (0.012 + 0.9 * rough) * folds * smooth(0.0, 12.0, shore[i])).max(0.003)
+                }
+            }
+        });
+        if !go_on(0.4) {
+            return None;
+        }
+        let before = height.clone();
+        // Water may leave anywhere along the edge. Dry basins keep theirs.
+        let dry = (0..f.grid.n).filter(|&i| ground.land[i] && (f.marks[i] >> 4) > 5).map(|i| f.shown(f.grid.pos[i])).filter(|&q| w.has(q, 0.0));
+        let sinks: Vec<u32> = (0..n).flat_map(|k| [k, (n - 1) * n + k, k * n, k * n + n - 1]).chain(dry.map(|q| c.at(q))).filter(|&i| water[i] != Water::Sea).map(|i| i as u32).collect();
+        // Rivers that come in from outside bring all their water to the lowest place near where they cross the edge.
+        let mut comes = vec![0f32; c.len()];
+        let inside = |j: u32| w.has(a.cube.dir(j as usize), 0.01);
+        for r in &a.rivers {
+            for b in r.bed.windows(2).filter(|b| inside(b[0].0) && !inside(b[1].0)) {
+                let mid = c.at(a.cube.dir(b[0].0 as usize));
+                let reach = (0.9 * wide / fine).ceil() as i32;
+                let (x, y) = ((mid % n) as i32, (mid / n) as i32);
+                let near = (-reach..=reach).flat_map(|dy| (-reach..=reach).map(move |dx| (x + dx, y + dy))).filter(|&(x, y)| x > 1 && y > 1 && x < n as i32 - 2 && y < n as i32 - 2);
+                if let Some(j) = near.map(|(x, y)| y as usize * n + x as usize).min_by(|&i, &j| height[i].total_cmp(&height[j])) {
+                    comes[j] += b[1].1;
+                }
+            }
+        }
+        let rain = ground.rain();
+        let mut flow = vec![];
+        let aside = bumps(c, &rocks, seed);
+        const ROUNDS: usize = 3;
+        for round in 0..ROUNDS {
+            let Drains { order, to } = drain(c, &height, &water, &sinks, &aside);
+            flow = all(&|i| if water[i] == Water::Sea { 0.0 } else { rain[nearest[i] as usize] * c.area(i) * 1e-3 + comes[i] });
+            for &i in order.iter().rev() {
+                let j = to[i as usize];
+                if j != NONE && water[j as usize] != Water::Sea {
+                    flow[j as usize] += flow[i as usize];
+                }
+            }
+            if round + 1 == ROUNDS {
+                break;
+            }
+            for &i in &order {
+                let (i, j) = (i as usize, to[i as usize]);
+                if j == NONE || water[i] == Water::Lake {
+                    continue;
+                }
+                let j = j as usize;
+                let k = 0.9 * (flow[i] * 2.0 + 0.004).sqrt() / ((q[i] - q[j]).len() * R_EARTH);
+                let below = height[j].max(0.0);
+                height[i] = ((height[i] + k * below) / (1.0 + k)).max(below + 1e-5).max(0.003);
+            }
+            // The land keeps the height that the wide picture gives it.
+            let lost: Vec<f32> = before.par_iter().zip(&height).map(|(b, h)| b - h).collect();
+            let lost = smear(n, &lost, (1.5 * wide / fine) as usize);
+            height.par_iter_mut().zip(lost).enumerate().filter(|(i, _)| water[*i] == Water::Land).for_each(|(i, (h, l))| *h = (*h + l * smooth(0.0, 12.0, shore[i])).max(0.003));
+            if !go_on(0.4 + 0.12 * (round + 1) as f32) {
+                return None;
+            }
+        }
+        // The window does not know shores beyond its edge, but the wide picture does.
+        let near = shores(c, &water, FAR);
+        let coast = all(&|i| if water[i] == Water::Land { near[i].min(shore[i].max(0.0) + wide * R_EARTH) } else { near[i].max(shore[i].min(0.0) - wide * R_EARTH) });
+        ground.finish(c, &spots, &rocks, &nearest, Shaped { height, water, coast, flow, delta }, vec![], go_on)
+    }
+}
+
+/// Mean over squares of 2 `r` + 1 pixels, twice over, on one square picture.
+fn smear(n: usize, v: &[f32], r: usize) -> Vec<f32> {
+    // Along the rows, then turned over, so that four times is twice each way.
+    let once = |v: Vec<f32>| -> Vec<f32> {
+        let rows: Vec<Vec<f32>> = v
+            .par_chunks(n)
+            .map(|row| {
+                let mut sum = vec![0f64; n + 1];
+                (0..n).for_each(|i| sum[i + 1] = sum[i] + row[i] as f64);
+                (0..n).map(|i| {
+                    let (a, b) = (i.saturating_sub(r), (i + r + 1).min(n));
+                    ((sum[b] - sum[a]) / (b - a) as f64) as f32
+                }).collect()
+            })
+            .collect();
+        (0..n * n).into_par_iter().map(|k| rows[k % n][k / n]).collect()
+    };
+    once(once(once(once(v.to_vec()))))
+}
+
+/// The land after water has shaped it.
+struct Shaped {
+    height: Vec<f32>,
+    water: Vec<Water>,
+    coast: Vec<f32>,
+    flow: Vec<f32>,
+    delta: Vec<bool>,
+}
+impl Ground<'_> {
+    /// Water that each cell sheds, m/yr.
+    fn rain(&self) -> Vec<f32> {
+        (0..self.g.n).map(|i| (self.f.get(F::Precip, i) - self.f.get(F::Evap, i)).max(0.0) + 0.003).collect()
+    }
+    /// Work out what grows on the land and paint it.
+    #[allow(clippy::too_many_arguments)]
+    fn finish(&self, cube: Cube, spots: &[Spot], rocks: &[Rock], nearest: &[u32], s: Shaped, mut rivers: Vec<River>, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
+        let Shaped { height, water, coast, flow, delta } = s;
+        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta: &delta, seed: self.seed };
+        look.dry = look.rank(nearest);
         if !go_on(0.8) {
             return None;
         }
@@ -471,11 +686,11 @@ impl Atlas {
         }
         look.h = &smooth;
         let color = paint(&look, &biome);
-        let (wash, cover) = tint(&ground, cube, &biome, &water);
+        let (wash, cover) = if cube.window.is_none() { tint(self, cube, &biome, &water) } else { (vec![], vec![]) };
         if !go_on(1.0) {
             return None;
         }
-        Some(Atlas { t: f.t, cube, height: smooth, water, coast, biome, color, wash, cover, rivers })
+        Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, wash, cover, rivers })
     }
 }
 
@@ -483,7 +698,7 @@ impl Atlas {
 fn reach(c: Cube, start: Vec<u32>, most: f32) -> (Vec<f32>, Vec<u32>) {
     let mut from = vec![NONE; c.len()];
     let mut far = vec![most; c.len()];
-    let bin = R_EARTH / c.n as f32;
+    let bin = 0.5 * R_EARTH * c.pixel();
     let mut bins: Vec<Vec<u32>> = vec![vec![]; (most / bin) as usize + 2];
     for &i in &start {
         (from[i as usize], far[i as usize]) = (i, 0.0);
@@ -513,7 +728,7 @@ pub(crate) fn shores(c: Cube, water: &[Water], most: f32) -> Vec<f32> {
     let start: Vec<u32> = (0..c.len()).into_par_iter().filter(|&i| [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|&(x, y)| sea(c.step(i, x, y)) != sea(i))).map(|i| i as u32).collect();
     let (far, _) = reach(c, start, most);
     // Half a pixel lies between the shore and the middle of the pixels beside it.
-    let half = 0.5 * R_EARTH / c.n as f32;
+    let half = 0.25 * R_EARTH * c.pixel();
     let mut d: Vec<f32> = (0..c.len()).into_par_iter().map(|i| if sea(i) { -(far[i] + half).min(most) } else { (far[i] + half).min(most) }).collect();
     // Round the steps between pixels, but keep fjords and spits a pixel wide.
     for _ in 0..2 {
@@ -654,7 +869,7 @@ impl Ground<'_> {
                         flow[j] = flow[j].max(part);
                     }
                 }
-                rivers.push(River { flow: vec![part; path.len()], path });
+                rivers.push(River { flow: vec![part; path.len()], path, bed: vec![] });
             }
             all.extend(land.into_iter().map(|j| j as u32));
         }
@@ -674,13 +889,13 @@ struct Look<'a> {
     flow: &'a [f32],
     /// Place of each pixel in its cell, from the wettest, 0, to the driest, 1.
     dry: Vec<f32>,
-    delta: Vec<bool>,
+    delta: &'a [bool],
     seed: u32,
 }
 impl Look<'_> {
     fn slope(&self, i: usize) -> f32 {
         let step = |x: i32, y: i32| self.h[self.c.step(i, x, y)].max(0.0);
-        let far = 4.0 * R_EARTH / self.c.n as f32;
+        let far = 2.0 * R_EARTH * self.c.pixel();
         (step(1, 0) - step(-1, 0)).hypot(step(0, 1) - step(0, -1)) / far
     }
     /// Water gathers where much ground drains through a gentle slope (the wetness index of Beven and Kirkby 1979).
@@ -775,7 +990,7 @@ fn color(c: [u8; 3]) -> V3 {
 /// What the painter of the fantasy map lays under the ink: the wash of each biome and what covers it, on land without the sea beside it, and
 /// the other way round.
 fn tint(g: &Ground, c: Cube, biome: &[u8], water: &[Water]) -> (Vec<[u8; 4]>, Vec<[u8; 4]>) {
-    let small = Cube { n: c.n / 4 };
+    let small = Cube::new(c.n / 4);
     let block = |i: usize| {
         let (f, x, y) = small.split(i);
         (0..16).map(move |k| (f * c.n + y as usize * 4 + k / 4) * c.n + x as usize * 4 + k % 4)
@@ -832,7 +1047,7 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
     mouths.sort_by(|&a, &b| flow[b].total_cmp(&flow[a]));
     let mut out = vec![];
     for m in mouths.into_iter().take(4000) {
-        let (mut path, mut size) = (vec![], vec![]);
+        let (mut path, mut size, mut bed) = (vec![], vec![], vec![]);
         if d.to[m] != NONE {
             path.push(c.dir(d.to[m] as usize));
             size.push(flow[m]);
@@ -841,6 +1056,7 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
         loop {
             path.push(c.dir(i));
             size.push(if water[i] == Water::Lake { 0.0 } else { flow[i] });
+            bed.push((i as u32, flow[i]));
             if main[i] == NONE {
                 break;
             }
@@ -861,7 +1077,7 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
             let wind = |wide: f32, s: u32| v3(fractal(*q * (R_EARTH / wide), s, 2), fractal(*q * (R_EARTH / wide), s + 1, 2), fractal(*q * (R_EARTH / wide), s + 2, 2)) * (wide * 0.22 / R_EARTH);
             *q = (*q + (wind(170.0, 301) + wind(55.0, 311)) * free).norm();
         }
-        out.push(River { path, flow: size });
+        out.push(River { path, flow: size, bed });
     }
     out
 }
@@ -877,12 +1093,13 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
             let grain = l.grain(i);
             let fine = l.rocks[i].noise(9.0 / cell, l.seed + 72, 3);
             let s = l.site(i, grain);
-            // Biomes grade into each other over a pixel or two.
-            let mut canopy = color(b.info().canopy) * 4.0;
+            // Biomes grade into each other over a pixel or two. The mud of a river comes later and thins out over a longer way.
+            let clear = if b == Biome::MuddySea { Site { delta: 0.0, ..s }.biome() } else { b };
+            let mut canopy = color(clear.info().canopy) * 4.0;
             let mut n = 4.0;
             for (k, &(x, y)) in EIGHT.iter().enumerate() {
                 let o = Biome::of(biome[c.step(i, x, y)]);
-                if o.water() == b.water() {
+                if o.water() == b.water() && o != Biome::MuddySea {
                     let w = if k % 2 == 0 { 2.0 } else { 1.0 };
                     (canopy, n) = (canopy + color(o.info().canopy) * w, n + w);
                 }
@@ -897,7 +1114,8 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
                 col = mix(col, mix(v3(5.0, 17.0, 46.0), canopy, 0.35), smooth(1.0, 5.5, deep + grain * 0.5));
                 if b == Biome::Reef {
                     // Patches and rings of coral just below the surface.
-                    let ring = smooth(0.06, 0.0, (fine - 0.05).abs()) * smooth(0.12, 0.02, deep);
+                    let gaps = sat(0.35 + 3.0 * l.rocks[i].noise(70.0 / cell, l.seed + 73, 4));
+                    let ring = smooth(0.06, 0.0, (fine - 0.05).abs()) * smooth(0.12, 0.02, deep) * gaps;
                     col = mix(col, v3(116.0, 196.0, 190.0), 0.55 * ring);
                 }
                 // Mud off river mouths.
@@ -918,7 +1136,9 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
                 let own = match b {
                     Biome::SaltFlat | Biome::LavaField | Biome::ImpactScar => 0.85,
                     Biome::DuneSea => 0.65,
-                    Biome::FogDesert | Biome::PolarDesert | Biome::Scorched | Biome::MicrobeCrust => 0.45,
+                    Biome::FogDesert | Biome::PolarDesert | Biome::Scorched => 0.45,
+                    // The crust thins out towards deserts and steep slopes.
+                    Biome::MicrobeCrust => 0.45 * smooth(0.4, 1.0, s.rain) * smooth(0.42, 0.2, s.rough),
                     _ => 0.0,
                 };
                 col = mix(ground, canopy, own);
@@ -930,7 +1150,11 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
                     col = mix(col, v3(204.0, 152.0, 106.0), 0.35 * sat(0.5 + 1.5 * grain) * smooth(-4.0, -2.0, f.o2));
                 }
                 // Water too narrow for a pixel darkens it.
-                let stream = smooth(1.7, 3.3, (1.0 + l.flow[i]).log10());
+                let stream = match c.window {
+                    None => smooth(1.7, 3.3, (1.0 + l.flow[i]).log10()),
+                    // From close by a river is as wide as it is, or a little wider: some 0.03 km for the root of each km^3 a year.
+                    Some(_) => sat(1.6 * 0.03 * l.flow[i].sqrt() / (c.pixel() * R_EARTH) - 0.12),
+                };
                 col = mix(col, v3(34.0, 62.0, 76.0), stream * 0.75);
                 shine = 90.0 * stream;
                 // Snow lies where the year is cold, first on high ground.
@@ -957,7 +1181,7 @@ mod tests {
 
     #[test]
     fn faces_of_the_cube_meet() {
-        let c = Cube { n: 32 };
+        let c = Cube::new(32);
         let texel = 2.0 / 32.0;
         for i in 0..c.len() {
             assert_eq!(c.at(c.dir(i)), i);
@@ -1035,6 +1259,35 @@ mod tests {
         (f.t, f.o2) = (0.0, 0.0);
         f
     }
+    /// On plains that slope evenly rivers once ran side by side, dead straight, over hundreds of kilometres.
+    #[test]
+    fn rivers_wind_and_join_on_even_slopes() {
+        let mid = V3::from_lat_lon(20.0, 30.0);
+        let (east, north) = mid.east_north();
+        let c = Cube { n: 128, window: Some(Window { mid, east, north, half: 0.1 }) };
+        // The sea lies in the south, and the land rises 100 m from there to the north.
+        let water: Vec<Water> = (0..c.len()).map(|i| if i / c.n >= c.n - 3 { Water::Sea } else { Water::Land }).collect();
+        let slope: Vec<f32> = (0..c.len()).map(|i| 0.1 + 0.5 * c.dir(i).dot(north) + 0.1 * c.dir(i).dot(east)).collect();
+        let flat = vec![0.1; c.len()];
+        let bumps: Vec<f32> = (0..c.len()).map(|i| fractal(c.dir(i) * (0.55 / c.pixel()), 5, 1) / 0.18).collect();
+        // Share of the land that sends its water the most usual way, and the share where rivers join.
+        let look = |h: &[f32], bumps: &[f32]| {
+            let d = drain(c, h, &water, &[], bumps);
+            let (mut ways, mut into) = (std::collections::HashMap::new(), vec![0; c.len()]);
+            for &i in &d.order {
+                *ways.entry(d.to[i as usize] as i32 - i as i32).or_insert(0) += 1;
+                into[d.to[i as usize] as usize] += 1;
+            }
+            let all = d.order.len() as f32;
+            (*ways.values().max().unwrap() as f32 / all, into.iter().zip(&water).filter(|&(&k, &w)| k > 1 && w == Water::Land).count() as f32 / all)
+        };
+        assert!(look(&slope, &vec![0.0; c.len()]).0 > 0.8, "without bumps the water should run straight, or this test shows nothing");
+        for (what, h) in [("slope", &slope), ("flat ground", &flat)] {
+            let (same, join) = look(h, &bumps);
+            println!("{what}: {same:.2} of the land drains the same way and rivers join on {join:.2}");
+            assert!(same < 0.6 && join > 0.1, "{what}: {same:.2} of the land drains the same way and rivers join on {join:.2}");
+        }
+    }
     /// While time passes the map is drawn on fewer pixels. Once it stands still a finer one takes its place, and nothing may move then.
     #[test]
     fn a_quick_map_shows_the_same_land_as_a_fine_one() {
@@ -1049,6 +1302,47 @@ mod tests {
         }
         assert!(same / all > 0.96, "only {:.3} of the planet is the same", same / all);
         assert!(Atlas::unless(&f, 96, 3, |x| x < 0.5).is_none(), "the work goes on though nobody wants it");
+    }
+    /// A closer look adds what is too small for the wide picture. It may not move what is already on it, or the land would jump as one zooms in.
+    #[test]
+    fn a_closer_look_adds_detail_to_the_same_land() {
+        let f = world();
+        let a = Atlas::new(&f, 256, 3);
+        // Where the largest river reaches the sea.
+        let r = a.rivers.iter().max_by(|x, y| x.bed[0].1.total_cmp(&y.bed[0].1)).unwrap();
+        let mid = a.cube.dir(r.bed[4].0 as usize);
+        let (east, north) = mid.east_north();
+        let w = Window { mid, east, north, half: 0.12 };
+        let c = Atlas::closer(&f, &a, w, 384, 3, |_| true).unwrap();
+        assert_eq!((c.cube.len(), c.color.len(), c.height.len()), (384 * 384, 384 * 384, 384 * 384));
+        assert!((0..c.cube.len()).step_by(77).all(|i| c.cube.at(c.cube.dir(i)) == i));
+        let (mut same, mut all, mut off, mut high, mut land) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
+            let (j, k) = (a.cube.at(c.cube.dir(i)), c.cube.area(i));
+            all += k;
+            same += if a.water[j] == c.water[i] { k } else { 0.0 };
+            if a.water[j] == Water::Land && c.water[i] == Water::Land {
+                (off, high, land) = (off + (c.height[i] - a.height[j]) * k, high + a.height[j] * k, land + k);
+            }
+            assert!((c.water[i] == Water::Land) == (c.coast[i] > 0.0) || c.coast[i].abs() < 8.0);
+        }
+        println!("{:.3} the same, height off by {:.0} m of {:.0}", same / all, 1000.0 * off / land, 1000.0 * high / land);
+        assert!(same / all > 0.9, "only {:.2} of the land and sea are the same", same / all);
+        assert!((off / high).abs() < 0.15, "the land stands {:.0} m higher than before, on {:.0} m", 1000.0 * off / land, 1000.0 * high / land);
+        // Between the pixels of the wide picture the shore wanders, but by less than one of them. Its length tells little, since that of the wide picture is mostly the teeth of its pixels.
+        let (mut near, mut moved, mut far) = (0, 0, 0);
+        for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
+            let side = |q: V3| a.cube.read_by(|j| if a.water[j] == Water::Land { 1.0 } else { -1.0 }, q);
+            let (q, px) = (c.cube.dir(i), a.cube.pixel());
+            if (side(q) > 0.0) != (c.water[i] == Water::Land) {
+                moved += 1;
+                far += ![(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].iter().any(|&(x, y)| (side((q + (east * x + north * y) * px).norm()) > 0.0) == (c.water[i] == Water::Land)) as u32;
+            }
+            near += (side(q).abs() < 0.99) as u32;
+        }
+        println!("of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
+        assert!(moved * 20 > near && moved * 2 < near && far * 50 < moved, "of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
+        assert!(Atlas::closer(&f, &a, w, 64, 3, |_| false).is_none());
     }
     /// Fjords, canyons, deltas and swamps are narrower than a cell. The simulation only says how deep, wide or large they are, and so they must
     /// come out in the picture.
