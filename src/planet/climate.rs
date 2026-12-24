@@ -12,7 +12,7 @@ const F_OUT: f32 = 8.0;
 /// Share of it that seafloor takes up today. Rocks on land take the rest, or CO2 would not have held steady before industry.
 const SEAFLOOR: f32 = 0.22;
 /// What `wland` adds up to on a map of today's Earth with 280 ppm, km2 of ground that weathers at the standard rate.
-const ROCKS: f32 = 1.151e8;
+const ROCKS: f32 = 9.42e7;
 /// Carbon in the present ocean + atmosphere, Tmol.
 const M0: f32 = 3.2e6;
 
@@ -265,9 +265,11 @@ fn seasonal(k: f32, swing: f32) -> f32 {
     swing * k / swing.hypot(k)
 }
 
+/// Share of sunlight that a planet without ice or land sends back, like today's with its clouds.
+const CLEAR: f32 = 0.306;
 /// Share of sunlight that a place keeps where the year averages `t` by the sea.
 pub(super) fn co_albedo(y: f32, t: f32, u: &Under) -> f32 {
-    let clear = 0.300 + 0.06 * 0.5 * (3.0 * y * y - 1.0) + 0.035 * u.land + u.glare;
+    let clear = CLEAR + 0.06 * 0.5 * (3.0 * y * y - 1.0) + 0.035 * u.land + u.glare;
     // Trees stand above the snow and keep the land dark.
     let snow = u.sheet + (snowy(t) - u.sheet).max(0.0) * (1.0 - VEIL * u.wood);
     let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t)) + u.land * snow.min(1.0);
@@ -281,6 +283,12 @@ fn x_of(i: usize) -> f32 {
 fn co2_forcing(ppm: f32) -> f32 {
     let l = (ppm / 280.0).max(1e-3).ln();
     5.32 * l + 0.39 * l * l * l.signum().max(0.0)
+}
+/// CO2 that holds back this many W/m^2 more than today's, ppm. A planet starts with what makes up for its fainter Sun: rock weathers slowly in the
+/// cold, so CO2 builds up until the planet is about as warm as today (Walker, Hays & Kasting 1981). It once started with the same 60,000 ppm at any
+/// time. Four billion years ago that is so little that it all but froze, and after a small change to the clouds it did, for 400 million years.
+fn co2_for(forcing: f32) -> f32 {
+    280.0 * (((5.32f32.powi(2) + 4.0 * 0.39 * forcing.max(0.0)).sqrt() - 5.32) / (2.0 * 0.39)).exp()
 }
 pub fn solar(t: f32) -> f32 {
     // Gough (1981).
@@ -357,6 +365,11 @@ impl Sim {
         c.forcing = co2_forcing(c.co2) + ch4 + fewer_clouds(algae * sea_frac) - std::mem::take(&mut c.missed) / (dt * 1e6);
         c.inner = self.mantle.q_total / 510.0;
         let year = Belts::new(day_length(t), c.gmst, 0.0);
+        let land: Vec<f32> = under.iter().map(|u| u.land).collect();
+        let [a, b] = &self.seasons;
+        let push: Vec<V3> = (0..self.cg.n).map(|i| if self.steps == 0 { currents::stress(year.wind(self.cg.pos[i]), 10.0) } else { (a.push[i] + b.push[i]) * 0.5 }).collect();
+        let heat::Warmth { mean, sea, .. } = &mut self.air;
+        sea.follow(&self.cg, &self.edges, &push, mean, &land, year.spin);
         self.air.settle(&self.cg, &self.edges, &year, &under, c.solar, c.forcing, c.inner, if self.steps == 0 { 80 } else { 10 });
         let (mean, band) = self.air.bands::<NB>(&self.cg);
         (c.gmst, c.band) = (mean, band.to_vec());
@@ -497,7 +510,7 @@ impl Sim {
                 continue;
             }
             let sign = [1.0, -1.0][s];
-            let belts = Belts::new(day_length(t), gmst, sign).follow_land(cg, &near, sign);
+            let belts = Belts::new(day_length(t), gmst, sign);
             let push = winds::thermal(cg, &self.air.beyond_latitude(cg, sign), &icy, belts.spin);
             let o = &self.seasons[1 - s];
             let ground: Vec<water::Ground> = (0..g.n)
@@ -513,7 +526,16 @@ impl Sim {
                 })
                 .collect();
             let e = &mut self.seasons[s];
-            e.air = water::Air::new(&g, &belts, &top, |i| {
+            let warm: Vec<f32> = (0..cg.n).map(|i| self.air.mean[i] + sign * winds::HALF_YEAR * self.air.cycle[i][0]).collect();
+            let storms = heat::storms(cg, &warm, belts.spin);
+            e.push = (0..cg.n)
+                .map(|i| {
+                    let wind = belts.wind(cg.pos[i]) + push[i].0;
+                    currents::stress(wind, water::gust(wind, storms[i]))
+                })
+                .collect();
+            let storms: Vec<f32> = (0..g.n).map(|i| to_fine(&|c| storms[c], i)).collect();
+            e.air = water::Air::new(&g, &belts, &top, &storms, |i| {
                 let (near, share) = &c2f[i];
                 (0..3).fold((V3::ZERO, V3::ZERO), |v, k| {
                     let (a, b) = push[near[k] as usize];

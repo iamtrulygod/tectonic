@@ -23,6 +23,7 @@ mod shine;
 mod surface;
 mod glaciers;
 mod heat;
+mod currents;
 mod hollows;
 pub mod space;
 mod tsunami;
@@ -338,6 +339,8 @@ pub struct Season {
     spare: Vec<f32>,
     /// Humidity, 0..1.
     damp: Vec<f32>,
+    /// Push of the wind on the sea on the coarse grid, N/m^2.
+    push: Vec<V3>,
 }
 
 #[derive(Clone)]

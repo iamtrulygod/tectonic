@@ -16,7 +16,7 @@ Numbers marked **tuned** were adjusted so the finished planet resembles today's 
 | 2 | Move the plates; open ridges, consume seafloor, collide continents | `kinematics.rs` |
 | 3 | Cool and stir the mantle; launch plumes | `mantle.rs` |
 | 4 | Make and rework crust; float it; pour in the ocean | `crust.rs` |
-| 5 | Sunlight on the ground; temperature; carbon, oxygen; winds; water cycle; life | `shine.rs`, `heat.rs`, `climate.rs`, `carbon.rs`, `winds.rs`, `water.rs`, `life.rs` |
+| 5 | Sunlight on the ground; temperature; carbon, oxygen; winds; currents; water cycle; life | `shine.rs`, `heat.rs`, `currents.rs`, `climate.rs`, `carbon.rs`, `winds.rs`, `water.rs`, `life.rs` |
 | 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `hollows.rs`, `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs` |
 | 7 | Impacts and what follows them | `impacts.rs`, `aftermath.rs`, `tsunami.rs` |
 | 8 | Every 5 Myr: rifting, new trenches, welding of stalled plates | `reorg.rs` |
@@ -166,7 +166,8 @@ two-dimensional energy balance of North, Mengel & Short (1983 †), still [used 
 
 | Heat moves by | How |
 |---|---|
-| Storms and the ocean | from warm places to cold neighbours, in proportion to the difference |
+| Storms | from warm places to cold neighbours, and most where the two lie close together, since storms feed on that contrast |
+| Ocean currents | see [below](#ocean-currents) |
 | Prevailing winds | they sweep warm or cold air along, so west coasts beside a mild sea are mild and east coasts are not |
 | Vapour | evaporation takes heat from one place, and rain gives it back wherever the vapour ends up |
 
@@ -177,24 +178,45 @@ above it and moist forest is not; that difference is added last.
 The seasons are one yearly wave around the mean. Its height and delay follow from how much heat the ground can store: little on land, much at sea, and
 little again once sea ice cuts the water off from the air.
 
-Four constants (mixing, the depth of moving air, and the stores of sea and land) were **fitted** to today's Earth. For that, a test builds a rough map of the
+Four constants (mixing by storms, the depth of moving air, and the stores of sea and land) were **fitted** to today's Earth. For that, a test builds a rough map of the
 real continents and lets the model work out its climate. Temperatures of the real places come from [NASA POWER](https://power.larc.nasa.gov/) (2001–2025) and those by latitude
-from the [NCEP/NCAR reanalysis](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html) (1991–2020). The constants were fitted to figures from memory, which were typically
-1.2 °C off, and have not been fitted again.
+from the [NCEP/NCAR reanalysis](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html) (1991–2020). All errors are root mean squares (RMS), so that places far off count for more and
+errors either way do not cancel. In a trial that made every other place 5 °C warmer and the rest 5 °C colder, the average error only went from 0.2 to 0.4 °C, while the RMS error rose from 4.2 to 6.4 °C and the test failed.
 
-| Typical error | One temperature per latitude (before, against figures from memory) | Heat balance (now) | With the heat the Atlantic really carries |
+| RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and new storms (now) |
 |---|---|---|---|
-| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 3.2 °C |
-| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.0 °C |
-| Mean by latitude | 8.3 °C | 3.4 °C | 1.8 °C |
+| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.2 °C |
+| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C |
+| Mean by latitude | 8.3 °C | 3.4 °C | 3.7 °C |
 
-The planet as a whole comes out at 14.7 °C (14.2 in the reanalysis). The largest misses are around the North Atlantic: Bergen is 13 °C too cold and the sea north of Norway 19 °C, because **ocean
-currents are not modelled**. The last column shows what they would do. In that experiment the Atlantic carried [1.2 PW](https://par.nsf.gov/servlets/purl/10557352) of heat north across 26.5° N,
-[0.5 PW](https://par.nsf.gov/servlets/purl/10470783) across about 57° N and [0.3 PW](https://www.nature.com/articles/s41558-020-00941-3) into the seas beyond (search excerpts only), taken evenly from the warm Atlantic. Western Europe
-then came to 8.7 °C, where it has 9.3 and the model alone gives 2.9. Letting the real standing winds carry heat instead brought Seattle and Labrador right, but not Europe.
-[Seager et al. 2002](https://ocp.ldeo.columbia.edu/res/div/ocp/gs/pubs/Seager_etal_QJ_2002.pdf) give the winds a larger part in Europe's mild winters than this simple balance does.
+The planet as a whole comes out at 15.2 °C (14.2 in the reanalysis). The gain is around the North Atlantic: Western Europe rose from 3.0 to 5.6 °C (really 9.3) and the sea north of Norway from
+−15.7 to −5.8 (really 3.3). The means by latitude got slightly worse, mostly because Antarctica is some 10–15 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
 Left out: the heat that ice takes to melt and gives back as it freezes, and the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
 Rivers report what their lakes evaporate one step late.
+
+### Ocean currents
+
+Three kinds of flow (`currents.rs`), all driven by winds and temperatures that the model already has:
+
+- **Gyres.** Wind sets whole basins circling. The water returns along the western coast in a swift, narrow current, because the planet's spin is felt more towards the poles (Stommel 1948 †). In the model
+  that current is 300 km wide, as narrow as its grid can show; real ones are about 100.
+- **Skimming.** Wind drags the top of the sea along and the spin turns it aside (Ekman 1905 †). Trade winds so part the water along the equator, and cold water wells up there.
+- **Overturning.** Water sinks where seas are coldest, warm water flows in to replace it, and it wells up again over all seas. Where the sea goes all the way round the planet,
+  hardly any gets across, since a slope of the sea's surface can push water towards a pole only along a coast. This is
+  [what Drake Passage does](https://wind.mit.edu/~jscott/AMOC/toggweiler_samuels_95.pdf) for Antarctica (Toggweiler & Samuels 1995, known from excerpts).
+
+No water crosses a coast, and what a current takes from one cell it brings to the next. Heat carried north, in PW, against measurements from ships
+([Trenberth & Caron 2001](https://zenodo.org/records/1234671), who collect them; the figures for 19° S, 47° N and for all seas at 14.5 and 55° N were read off their graphs):
+
+| | 30° S | 19° S | 14.5° N | 24° N | 47° N | 55° N |
+|---|---|---|---|---|---|---|
+| All seas, measured | −0.6 | −0.8 | 1.8 | 1.83 | 0.6 | 0.3 |
+| All seas, model | −0.26 | −0.25 | 1.56 | 1.11 | 0.69 | 0.43 |
+| Atlantic, measured | 0.35 | 0.8 | 1.22 | 1.3 | 0.6 | 0.28 |
+| Atlantic, model | 0.25 | 0.28 | 0.67 | 0.58 | 0.36 | 0.25 |
+
+The RMS error is 0.43 PW; without currents it would be 1.0. The Atlantic carries only about half of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. Two strengths were **fitted** to this: how deep gyres reach and how much water overturns. Left out are salt, which also makes water sink,
+and currents that circle a whole continent, as around Antarctica.
 
 ## Winds and the water cycle
 
@@ -210,10 +232,8 @@ its length is extrapolated to 12.5 hours at 4 Ga (†).
 
 **Seasons and monsoons** are approximated, not simulated: a step covers up to a million years, so it works with
 the two halves of an average year, a northern summer and a northern winter. The line where the trades meet
-strays 6° into the summer half over sea and up to 26° over a wide continent. Trades that cross the equator to
-reach it are turned by the spin, and that is the south-west monsoon. Outside the tropics, land also warms and
-cools more than sea, so air is drawn onto continents in summer and flows off them in winter. The pull follows the season's temperatures from the heat balance. The two
-effects cover separate latitudes, so no monsoon is counted twice. Their strengths are **tuned**.
+strays 6° into the summer half. Land warms and cools more than sea, so air is drawn onto continents in summer and flows off them in winter,
+turned aside by the spin. The pull follows the season's temperatures from the heat balance and fades out within 18° of the equator. Its strength is **tuned**.
 
 **Vapour** evaporates from sea, soil, plants and lakes, travels with the winds and storms, and rains out more
 readily the closer the air is to saturation. Cold and high air holds less, so mountains catch rain on
@@ -222,25 +242,36 @@ Vapour hangs low: it thins out with height over [about 2 km](https://www.itu.int
 and air tends to flow [around high mountains rather than over them](https://www.inscc.utah.edu/~u0028395/classes/CoolSeasonPrecip/lectures/OrographicPrecipitation.pdf).
 So of the vapour on its way to higher ground, a share of e^(−climb/5 km) gets there and the rest stays below. The 5 km is **tuned**, and longer than 2 because
 storms and slope winds lift some of the low air. On a rough map of today's Earth, nine highlands from Tibet to Antarctica then get their real rain within
-a typical factor of 1.6, where they were off by 2.5 before. Lowlands are harder. Against [rain measured by satellites and gauges](https://psl.noaa.gov/data/gridded/data.gpcp.html) (GPCP 2.3, 1991–2020), land gets 0.67 m a year where it has 0.83,
-and a square of 5° is typically off by a factor of 2.4. Warm eastern coasts, the Amazon and the Congo come out far too dry, and the Sahara and the eastern Pacific too wet.
+a factor of 1.6 (RMS), where they were off by 2.5 before.
 
-Most of that is the wind. The model was given the Earth's real winds, rising air or temperatures in place of its own, one at a time:
+**Storms** feed on the contrast between warm and cold air. They grow faster the steeper it is (Eady 1949 †) and mix the air the more, so the storm belts lie where the model's own temperatures put them. The same
+storms carry vapour and warmth, lift air along their fronts and stir up the sea.
 
-| | Pattern on land (1 is perfect) | at sea | Southeast USA, m/yr | East China | Congo |
-|---|---|---|---|---|---|
-| Measured | 1 | 1 | 1.41 | 1.33 | 1.69 |
-| Model | 0.43 | 0.38 | 0.19 | 0.21 | 0.36 |
-| Real belts of wind, the same all round | 0.47 | 0.38 | 0.34 | 0.33 | 0.49 |
-| Real standing highs and lows, own belts | 0.70 | 0.66 | 0.58 | 0.83 | 2.05 |
-| All of the real winds | 0.67 | 0.69 | 0.90 | 1.00 | 1.87 |
-| Real rising air | 0.67 | 0.68 | 0.23 | 0.29 | 1.01 |
-| Real winds and rising air | 0.76 | 0.85 | 1.15 | 1.29 | 2.87 |
-| Real temperatures | 0.43 | 0.40 | 0.37 | 0.53 | 0.75 |
+**What makes it rain** was fitted to the real Earth: twelve months of measured vapour, winds and temperatures (NCEP/NCAR) against [measured rain](https://psl.noaa.gov/data/gridded/data.gpcp.html) (GPCP 2.3, 1991–2020).
+How moist the air is explains 0.45 of the pattern. Adding where low winds run together, which forces air to rise, and where storms are strong explains 0.63. The sea evaporates in proportion to wind, gusts and the
+dryness of the air, which explains 0.65 of measured evaporation where the old rule explained 0.40.
 
-So the model lacks the **standing highs and lows**: the subtropical highs over the oceans, whose western sides bring moist air to eastern coasts, and the bends that mountains and
-continents put in the westerlies and the jet stream. Between 20 and 45° its own standing winds are 0.3–0.7 m/s strong, where the real ones are 1.9, and in the wrong places. The spin of the planet
-(Coriolis) is already in: it turns the trades and monsoons, sets the winds around warm land and narrows the belts. A test holds the rain at its present quality, so that it cannot get worse unnoticed.
+| Against measured rain, in squares of 5° | Before | Now | With the real winds |
+|---|---|---|---|
+| Pattern on land / at sea (1 is perfect) | 0.42 / 0.37 | 0.63 / 0.41 | 0.55 / 0.74 |
+| RMS error, m a year | 0.75 / 0.74 | 0.55 / 0.61 | 0.70 / 0.46 |
+| RMS factor | 2.5 / 2.3 | 2.1 / 2.1 | 2.4 / 1.7 |
+| Mean, m a year (measured 0.83 / 1.05) | 0.67 / 1.0 | 0.73 / 0.99 | 0.92 / 0.98 |
+| Southeast USA (1.42) | 0.19 | 0.47 | 0.99 |
+| East China (1.32) | 0.21 | 0.53 | 0.96 |
+| Amazon (2.38) | 0.81 | 1.52 | 2.14 |
+| Congo (1.67) | 0.37 | 0.94 | 1.16 |
+| India (1.21) | 0.93 | 0.55 | 1.17 |
+| Sahara (0.04) | 0.49 | 0.43 | 0.50 |
+
+The last column shows that much of what is left is the wind, above all at sea and on warm eastern coasts. Tests hold every one of these scores at its present level.
+
+**Tried and left out:**
+
+- *Standing highs and lows* of the tropics, worked out from the heat that the air has to spare ([Neelin & Held 1987](https://collaborate.princeton.edu/en/publications/modeling-tropical-convergence-based-on-the-moist-static-energy-bu/); Gill 1980 †). They changed neither rain
+  nor temperature on the map of the Earth, and its winds got slightly worse (RMS error 4.21 instead of 4.18 m/s, where the real wind is 6.2), for 14% of the computing time on the 240 km grid.
+- *Mountains that block the low wind.* Air at 10 m/s climbs only about a kilometre, so real ranges do turn it aside. In the model this dried the Amazon from 1.46 to 0.96 m, because without the rest of the real wind around the Andes it only took moisture away.
+- *Low clouds over cold seas.* Without them the eastern Pacific stays too warm and wet. Even with the real heat balance of the seas, rain there got only a little better.
 
 Over the poles and off ice sheets the outflowing surface wind is shallow, and air returns above it, so only 30% of
 that wind counts when moving vapour (**tuned**); storms bring in the snow. Polar snowfall is tested against Earth's 10–30 cm a year (†).
@@ -345,7 +376,7 @@ changes plants' need for water.
   ([Myhre et al. 2005](https://agupubs.onlinelibrary.wiley.com/doi/full/10.1029/2005GL024004), from MODIS). Snowy forest reflects about 25%
   (23–26% in a MODIS study known only from a search summary, †), open snow 70% (†). How much of that reaches space follows the one-layer sky of
   [Donohoe & Battisti 2011](https://atmos.uw.edu/~david/Donohoe_Battisti_Albedo.pdf). Moss, microbial crust and wet rock are assumed to be dark too.
-- **Clouds** over land follow the humidity that the water cycle works out. They send sunlight back and keep about half as much heat in (†).
+- **Clouds** over land follow the humidity that the water cycle works out: 18% of the sky over the Sahara and 74% over the Amazon, as measured (NCEP/NCAR). They send sunlight back and keep about half as much heat in (†).
 - **Ground.** Sunlight that evaporates water does not warm the ground. The amounts come from the water cycle, and the heat goes with the vapour, so nothing
   is counted twice. Dry ground is warmer by what it saves
   this way: the heat that usual land would spend on evaporation under the same air, and no more than the sun leaves it.
@@ -527,7 +558,8 @@ Plates rotate over a fixed grid, so every step's changes must be handed from one
 conservative remapping, as climate models do between their atmosphere and ocean grids: each cell's change is
 divided by how often the rotated columns read it, so every tonne arrives exactly once. A column asked for more
 rock than it holds borrows from its neighbours, and so does one that cannot hold what it is given. What remains is
-rounding error, about one part in 100 million per step. It is measured and removed.
+rounding error, about one part in 100 million per step. It is measured and removed. Sand has its own account within the sediment. Ground that is given more
+sand than it has room for passes it to its neighbours and gets mud for it.
 
 ## Impacts
 
@@ -678,7 +710,7 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
   live for less than one. The map draws the sea where it lay for most of the last 8 to 15 million years, and a lake where
   one stood for at least a quarter of that time. The physics uses the water of the moment. Between two stored
   moments the replay draws the rock that is in view at both, carried by its own plate. Rivers are drawn as they are and do jump.
-- **Weather is averaged.** Seasons are approximated by two half-years with a mean wind for each. There are no single storms, ocean currents or
+- **Weather is averaged.** Seasons are approximated by two half-years with a mean wind for each. There are no single storms and no
   El Niño, and the orbital cycles that pace ice ages are averaged out.
 - **Early Earth is uncertain.** When plate tectonics began, how fast continents grew and how hot the
   mantle was are all debated. This program takes one defensible path.

@@ -2,23 +2,51 @@
 //!
 //! The vapour held above each cell, W, is in balance between transport by the mean winds and
 //! storms, evaporation and rain:  div(v W - D grad W) = E - P.  Rain grows steeply as the air nears
-//! saturation, so moist air climbing a mountain loses its water and the far side stays dry. Most vapour
-//! hangs low, so high ground gets only what is carried over its height. Every
+//! saturation, so moist air climbing a mountain loses its water and the far side stays dry. It also grows where winds
+//! run together and where storms lift the air. Most vapour hangs low, so high ground gets only what is carried over its height. Every
 //! cubic kilometre that falls has evaporated somewhere, and what land does not evaporate runs off.
 use super::winds::Belts;
 use super::*;
 
 /// 1 m/s in km/yr.
 const MS: f32 = 31557.0;
-/// Mixing by storms, m^2/s.
-pub(super) const EDDY: f32 = 2.0e6;
-/// Rain-out rate at 70% saturation, 1/yr: vapour stays up about nine days.
-const RAINOUT: f32 = 40.0;
+/// Mixing by weather where there is no contrast between warm and cold air to feed storms, m^2/s.
+const EDDY: f32 = 2.0e6;
+/// How far storms carry air before it mixes, km: about their own size.
+const STIR: f32 = 680.0;
+/// Mixing by storms, m^2/s, where warmth changes by `slope` C/km. Storms feed on that contrast: they grow at 0.31 g / (N T) times the slope
+/// (Eady 1949), about once a day and a half at 50 degrees, and mix as far as they reach. They are N H / f wide, some 1000 km halfway to the poles and more
+/// where the spin is felt less, and cannot feed on contrasts that are no wider than themselves. `y` is the sine of latitude.
+pub(super) fn storms(slope: f32, y: f32, spin: f32) -> f32 {
+    const WIDE: f32 = 2000.0;
+    let growth = 0.31 * 9.8 / (0.01 * 280.0) * slope * 1e-3;
+    let size = 685.0 / (spin * y.abs()).max(1e-3);
+    EDDY + growth * (STIR * 1e3).powi(2) / (1.0 + (size / WIDE).powi(2))
+}
+/// Share of the vapour that rains out in a year from air at 70% saturation: as such, for every 1/day by which low winds run together (the air
+/// must rise) and for every 10^6 m^2/s of mixing by storms (their fronts lift it). With them, real vapour, winds and temperatures give 0.63 of the
+/// pattern of the Earth's real rain, without the winds 0.45.
+const RAINOUT: f32 = 32.0;
+const LIFT: f32 = 174.0;
+const FRONTS: f32 = 8.3;
 const FULL: f32 = 0.7;
+/// Evaporation from the sea: share of the missing vapour that a wind of 1 m/s supplies in a year. Gusts blow even where the mean wind is nil, m/s, and
+/// more with storms, m/s for every 10^6 m^2/s. Fitted to the Earth's seas, as are the three above, but `SWEEP` came out at 6.6 there and stands
+/// higher for as much rain as really falls.
+const SWEEP: f32 = 8.0;
+const GUSTS: f32 = 7.7;
+const SQUALLS: f32 = 2.6;
 /// Over this climb, km, air loses all but 1/e of the vapour that would enter flat land. Vapour thins out over about 2 km, but slope winds and
 /// storms lift some of the low air. Tuned to rain on Earth's highlands, see `earth.rs`.
-const CLIMB: f32 = 5.0;
+pub(super) const CLIMB: f32 = 5.0;
 
+fn fed(storms: f32) -> f32 {
+    (storms - EDDY).max(0.0) * 1e-6
+}
+/// Speed of a mean wind with its gusts, m/s, where storms mix by `storms` m^2/s.
+pub(super) fn gust(wind: V3, storms: f32) -> f32 {
+    wind.len().hypot(GUSTS + SQUALLS * fed(storms))
+}
 /// Evaporation from a wet surface, m/yr, with the temperature dependence of Turc (1954). Warmth
 /// varies with sunlight from place to place, but a warmer planet evaporates only ~2.5% more per
 /// degree because sunlight must supply the heat; so only part of the global change counts.
@@ -53,12 +81,15 @@ pub struct Air {
     /// Vapour received from each neighbour per unit held there, 1/yr.
     into: Vec<[f32; 6]>,
     out: Vec<f32>,
-    rise: Vec<f32>,
+    /// Share of the vapour that rains out in a year at 70% saturation.
+    wring: Vec<f32>,
+    /// Wind with its gusts, m/s.
+    gust: Vec<f32>,
 }
 impl Air {
-    /// `extra` is added to the wind of the belts, m/s, with the part of it that air returning above undoes. `top` is the height of ground
+    /// `storms` is how strongly they mix, m^2/s. `extra` is added to the wind of the belts, m/s, with the part of it that air returning above undoes. `top` is the height of ground
     /// and ice above the sea, km.
-    pub fn new(g: &Grid, belts: &Belts, top: &[f32], extra: impl Fn(usize) -> (V3, V3) + Sync) -> Air {
+    pub fn new(g: &Grid, belts: &Belts, top: &[f32], storms: &[f32], extra: impl Fn(usize) -> (V3, V3) + Sync) -> Air {
         let cells = || (0..g.n).into_par_iter().with_min_len(1024);
         let (wind, net): (Vec<V3>, Vec<V3>) = cells()
             .map(|i| {
@@ -73,7 +104,7 @@ impl Air {
                 for (k, &j) in g.nb(i).iter().enumerate() {
                     let j = j as usize;
                     let u = ((net[i] + net[j]) * (0.5 * MS)).dot((g.pos[j] - g.pos[i]).norm());
-                    let mix = EDDY * 31.557 / g.dist[i][k];
+                    let mix = 0.5 * (storms[i] + storms[j]) * 31.557 / g.dist[i][k];
                     // Both cells must agree on what passes, or water would be made or lost.
                     let over = (-(top[i] - top[j]).abs() / CLIMB).exp();
                     let (there, back) = if top[j] > top[i] { (over, 1.0) } else { (1.0, over) };
@@ -83,7 +114,15 @@ impl Air {
                 (into, out)
             })
             .unzip();
-        Air { rise: cells().map(|i| belts.rise(g.pos[i])).collect(), wind, into, out }
+        let wring = cells()
+            .map(|i| {
+                let leaves: f32 = g.nb(i).iter().enumerate().map(|(k, &j)| g.elen[i][k] * ((wind[i] + wind[j as usize]) * 0.5).dot((g.pos[j as usize] - g.pos[i]).norm())).sum();
+                // 1 m/s is 86.4 km a day. Even in sinking air some rain falls.
+                (RAINOUT - LIFT * 86.4 * leaves / g.area[i] + FRONTS * fed(storms[i])).max(0.1 * RAINOUT)
+            })
+            .collect();
+        let gust = cells().map(|i| self::gust(wind[i], storms[i])).collect();
+        Air { wring, gust, wind, into, out }
     }
 }
 
@@ -122,40 +161,45 @@ pub(super) struct Weather {
 
 /// Move `vapour` towards balance and return the year's rain and evaporation, m/yr.
 pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground], gmst: f32, sweeps: usize) -> Weather {
-    // Constants of each cell: demand, saturation, rain-out rate at saturation^3.
+    // Constants of each cell: demand (from the sea into dry air), saturation, rain-out rate.
     let cell: Vec<(f32, f32, f32)> = (0..g.n)
         .into_par_iter()
         .with_min_len(1024)
         .map(|i| {
             let s = &ground[i];
-            let need = demand(s.temp, gmst) * (1.0 - if s.sea { 0.9 } else { 0.6 } * s.ice);
+            // Sunlight must supply the heat, so a warmer planet evaporates only ~2.5% more per degree, like `demand`.
+            let need = if s.sea { SWEEP * air.gust[i] * capacity(s.temp - 0.6 * (gmst - 14.0)) * (1.0 - 0.9 * s.ice) } else { demand(s.temp, gmst) * (1.0 - 0.6 * s.ice) };
             let full = capacity(s.air);
-            (need, full, RAINOUT * air.rise[i] / (FULL * full).powi(3))
+            (need, full, air.wring[i] / (FULL * full))
         })
         .collect();
-    // Bulk formula: evaporation from the sea falls to nothing as the air saturates.
-    const DRY: f32 = 1.25 / (1.0 - FULL);
+    // Rain from `w` of vapour, m/yr, and how fast it grows with it. Air cannot hold more than it can hold, so near saturation it rains all the harder.
+    let pours = |(_, full, rate): (f32, f32, f32), w: f32| {
+        // On a frozen world the air holds next to nothing, and this would grow past all numbers.
+        let q = (w / full).min(10.0).powi(6);
+        (rate * w * w * (1.0 + q), rate * w * (2.0 + 8.0 * q))
+    };
     let mut next = vapour.clone();
     for _ in 0..sweeps {
         let w = &*vapour;
         next.par_iter_mut().with_min_len(1024).enumerate().for_each(|(i, x)| {
-            let (need, full, rain) = cell[i];
+            let (need, full, _) = cell[i];
             let from: f32 = g.nb(i).iter().zip(&air.into[i]).map(|(&j, a)| a * w[j as usize]).sum();
-            let r = rain * w[i] * w[i] * w[i];
-            // Newton step on rain ~ W^4, implicit in this cell.
+            let (r, more) = pours(cell[i], w[i]);
+            // Newton step on the rain, implicit in this cell. Evaporation from the sea falls to nothing as the air saturates.
             *x = if ground[i].sea {
-                (from + need * DRY + 3.0 * r * w[i]) / (air.out[i] + need * DRY / full + 4.0 * r)
+                (from + need + more * w[i] - r) / (air.out[i] + need / full + more)
             } else {
-                let keep = 1.0 - ground[i].share(r * w[i], need);
-                (from + ground[i].lakes + 3.0 * r * keep * w[i]) / (air.out[i] + 4.0 * r * keep).max(1e-6)
+                let keep = 1.0 - ground[i].share(r, need);
+                (from + ground[i].lakes + keep * (more * w[i] - r)) / (air.out[i] + more * keep).max(1e-6)
             };
         });
         std::mem::swap(vapour, &mut next);
     }
     let budget = |w: &[f32]| {
-        let rain: Vec<f32> = (0..g.n).map(|i| cell[i].2 * w[i].powi(4)).collect();
+        let rain: Vec<f32> = (0..g.n).map(|i| pours(cell[i], w[i]).0).collect();
         let share: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { 0.0 } else { ground[i].share(rain[i], cell[i].0) }).collect();
-        let open: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { (cell[i].0 * DRY * (1.0 - w[i] / cell[i].1)).max(0.0) } else { ground[i].lakes }).collect();
+        let open: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { (cell[i].0 * (1.0 - w[i] / cell[i].1)).max(0.0) } else { ground[i].lakes }).collect();
         let (mut up, mut down) = (0f64, 0f64);
         for i in 0..g.n {
             up += (open[i] * g.area[i]) as f64;
@@ -163,14 +207,16 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
         }
         ((up / down.max(1e-9)).clamp(0.2, 5.0) as f32, rain, share, open)
     };
-    // The total in the air settles slowest, so set it right directly. Rain grows with its 4th power.
-    let off = budget(vapour).0.powf(0.2);
+    // The total in the air settles slowest, so set it right directly. Rain grows with its square or faster.
+    let off = budget(vapour).0.powf(0.33);
     vapour.iter_mut().for_each(|w| *w *= off);
     let (closure, mut rain, share, open) = budget(vapour);
     rain.iter_mut().for_each(|r| *r *= closure);
     let evap = (0..g.n).map(|i| open[i] + rain[i] * share[i]).collect();
     let damp = (0..g.n).map(|i| sat(vapour[i] / cell[i].1)).collect();
-    Weather { need: cell.iter().map(|c| c.0).collect(), rain, evap, damp, closure }
+    // What ground would lose there, even where it is sea now: the sea may fall and leave it dry.
+    let need = (0..g.n).map(|i| if ground[i].sea { demand(ground[i].temp, gmst) } else { cell[i].0 }).collect();
+    Weather { need, rain, evap, damp, closure }
 }
 
 #[cfg(test)]
@@ -187,9 +233,13 @@ mod tests {
             })
             .collect()
     }
+    /// Storms on a planet that is as much colder towards the poles as the Earth.
+    fn earthly(g: &Grid) -> Vec<f32> {
+        g.pos.iter().map(|p| storms(90.0 * p.y.abs() * (1.0 - p.y * p.y).sqrt() / R_EARTH, p.y, 1.0)).collect()
+    }
     fn settle(g: &Grid, s: &[Ground]) -> (Weather, Vec<f32>) {
         let mut w: Vec<f32> = s.iter().map(|s| 0.6 * capacity(s.temp)).collect();
-        (cycle(g, &Air::new(g, &Belts::new(24.0, 14.0, 0.0), &vec![0.0; g.n], |_| (V3::ZERO, V3::ZERO)), &mut w, s, 14.0, 1500), w)
+        (cycle(g, &Air::new(g, &Belts::new(24.0, 14.0, 0.0), &vec![0.0; g.n], &earthly(g), |_| (V3::ZERO, V3::ZERO)), &mut w, s, 14.0, 1500), w)
     }
     fn mean(g: &Grid, v: &[f32], pick: impl Fn(usize) -> bool) -> f32 {
         let (mut s, mut a) = (0.0, 0.0);
@@ -245,7 +295,7 @@ mod tests {
                     })
                     .collect();
                 let mut w: Vec<f32> = s.iter().map(|s| 0.6 * capacity(s.air)).collect();
-                cycle(&g, &Air::new(&g, &Belts::new(24.0, 14.0, sign), &vec![0.0; g.n], |_| (V3::ZERO, V3::ZERO)), &mut w, &s, 14.0, 1500).rain
+                cycle(&g, &Air::new(&g, &Belts::new(24.0, 14.0, sign), &vec![0.0; g.n], &earthly(&g), |_| (V3::ZERO, V3::ZERO)), &mut w, &s, 14.0, 1500).rain
             };
             let (a, b) = (season(&SUMMER, &WINTER, 1.0), season(&WINTER, &SUMMER, -1.0));
             let snow = 0.5 * (mean(&g, &a, |i| g.pos[i].y > 0.966) + mean(&g, &b, |i| g.pos[i].y > 0.966));

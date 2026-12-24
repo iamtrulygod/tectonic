@@ -33,12 +33,12 @@ const SPREAD: f32 = COOLING + BREEZE;
 const STIR: f32 = 1.0;
 const SUNNY: f32 = 136.0;
 
-/// Humidity of the air over land in water.rs when the planet is like today's, and in it a sky as cloudy as today's. Its deserts have 0.5
-/// and its rainforests 0.9, which get 15-20% and ~80% of cloud, as the Sahara and the Congo do (from memory).
-const DAMP: f32 = 0.745;
+/// Humidity of the whole column of air over today's land, and in it a sky as cloudy as today's. Cloud grows about as fast as humidity: the air over the
+/// Sahara holds 0.27 of what it could and has 18% of cloud, over the Amazon 0.82 and 74% (NCEP/NCAR reanalysis, 1991-2020).
+const DAMP: f32 = 0.63;
 /// Cloud cover from the humidity of the whole column of air.
 pub fn cloud(damp: f32) -> f32 {
-    (CLOUD + 1.55 * (damp - DAMP)).clamp(0.05, 0.95)
+    (CLOUD + damp - DAMP).clamp(0.05, 0.95)
 }
 
 /// Share of sunlight that goes back to space, and the share that arrives at the ground, counting light that bounces between the two.
@@ -191,6 +191,7 @@ impl Sim {
                 u.glare += w * shine[i].glare;
                 u.kept += w * shine[i].kept;
                 u.vapour += w * 0.5 * (a.vapour[i] + b.vapour[i]);
+                u.top += w * ((self.z[i] - self.sea_level).max(0.0) + self.ice[i] * 0.7);
                 if !self.sea[i] {
                     u.land += w;
                     if self.ice[i] > 0.05 { u.sheet += w } else { u.wood += w * self.cover[i].wood }
@@ -200,7 +201,7 @@ impl Sim {
         for (u, a) in u.iter_mut().zip(all) {
             u.wood /= (u.land - u.sheet).max(1.0);
             u.sheet /= u.land.max(1.0);
-            for x in [&mut u.land, &mut u.glare, &mut u.kept, &mut u.vapour] {
+            for x in [&mut u.land, &mut u.glare, &mut u.kept, &mut u.vapour, &mut u.top] {
                 *x /= a.max(1.0);
             }
         }
@@ -274,7 +275,8 @@ mod tests {
         s.temp[i] += 10.0;
         s.seasons.iter_mut().for_each(|x| x.need[i] *= more);
         let after = s.ground_at(i).shine().dries;
-        assert!((after - before).abs() < 0.2 * SPREAD, "10 C of warmth turned {before} W/m2 into {after}");
+        // Hotter ground glows more, so a little less is left to save.
+        assert!((-0.3 * SPREAD..0.05 * SPREAD).contains(&(after - before)), "10 C of warmth turned {before} W/m2 into {after}");
     }
     /// In a hot climate the air could take up more water than the sun can turn to vapour.
     #[test]

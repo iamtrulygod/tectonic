@@ -3,22 +3,20 @@
 //!
 //! This is the energy balance of North, Mengel & Short (1983) on a coarse global grid, for the yearly mean and for the cycle of the
 //! year around it:  C dT/dt = sunlight kept - R(T) + div(D grad m) - div(u m).  The air carries warmth and vapour together, so m
-//! counts both: heat that evaporation takes from one place comes out where the vapour rains out (Flannery 1984). Storms mix m and the
-//! prevailing winds sweep it along, so west coasts of cool seas are mild and east coasts are not. What one place loses its neighbour
-//! gains, to the last digit.
+//! counts both: heat that evaporation takes from one place comes out where the vapour rains out (Flannery 1984). Storms mix m, most where
+//! warm air lies beside cold (D, water.rs), and the prevailing winds sweep it along, so west coasts of cool seas are mild and east coasts are
+//! not. Ocean currents carry heat besides (currents.rs). What one place loses its neighbour gains, to the last digit.
 //!
 //! Air that rises in the tropics is left out on purpose. It gives off a great deal of heat as it rains, but carries nearly as much
 //! away again at height, and the sum is small. So only vapour moved by storms and by winds along the parallels counts here.
 use super::climate::{co_albedo, radiates, KELVIN};
+use super::currents::Currents;
 use super::winds::{self, Belts};
 use super::*;
 
-/// Mixing of warmth by storms and ocean, W/m^2 per degree over the planet's radius squared, falling off towards the poles. This, `LAYER`,
-/// `SEA` and `LAND` were fitted to today's Earth: the yearly means and swings of 41 places and the means by latitude (earth.rs).
-const MIX: f32 = 0.55;
-fn mixing(y: f32) -> f32 {
-    MIX * (1.0 - 0.8 * y * y + 0.2 * y.powi(4))
-}
+/// Dry warmth that storms mix, W/m^2 per degree over the planet's radius squared, for every 10^6 m^2/s by which they mix the air (water.rs).
+/// This, `LAYER`, `SEA` and `LAND` were fitted to today's Earth: the yearly means and swings of 41 places and the means by latitude (earth.rs).
+const MIX: f32 = 0.08;
 /// Warmth of the layer of air that the prevailing winds move, W yr/m^2 per degree: 2.5 km deep.
 const LAYER: f32 = 0.08;
 /// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea, or a column of air with 1 m of soil. Under sea ice a metre melts
@@ -42,6 +40,11 @@ pub struct Edges {
     tie: Vec<[f32; 6]>,
 }
 impl Edges {
+    /// Sine of the latitude of the corners before and after neighbour `k` of cell `i`, counter-clockwise.
+    pub(super) fn sines(&self, i: usize, k: usize) -> (f32, f32) {
+        let y = |x: f32| ((x - 0.5) * std::f32::consts::PI).sin();
+        (y(self.ends[i][k].0), y(self.ends[i][k].1))
+    }
     pub fn new(g: &Grid) -> Edges {
         let mut e = Edges { ends: vec![[(0.0, 0.0); 6]; g.n], tie: vec![[0.0; 6]; g.n] };
         for i in 0..g.n {
@@ -68,6 +71,9 @@ pub struct Warmth {
     pub mean: Vec<f32>,
     /// The year's cycle around it, C: the part in step with the northern summer, and the part a quarter of a year behind.
     pub cycle: Vec<[f32; 2]>,
+    /// Mixing by storms, m^2/s, which follows the contrasts it wears down with a lag.
+    pub(super) storms: Vec<f32>,
+    pub(super) sea: Currents,
     /// Sunlight kept, heat from inside and heat radiated to space by the whole planet, W/m^2.
     pub books: [f32; 3],
 }
@@ -83,10 +89,12 @@ pub(super) struct Under {
     pub kept: f32,
     /// Vapour above, m of water.
     pub vapour: f32,
+    /// Height of ground and ice above the sea, km.
+    pub top: f32,
 }
 
 /// How strongly each cell is tied to its neighbours.
-struct Ties {
+pub(super) struct Ties {
     /// W/m^2 per degree in the neighbour, for each neighbour, and per degree here.
     near: Vec<[f32; 6]>,
     here: Vec<f32>,
@@ -94,8 +102,20 @@ struct Ties {
     rest: Vec<f32>,
 }
 impl Ties {
+    /// Ties of a quantity that only spreads, by `spread` on the unit sphere.
+    pub(super) fn spreading(g: &Grid, e: &Edges, spread: f32) -> Ties {
+        let near: Vec<[f32; 6]> = e.tie.iter().map(|t| t.map(|t| t * spread)).collect();
+        Ties { here: near.iter().map(|t| t.iter().sum()).collect(), near, rest: vec![0.0; g.n] }
+    }
+    /// Let cell `i` depend on its neighbour `k` by `x` more.
+    pub(super) fn add(&mut self, i: usize, k: usize, x: f32) {
+        self.near[i][k] += x;
+    }
+    pub(super) fn set_here(&mut self, i: usize, x: f32) {
+        self.here[i] = x;
+    }
     /// `belts` for the winds along the parallels.
-    fn new(g: &Grid, e: &Edges, belts: &Belts, under: &[Under], warm: &[f32]) -> Ties {
+    fn new(g: &Grid, e: &Edges, belts: &Belts, under: &[Under], warm: &[f32], storms: &[f32], sea: &Currents) -> Ties {
         // Air that crosses an edge between two latitudes: the wind summed over the latitudes between. It flows in a closed ring, so as
         // much leaves a cell as enters.
         const N: usize = 180;
@@ -116,44 +136,51 @@ impl Ties {
                 let j = j as usize;
                 let (a, b) = e.ends[i][k];
                 let flow = (through(b) - through(a)) * R_EARTH * MS / g.area[i];
-                let heat = mixing(0.5 * (g.pos[i].y + g.pos[j].y)) * e.tie[i][k];
-                let damp = LATENT * water::EDDY * 31.557 / (R_EARTH * R_EARTH) * e.tie[i][k];
+                // High ground holds back storms and what they carry, as in water.rs.
+                let storm = 0.5 * (storms[i] + storms[j]) * (-(under[i].top - under[j].top).abs() / water::CLIMB).exp();
+                let heat = MIX * storm * 1e-6 * e.tie[i][k];
+                let damp = LATENT * storm * 31.557 / (R_EARTH * R_EARTH) * e.tie[i][k];
                 // Vapour follows the temperature within the step. Were it a step behind, hot planets would overshoot ever further.
                 let (wi, wj) = (under[i].vapour, under[j].vapour);
                 let carried = damp - 0.5 * LATENT * flow;
                 t.near[i][k] = heat - 0.5 * LAYER * flow + carried * MOIST * wj;
                 t.here[i] += heat + damp * MOIST * wi;
                 t.rest[i] += carried * wj * (1.0 - MOIST * warm[j]) - damp * wi * (1.0 - MOIST * warm[i]);
+                let (fixed, own, theirs) = sea.takes(g, i, k, warm[i], warm[j]);
+                t.near[i][k] -= theirs;
+                t.here[i] += own;
+                t.rest[i] -= fixed;
             }
         }
         t
     }
 }
 
-/// What the solver needs of a number: plain ones for the yearly mean, complex ones for the cycle.
+/// What the solver needs of a number: plain ones for the yearly mean, complex ones for the cycle. Both in double precision: where almost nothing
+/// flows, single precision runs into numbers so small that the processor takes several times as long over them.
 trait Number: Copy + Default + std::ops::Add<Output = Self> + std::ops::Sub<Output = Self> + std::ops::Mul<Output = Self> + std::ops::Div<Output = Self> {
-    fn real(x: f32) -> Self;
-    fn times(self, x: f32) -> Self;
-    fn size(self) -> f32;
+    fn real(x: f64) -> Self;
+    fn times(self, x: f64) -> Self;
+    fn size(self) -> f64;
     /// Sum of a* b.
     fn dot(a: &[Self], b: &[Self]) -> Self;
 }
-impl Number for f32 {
-    fn real(x: f32) -> f32 {
+impl Number for f64 {
+    fn real(x: f64) -> f64 {
         x
     }
-    fn times(self, x: f32) -> f32 {
+    fn times(self, x: f64) -> f64 {
         self * x
     }
-    fn size(self) -> f32 {
+    fn size(self) -> f64 {
         self.abs()
     }
-    fn dot(a: &[f32], b: &[f32]) -> f32 {
-        a.iter().zip(b).map(|(a, b)| (a * b) as f64).sum::<f64>() as f32
+    fn dot(a: &[f64], b: &[f64]) -> f64 {
+        a.iter().zip(b).map(|(a, b)| a * b).sum()
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
-struct Complex(f32, f32);
+struct Complex(f64, f64);
 impl std::ops::Add for Complex {
     type Output = Complex;
     fn add(self, b: Complex) -> Complex {
@@ -180,72 +207,107 @@ impl std::ops::Div for Complex {
     }
 }
 impl Number for Complex {
-    fn real(x: f32) -> Complex {
+    fn real(x: f64) -> Complex {
         Complex(x, 0.0)
     }
-    fn times(self, x: f32) -> Complex {
+    fn times(self, x: f64) -> Complex {
         Complex(self.0 * x, self.1 * x)
     }
-    fn size(self) -> f32 {
+    fn size(self) -> f64 {
         self.0.hypot(self.1)
     }
     fn dot(a: &[Complex], b: &[Complex]) -> Complex {
         let (mut re, mut im) = (0f64, 0f64);
         for (a, b) in a.iter().zip(b) {
-            re += (a.0 * b.0 + a.1 * b.1) as f64;
-            im += (a.0 * b.1 - a.1 * b.0) as f64;
+            re += a.0 * b.0 + a.1 * b.1;
+            im += a.0 * b.1 - a.1 * b.0;
         }
-        Complex(re as f32, im as f32)
+        Complex(re, im)
     }
 }
 
 /// Solve (own + ties) x = rhs by stabilised biconjugate gradients (van der Vorst 1992), starting from `x`, until no row is off by more
 /// than `close` in units of `x`. Returns how many rounds that took.
-fn solve<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], close: f32) -> usize {
+pub(super) fn solve(g: &Grid, t: &Ties, own: &[f32], rhs: &[f32], x: &mut [f32], close: f32) -> usize {
+    let wide = |v: &[f32]| v.iter().map(|&x| x as f64).collect::<Vec<_>>();
+    let mut y = wide(x);
+    let rounds = iterate(g, t, &wide(own), &wide(rhs), &mut y, close as f64);
+    x.iter_mut().zip(y).for_each(|(x, y)| *x = y as f32);
+    rounds
+}
+fn iterate<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], close: f64) -> usize {
     let n = g.n;
     let zero = T::default();
     // Every row is divided by its own weight, which evens out sea and land.
-    let one: Vec<T> = (0..n).map(|i| T::real(1.0) / (own[i] + T::real(t.here[i]))).collect();
+    let one: Vec<T> = (0..n).map(|i| T::real(1.0) / (own[i] + T::real(t.here[i] as f64))).collect();
     let apply = |v: &[T], out: &mut [T]| {
         for i in 0..n {
-            let from = g.nb(i).iter().zip(&t.near[i]).fold(zero, |s, (&j, &w)| s + v[j as usize].times(w));
+            let from = g.nb(i).iter().zip(&t.near[i]).fold(zero, |s, (&j, &w)| s + v[j as usize].times(w as f64));
             out[i] = v[i] - from * one[i];
         }
     };
     let mut v = vec![zero; n];
-    apply(x, &mut v);
-    let mut r: Vec<T> = (0..n).map(|i| rhs[i] * one[i] - v[i]).collect();
-    let r0 = r.clone();
-    let (mut p, mut s, mut w) = (r.clone(), vec![zero; n], vec![zero; n]);
-    let mut rho = T::dot(&r0, &r);
-    for round in 0..200 {
-        if r.iter().all(|r| r.size() < close) {
-            return round;
+    // Now and then the method loses its way and runs off to huge numbers. Then it starts afresh from the best answer so far, and never hands
+    // back a worse one. (It once drove 158,000 million m^3/s of water through an ocean, and the planet froze to absolute zero.)
+    let mut best = x.to_vec();
+    let mut least = f64::INFINITY;
+    let (mut round, mut tries) = (0, 0);
+    while round < 400 {
+        x.copy_from_slice(&best);
+        apply(x, &mut v);
+        let mut r: Vec<T> = (0..n).map(|i| rhs[i] * one[i] - v[i]).collect();
+        // What the search is measured against. The same again would only repeat the failure, so each new try weighs the cells differently.
+        let r0: Vec<T> = r.iter().enumerate().map(|(i, r)| r.times(if tries == 0 { 1.0 } else { ((i * 7919 + tries * 104729) % 1000) as f64 / 500.0 })).collect();
+        let (mut p, mut s, mut w) = (r.clone(), vec![zero; n], vec![zero; n]);
+        let mut rho = T::dot(&r0, &r);
+        for turn in 0..60 {
+            let off = r.iter().map(|r| r.size()).fold(0f64, |m, r| if r.is_finite() { m.max(r) } else { f64::INFINITY });
+            if off < least {
+                least = off;
+                best.copy_from_slice(x);
+            }
+            if off < close {
+                return round;
+            }
+            if turn > 0 && !(off < 1e3 * least) || rho.size() < 1e-30 {
+                break;
+            }
+            round += 1;
+            apply(&p, &mut v);
+            let alpha = rho / T::dot(&r0, &v);
+            for i in 0..n {
+                s[i] = r[i] - alpha * v[i];
+            }
+            apply(&s, &mut w);
+            let omega = T::dot(&w, &s) / T::real(T::dot(&w, &w).size().max(1e-30));
+            for i in 0..n {
+                x[i] = x[i] + alpha * p[i] + omega * s[i];
+                r[i] = s[i] - omega * w[i];
+            }
+            let next = T::dot(&r0, &r);
+            let beta = next / rho * (alpha / omega);
+            rho = next;
+            for i in 0..n {
+                p[i] = r[i] + beta * (p[i] - omega * v[i]);
+            }
         }
-        apply(&p, &mut v);
-        let alpha = rho / T::dot(&r0, &v);
-        for i in 0..n {
-            s[i] = r[i] - alpha * v[i];
-        }
-        apply(&s, &mut w);
-        let omega = T::dot(&w, &s) / T::real(T::dot(&w, &w).size().max(1e-30));
-        for i in 0..n {
-            x[i] = x[i] + alpha * p[i] + omega * s[i];
-            r[i] = s[i] - omega * w[i];
-        }
-        let next = T::dot(&r0, &r);
-        let beta = next / rho * (alpha / omega);
-        rho = next;
-        for i in 0..n {
-            p[i] = r[i] + beta * (p[i] - omega * v[i]);
-        }
+        round += 1;
+        tries += 1;
     }
-    200
+    x.copy_from_slice(&best);
+    #[cfg(test)]
+    eprintln!("solver gave up, off by {least:.1e} where {close:.1e} was asked for");
+    round
+}
+
+/// Mixing by storms in each cell where the air has these temperatures (C), m^2/s.
+pub(super) fn storms(g: &Grid, warm: &[f32], spin: f32) -> Vec<f32> {
+    (0..g.n).map(|i| water::storms(g.grad(i, |j| warm[j]).len(), g.pos[i].y, spin)).collect()
 }
 
 impl Warmth {
     pub fn new(g: &Grid) -> Warmth {
-        Warmth { mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: vec![[0.0; 2]; g.n], books: [0.0; 3] }
+        Warmth { mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: vec![[0.0; 2]; g.n], ..Default::default() }
     }
     /// Move towards balance in `rounds` rounds. The sun gives `solar` times today's light, `forcing` W/m^2 are held back beyond today's
     /// and `inner` come from below.
@@ -255,7 +317,9 @@ impl Warmth {
         // step keeps ice from flickering all the same.
         const LAG: f32 = 0.2;
         let sun = |i: usize| 340.2 * solar * (1.0 - 0.482 * 0.5 * (3.0 * g.pos[i].y.powi(2) - 1.0));
-        let mut ties = Ties::new(g, e, belts, under, &self.mean);
+        let now = storms(g, &self.mean, belts.spin);
+        self.storms = if self.storms.len() == g.n { self.storms.iter().zip(&now).map(|(a, b)| 0.5 * (a + b)).collect() } else { now };
+        let mut ties = Ties::new(g, e, belts, under, &self.mean, &self.storms, &self.sea);
         let mut drawn = self.mean.clone();
         let mut x = self.mean.clone();
         for _ in 0..rounds {
@@ -263,7 +327,7 @@ impl Warmth {
             if x.iter().zip(&drawn).any(|(x, t)| (x - t).abs() > 3.0) {
                 drawn.clone_from(&x);
                 let now: Vec<Under> = under.iter().zip(drawn.iter().zip(&self.mean)).map(|(u, (t, was))| Under { vapour: u.vapour * (MOIST * (t - was).min(30.0)).exp(), ..*u }).collect();
-                ties = Ties::new(g, e, belts, &now, &drawn);
+                ties = Ties::new(g, e, belts, &now, &drawn, &self.storms, &self.sea);
             }
             let old = x.clone();
             let (own, rhs): (Vec<f32>, Vec<f32>) = (0..g.n)
@@ -300,12 +364,12 @@ impl Warmth {
             // Sea ice cuts the sea off from the air.
             let open = smooth(-9.0, -1.0, t);
             let (_, more) = radiates(t + KELVIN, forcing + u.kept);
-            own.push(Complex(more, YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))));
-            rhs.push(Complex(CYCLE * solar * g.pos[i].y * co_albedo(g.pos[i].y, t, u), 0.0));
+            own.push(Complex(more as f64, (YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))) as f64));
+            rhs.push(Complex((CYCLE * solar * g.pos[i].y * co_albedo(g.pos[i].y, t, u)) as f64, 0.0));
         }
-        let mut cycle: Vec<Complex> = self.cycle.iter().map(|c| Complex(c[0], c[1])).collect();
-        solve(g, &ties, &own, &rhs, &mut cycle, 1e-2);
-        self.cycle = cycle.iter().map(|c| [c.0, c.1]).collect();
+        let mut cycle: Vec<Complex> = self.cycle.iter().map(|c| Complex(c[0] as f64, c[1] as f64)).collect();
+        iterate(g, &ties, &own, &rhs, &mut cycle, 1e-2);
+        self.cycle = cycle.iter().map(|c| [c.0 as f32, c.1 as f32]).collect();
         let (mut books, mut all) = ([0f64; 3], 0f64);
         for i in 0..g.n {
             let t = self.mean[i];
@@ -371,7 +435,7 @@ mod tests {
         g.pos.iter().map(|&p| {
             let x = |k: u32| (0.5 + 1.2 * fbm(p * 1.7, k, 4)).clamp(0.0, 1.0);
             let land = x(3);
-            Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
+            Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
         }).collect()
     }
     /// What winds, storms and rain take from one place they must bring to another.
@@ -380,8 +444,12 @@ mod tests {
         let g = Grid::new(4);
         let (e, under) = (Edges::new(&g), patchwork(&g));
         let warm: Vec<f32> = g.pos.iter().map(|p| 28.0 - 50.0 * p.y * p.y + 10.0 * fbm(*p * 2.0, 9, 3)).collect();
+        let mut sea = Currents::default();
+        let land: Vec<f32> = under.iter().map(|u| u.land).collect();
+        let push: Vec<V3> = g.pos.iter().map(|&p| Belts::new(24.0, 14.0, 0.0).wind(p) * 0.015).collect();
+        sea.follow(&g, &e, &push, &warm, &land, 1.0);
         for season in [0.0, 1.0] {
-            let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, season), &under, &warm);
+            let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, season), &under, &warm, &storms(&g, &warm, 1.0), &sea);
             let gets: Vec<f64> = (0..g.n)
                 .map(|i| {
                     let from: f64 = g.nb(i).iter().enumerate().map(|(k, &j)| (t.near[i][k] * warm[j as usize]) as f64).sum();
@@ -396,7 +464,7 @@ mod tests {
         // Air that is equally warm and damp everywhere has nothing to trade.
         let even = vec![Under { vapour: 0.03, ..Default::default() }; g.n];
         let warm = vec![15.0; g.n];
-        let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, 0.0), &even, &warm);
+        let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, 0.0), &even, &warm, &storms(&g, &warm, 1.0), &Currents::default());
         for i in 0..g.n {
             let from: f32 = g.nb(i).iter().enumerate().map(|(k, &j)| t.near[i][k] * warm[j as usize]).sum();
             assert!((from - t.here[i] * warm[i] + t.rest[i]).abs() < 0.05, "a wind along the parallels piles up heat");
@@ -417,6 +485,35 @@ mod tests {
             eprintln!("sun {solar}: {light:.2} + {inner:.2} in, {out:.2} W/m2 out, {mean:.1} C");
             assert!((light + inner - out).abs() < 0.02 + 1e-3 * out, "{light} + {inner} come in, {out} go out");
             assert!(w.mean.iter().all(|t| *t > -KELVIN), "colder than absolute zero");
+        }
+    }
+    /// The solver once ran off to huge numbers where a system was all but singular, and handed them on. Seas cut into pockets do that, when
+    /// water has to spread out from each and hardly any can leave. Without its safeguards all of these end up worse than they began.
+    #[test]
+    fn the_solver_never_makes_things_worse() {
+        let g = Grid::new(4);
+        let e = Edges::new(&g);
+        for seed in [32, 39, 43, 46, 47, 62, 63] {
+            let open: Vec<bool> = g.pos.iter().map(|p| fbm(*p * 3.0, seed, 3) > -0.1 + 0.05 * (seed % 5) as f32).collect();
+            let mut t = Ties::spreading(&g, &e, 0.0);
+            for i in (0..g.n).filter(|&i| open[i]) {
+                let mut here = 0.0;
+                for (k, _) in g.nb(i).iter().enumerate().filter(|(_, &j)| open[j as usize]) {
+                    t.add(i, k, e.tie[i][k] * 1e-3);
+                    here += e.tie[i][k] * 1e-3;
+                }
+                t.set_here(i, here);
+            }
+            let own = vec![1e-6; g.n];
+            let rhs: Vec<f32> = (0..g.n).map(|i| if open[i] { t.here[i].max(1e-6) * 20.0 * fbm(g.pos[i] * 5.0, 9, 2) } else { 0.0 }).collect();
+            let off = |x: &[f32]| (0..g.n).map(|i| {
+                let from: f32 = g.nb(i).iter().zip(&t.near[i]).map(|(&j, w)| w * x[j as usize]).sum();
+                ((rhs[i] + from) / (own[i] + t.here[i]) - x[i]).abs()
+            }).fold(0f32, f32::max);
+            let mut x = vec![0.0; g.n];
+            let start = off(&x);
+            solve(&g, &t, &own, &rhs, &mut x, 1e-3);
+            assert!(x.iter().all(|x| x.is_finite()) && off(&x) <= start, "seed {seed}: {} off, {start} before", off(&x));
         }
     }
     /// Rain gives back the heat that evaporation took, so a place with damp air next to a dry one is warmed by it.

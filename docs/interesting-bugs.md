@@ -13,8 +13,23 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **The first explanation is often wrong.** Several bugs below had two plausible causes that were real but small. Measure before believing.
 - **A right total can hide wrong places.** Rain on land averaged a perfect 0.8 m while mountains drowned and lowlands dried out. Check places too.
 - **A test that has never failed proves nothing.** Put the bug back and see whether the test notices.
+- **An average hides errors that cancel.** Judge by the root mean square, and keep the average only to notice a drift.
 
 ## Heat
+
+### The planet that froze to absolute zero in two steps
+- **Seen:** while testing the new currents: one planet in four went from 23 °C to 1.5 million degrees and then to −272 °C, 226 million years before the present.
+- **Cause:** the routine that solves for the flow of heat and water starts from the last answer and improves it round by round. Now and then the method breaks down and runs off to huge numbers, and what it had after 200 rounds
+  was used, whatever it was. It had driven 158,000 million m³/s of water through an ocean, a thousand times all real currents together.
+- **Fix:** it keeps the best answer so far, starts afresh in another direction when it gets lost, and never hands back anything worse than what it was given. Over 19,900 solutions on four planets, five now miss their target, by a factor of two at most.
+- **Test:** `the_solver_never_makes_things_worse`. Its first version passed with the bug put back, so systems were searched for on which the old way fails: 7 of 240.
+- **Lesson:** double precision was expected to cure the misses, and did not. It turned out *faster*, though: in single precision some numbers shrank so far that the processor took several times as long over each.
+
+### Antarctica bathed in warm water
+- **Seen:** the first overturning current made the Antarctic coast 10–20 °C too warm.
+- **Cause:** warm water flowed straight to the pole across the Southern Ocean. A slope of the sea's surface can only push water towards a pole along a coast, and at those latitudes there is none.
+- **Fix:** no overturning across latitudes where the sea goes all the way round.
+- **Test:** `an_open_ring_of_sea_cuts_off_the_pole`
 
 ### A desert that heated itself
 - **Seen:** the four-billion-year test failed on one bound of 33: some place had been 11.9 °C off its surroundings, where 9 is the limit. The climate had just become drier.
@@ -63,6 +78,26 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Lesson:** the first repair overshot to 219 ppm. On the test map ground wore away by height alone. But rock weathers fastest where wear and water meet, and on real ground they do meet. A map that keeps them apart takes up a fifth too little.
 
 ## Water
+
+### Rain that ran away onto a few spots
+- **Seen:** when rain was made to draw in moist air, some places got ever more of it and everything around dried out.
+- **Cause:** rain warms the air, which draws in wind, which brings more vapour and more rain, with nothing to stop it. In the real air the rising column also carries heat away again at height, and only what is left over drives the wind.
+- **Fix:** that rule was dropped. Rain now follows from the winds and does not drive them.
+
+### Westerlies on the equator
+- **Seen:** comparing the model's winds with measured ones: at the equator it blew from the west.
+- **Cause:** trades that cross the equator into the summer half were turned all the way round. That makes the monsoon of the Indian Ocean, but the rule did it on every ocean, where the real wind keeps blowing from the east.
+- **Fix:** trades keep at least half of their easterly slant. The Congo and the Amazon gained the most rain from it. India lost some: its monsoon was right for a wrong reason.
+
+### Blocking the Andes dried the Amazon
+- **Seen:** real mountains turn low winds aside, so a rule for that should have helped. Rain in the Amazon fell from 1.46 to 0.96 m a year.
+- **Cause:** the rule stopped the wind at the mountains, but nothing sent it round them, so it took moisture away and gave none back.
+- **Fix:** left out. A true cause, added alone, can make a model worse.
+
+### Better humidity, wrong clouds
+- **Seen:** new rain rules brought the air's humidity close to measurements, and the tropics became 5 °C too hot.
+- **Cause:** the rule for clouds had been fitted to the old, too humid air. Drier air meant clear skies.
+- **Fix:** clouds were fitted to measured humidity and measured cloud. Two errors had hidden each other.
 
 ### Lakes that stood above the water beside them
 - **Seen:** at the end of finished histories, one to three rivers still climbed 12–15 m. Checking every step instead of the last showed climbs in 5–9% of all steps.
