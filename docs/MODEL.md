@@ -219,6 +219,7 @@ No water crosses a coast, and what a current takes from one cell it brings to th
 
 The RMS error is 0.38 PW; without currents it would be 1.0. The Atlantic carries only about half of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. Two strengths were **fitted** to this: how deep gyres reach and how much water overturns. Left out are salt, which also makes water sink,
 and currents that circle a whole continent, as around Antarctica.
+To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst, and the overturning by 1–2% and 38%. No heat is lost by that.
 
 ## Winds and the water cycle
 
