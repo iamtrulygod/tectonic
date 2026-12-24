@@ -674,6 +674,35 @@ in detail (`aftermath.rs`), then passes each step their true average. What stays
 The Events tab tells what followed each logged strike. Left out: acid rain, ozone loss, extinctions of species, coasts drowned by the wave, and
 the hole in an ice sheet, which closes within ~10,000 years.
 
+## Biomes
+
+Every place is sorted into one of some 70 kinds of country (`src/biome.rs`), from its yearly mean, its warmest and coldest month, rain and the season it falls in, humidity,
+height, the plants that the simulation grows there, swamps, deltas, ice, lakes, sand and lava. The limits lean on Köppen's climates and the ecoregions of Olson et al. (2001), both from memory:
+no trees where even the warmest month is below 9.5 °C, tropical forest where even the coldest is above 15.5 °C (Köppen has 18). How much forest and green there is comes from the simulation. The rules only give it a name, and nothing in the
+physics depends on them. Past ages have biomes of their own: bare plains, microbe crust, moss country, and forests and prairies of ferns before there were flowers and grass.
+
+Tests: 43 real places get their real biome when given their real climate and plants, so the names fit. On a map of the Earth with the simulated climate only 19 of 30 places get a fitting one.
+The others are places where the climate is wrong: central India gets a quarter of its rain, the Great Plains get theirs in winter, and Belarus is 5 °C too cold.
+
+## The satellite view and the fantasy map
+
+Both show the last moment of a history in pixels of some 8 km (`src/atlas.rs`). What the simulation knows stays as it is, and what lies between is made up to fit:
+
+| From the simulation | Made up |
+|---|---|
+| Which cells are land, sea or lake, and how high | The exact line of each coast. Coasts are fractal, and more ragged where ice or mountains made them so |
+| Depth and width of the main valley or canyon of each cell | Its course, which follows the water running over the made-up hills |
+| How far ice has dug below the sea | Which streams' valleys became fjords: those that drain more than about 1,100 km², since the simulation has a trough every 40 km |
+| The area of each river delta | Its outline and the river's branches |
+| Shares of swamp, of ground moist from a river, of forest and of other plants | Where in the cell they lie. Swamps take the ground where most water gathers and least runs off, by the wetness index of Beven and Kirkby (1979) |
+| Temperature, rain and seasons of each cell | Their change with height within the cell: 6 °C per km |
+| Thickness of granite, basalt and sediment, the share of sand, the age of the crust, lava, oxygen | The shades these give: granite grey to pink, basalt black or weathered red, sand and mud in bands on steep walls, everything grey before there was oxygen |
+| How cloudy a place is | The shapes of the clouds |
+
+The biome of each pixel is worked out from these with the same rules as on the map of biomes. It sets the colour of the plants, the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
+conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Symbols are equally large and equally close at every zoom and in every projection, and lines are equally wide. A mountain or hill moves a little or shrinks until all of it stands on land, and is left out where there is no room.
+The ships and sea serpents are not simulated.
+
 ## How close does it get?
 
 Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million years:

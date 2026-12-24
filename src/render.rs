@@ -1,4 +1,5 @@
 //! Uploads one frame to the GPU and draws it with `shader.wgsl`.
+use crate::atlas::Atlas;
 use crate::grid::Grid;
 use crate::history::{Frame, F};
 use crate::layers::*;
@@ -39,6 +40,14 @@ impl View {
             Projection::Mollweide => (r.width() / (4.0 * S2)).min(r.height() / (2.0 * S2)) * 0.97,
         };
         fit * self.zoom
+    }
+    /// How large a piece of ground looks here, compared with one in the middle of the map or globe.
+    pub fn stretch(&self, q: V3) -> f32 {
+        match self.kind {
+            Projection::Globe => q.dot(self.axes().2).max(0.0),
+            Projection::Equirect => 1.0 / (1.0 - q.y * q.y).sqrt().max(0.05),
+            Projection::Mollweide => 1.0,
+        }
     }
     /// Camera axes: right, up, towards the viewer.
     pub fn axes(&self) -> (V3, V3, V3) {
@@ -207,7 +216,7 @@ impl Painter {
             .collect();
         let lut = (0..256).map(|i| layer.color(i as f32 / 255.0)).map(|c| [c[0], c[1], c[2], 1.0]).collect();
         self.count += 1;
-        Scene { grid: g.clone(), cells, plates, lut, kind: layer.kind, o2: f.o2, id: self.count }
+        Scene { grid: g.clone(), cells, plates, lut, kind: if layer.finished() { Kind::Natural } else { layer.kind }, o2: f.o2, id: self.count }
     }
 }
 
@@ -220,6 +229,18 @@ struct Gpu {
     /// Buffers that depend on the grid, with the grid they were built for.
     grid: Option<(usize, wgpu::Buffer, wgpu::BindGroup)>,
     scene: u64,
+    views: Views,
+}
+
+/// The satellite view and the fantasy map, with the pictures they are drawn from.
+struct Views {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    smp: wgpu::Sampler,
+    /// The finished planet the pictures show.
+    of: Option<(Arc<Pictures>, wgpu::BindGroup)>,
+    /// The last scene is one of the two.
+    on: bool,
 }
 const MAX_PLATES: usize = 256;
 
@@ -231,10 +252,6 @@ pub fn init(rs: &egui_wgpu::RenderState) {
 
 impl Gpu {
     fn new(d: &wgpu::Device, format: wgpu::TextureFormat) -> Gpu {
-        let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("planet"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
-        });
         let entry = |b: u32| wgpu::BindGroupLayoutEntry {
             binding: b,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -247,31 +264,7 @@ impl Gpu {
         };
         let entries: Vec<_> = (0..7).map(entry).collect();
         let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("planet"), entries: &entries });
-        let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("planet"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("planet"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = pipeline(d, format, &layout, concat!(include_str!("sphere.wgsl"), include_str!("shader.wgsl")));
         let buf = |label, size: usize, usage| {
             d.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: size as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
         };
@@ -283,15 +276,145 @@ impl Gpu {
             plates: buf("plates", MAX_PLATES * size_of::<PlateGpu>(), wgpu::BufferUsages::STORAGE),
             grid: None,
             scene: 0,
+            views: Views::new(d, format),
         }
     }
 
     fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let (true, Some((_, bind))) = (self.views.on, &self.views.of) {
+            pass.set_pipeline(&self.views.pipeline);
+            pass.set_bind_group(0, bind, &[]);
+            return pass.draw(0..3, 0..1);
+        }
         if let Some((_, _, bind)) = &self.grid {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+/// A pipeline that covers the panel with one shader.
+fn pipeline(d: &wgpu::Device, format: wgpu::TextureFormat, layout: &wgpu::BindGroupLayout, source: &str) -> wgpu::RenderPipeline {
+    let module = d.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("planet"), source: wgpu::ShaderSource::Wgsl(source.into()) });
+    let pl = d.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("planet"), bind_group_layouts: &[Some(layout)], immediate_size: 0 });
+    d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("planet"),
+        layout: Some(&pl),
+        vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The finished planet as the graphics card wants it: each picture followed by ever smaller copies.
+pub struct Pictures {
+    /// Height and distance to the shore as pairs of half-precision numbers.
+    relief: Vec<Vec<[u16; 2]>>,
+    color: Vec<Vec<[u8; 4]>>,
+    wash: Vec<Vec<[u8; 4]>>,
+}
+/// Halve six square pictures until nothing is left to halve. Each result holds one size of all six.
+fn halved<T: Copy + Send + Sync>(n: usize, first: Vec<T>, mean: impl Fn([T; 4]) -> T + Sync) -> Vec<Vec<T>> {
+    let mut all = vec![first];
+    let mut n = n;
+    while n > 1 {
+        let m = n / 2;
+        let last = all.last().unwrap();
+        let next = (0..6 * m * m)
+            .into_par_iter()
+            .map(|i| {
+                let (f, y, x) = (i / (m * m), i / m % m, i % m);
+                let at = |x: usize, y: usize| last[(f * n + y) * n + x];
+                mean([at(2 * x, 2 * y), at(2 * x + 1, 2 * y), at(2 * x, 2 * y + 1), at(2 * x + 1, 2 * y + 1)])
+            })
+            .collect();
+        all.push(next);
+        n = m;
+    }
+    all
+}
+/// Half precision, enough for a metre of height.
+fn half(x: f32) -> u16 {
+    let b = x.to_bits();
+    let (sign, e, m) = ((b >> 16 & 0x8000) as u16, (b >> 23 & 255) as i32 - 112, b >> 13 & 0x3ff);
+    if e <= 0 { sign } else if e >= 31 { sign | 0x7bff } else { sign | (e as u16) << 10 | m as u16 }
+}
+impl Pictures {
+    pub fn new(a: &Atlas) -> Pictures {
+        let n = a.cube.n;
+        let bytes = |n: usize, v: &Vec<[u8; 4]>| halved(n, v.clone(), |v| std::array::from_fn(|k| (v.iter().map(|p| p[k] as u32).sum::<u32>() / 4) as u8));
+        let relief = a.height.iter().zip(&a.coast).map(|(&h, &c)| [h, c]).collect();
+        Pictures {
+            relief: halved(n, relief, |v| [0, 1].map(|k| v.iter().map(|p| p[k]).sum::<f32>() * 0.25)).into_iter().map(|v| v.into_iter().map(|p| p.map(half)).collect()).collect(),
+            color: bytes(n, &a.color),
+            wash: bytes(n / 4, &a.wash),
+        }
+    }
+}
+
+impl Views {
+    fn new(d: &wgpu::Device, format: wgpu::TextureFormat) -> Views {
+        let entry = |b: u32| wgpu::BindGroupLayoutEntry {
+            binding: b,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: match b {
+                0 => wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                4 => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                _ => wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::Cube, multisampled: false },
+            },
+            count: None,
+        };
+        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 5, _>(|b| entry(b as u32)) });
+        let pipeline = pipeline(d, format, &layout, concat!(include_str!("sphere.wgsl"), include_str!("views.wgsl")));
+        let smp = d.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default()
+        });
+        Views { pipeline, layout, smp, of: None, on: false }
+    }
+    fn load(&mut self, p: &Arc<Pictures>, uniform: &wgpu::Buffer, d: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.of.as_ref().is_some_and(|o| Arc::ptr_eq(&o.0, p)) {
+            return;
+        }
+        self.of = None;
+        let cube = |format: wgpu::TextureFormat, levels: Vec<&[u8]>| {
+            let edge = (levels[0].len() / 24).isqrt() as u32;
+            let size = wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: 6 };
+            let tex = d.create_texture(&wgpu::TextureDescriptor {
+                label: Some("finished planet"), size, mip_level_count: levels.len() as u32, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
+            });
+            for (k, all) in levels.iter().enumerate() {
+                let n = edge >> k;
+                // One face at a time keeps each upload small.
+                for (f, face) in all.chunks(all.len() / 6).enumerate() {
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: k as u32, origin: wgpu::Origin3d { x: 0, y: 0, z: f as u32 }, aspect: wgpu::TextureAspect::All },
+                        face,
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) },
+                        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
+                    );
+                }
+            }
+            tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
+        };
+        let relief = cube(wgpu::TextureFormat::Rg16Float, p.relief.iter().map(|v| bytemuck::cast_slice(v)).collect());
+        let color = cube(wgpu::TextureFormat::Rgba8Unorm, p.color.iter().map(|v| bytemuck::cast_slice(v)).collect());
+        let wash = cube(wgpu::TextureFormat::Rgba8Unorm, p.wash.iter().map(|v| bytemuck::cast_slice(v)).collect());
+        let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
+        entries.extend([&relief, &color, &wash].iter().enumerate().map(|(k, v)| wgpu::BindGroupEntry { binding: k as u32 + 1, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.smp) });
+        let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("views"), layout: &self.layout, entries: &entries });
+        self.of = Some((p.clone(), bind));
     }
 }
 
@@ -303,6 +426,8 @@ pub struct Overlays {
     pub coast: bool,
     pub detail: bool,
     pub relief: f32,
+    /// In the satellite view.
+    pub clouds: bool,
 }
 
 struct Draw {
@@ -312,16 +437,23 @@ struct Draw {
     rect: Rect,
     show: Overlays,
     pick: Option<V3>,
+    /// One of the two views of the finished planet, with its pictures, in place of `scene`.
+    finished: Option<(Kind, Arc<Pictures>)>,
+    /// Size of the panel in points.
+    panel: egui::Vec2,
 }
-pub fn paint(ui: &egui::Ui, panel: Rect, rect: Rect, scene: Arc<Scene>, view: View, show: Overlays, pick: Option<V3>) {
-    ui.painter().add(egui_wgpu::Callback::new_paint_callback(panel, Draw { scene, view, rect, show, pick }));
+pub fn paint(ui: &egui::Ui, panel: Rect, rect: Rect, scene: Arc<Scene>, finished: Option<(Kind, Arc<Pictures>)>, view: View, show: Overlays, pick: Option<V3>) {
+    ui.painter().add(egui_wgpu::Callback::new_paint_callback(panel, Draw { scene, view, rect, show, pick, finished, panel: panel.size() }));
 }
 
 impl Draw {
     fn upload(&self, gpu: &mut Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, ppp: f32) {
         let s = &*self.scene;
         let g = &*s.grid;
-        if gpu.grid.as_ref().is_none_or(|x| x.0 != g.n) {
+        gpu.views.on = self.finished.is_some();
+        if let Some((_, p)) = &self.finished {
+            gpu.views.load(p, &gpu.uniform, dev, queue);
+        } else if gpu.grid.as_ref().is_none_or(|x| x.0 != g.n) {
             let make = |label, bytes: &[u8]| {
                 dev.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST })
             };
@@ -336,7 +468,7 @@ impl Draw {
             gpu.grid = Some((g.n, cells, bind));
             gpu.scene = 0;
         }
-        if gpu.scene != s.id {
+        if self.finished.is_none() && gpu.scene != s.id {
             gpu.scene = s.id;
             queue.write_buffer(&gpu.grid.as_ref().unwrap().1, 0, bytemuck::cast_slice(&s.cells));
             queue.write_buffer(&gpu.plates, 0, bytemuck::cast_slice(&s.plates[..s.plates.len().min(MAX_PLATES)]));
@@ -347,14 +479,14 @@ impl Draw {
         let c = self.rect.center();
         let u = Uniform {
             right: [e.x, e.y, e.z, self.view.kind as u32 as f32],
-            up: [n.x, n.y, n.z, s.kind as u32 as f32],
+            up: [n.x, n.y, n.z, self.finished.as_ref().map_or(s.kind, |f| f.0) as u32 as f32],
             fwd: [f.x, f.y, f.z, s.o2],
             rect: [c.x * ppp, c.y * ppp, self.view.scale(self.rect) * ppp, g.dx / crate::grid::R_EARTH],
             map: [self.view.lon.to_radians(), self.view.lat.to_radians(), self.show.relief, on(self.show.detail)],
             show: [on(self.show.boundaries), on(self.show.rivers), on(self.show.graticule), on(self.show.coast)],
-            pick: self.pick.map_or([0.0; 4], |p| [p.x, p.y, p.z, 1.0]),
-            size: [g.tab_n as u32, 0, 0, 0],
-            back: [0.0; 4],
+            pick: self.pick.and_then(|p| self.view.project(self.rect, p)).map_or([0.0; 4], |p| [p.x * ppp, p.y * ppp, 0.0, 1.0]),
+            size: [g.tab_n as u32, (self.panel.x * ppp) as u32, (self.panel.y * ppp) as u32, 0],
+            back: [0.0, 0.0, ppp, on(self.show.clouds)],
         };
         queue.write_buffer(&gpu.uniform, 0, bytemuck::bytes_of(&u));
     }
@@ -376,147 +508,13 @@ impl CallbackTrait for Draw {
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// Drawing without a window.
+pub mod offscreen {
     use super::*;
-    #[test]
-    fn projections_invert() {
-        let r = Rect::from_min_size(Pos2::new(40.0, 20.0), egui::vec2(1200.0, 700.0));
-        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
-            let v = View { kind, lon: 40.0, lat: 12.0, zoom: 1.3 };
-            for (la, lo) in [(5.0, 30.0), (-20.0, 60.0), (44.0, 10.0), (12.0, 40.0)] {
-                let q = V3::from_lat_lon(la, lo);
-                let b = v.unproject(r, v.project(r, q).unwrap()).unwrap();
-                assert!((b - q).len() < 2e-3, "{kind:?} {la} {lo} {}", (b - q).len());
-            }
-        }
-    }
-
-    /// The shader and `View` both invert the projection. Once they disagreed on where longitude
-    /// starts, so maps were mirrored against clicks. Paint each cell with its own coordinates and
-    /// check that every pixel shows the place `unproject` says it does.
-    #[test]
-    fn shader_draws_each_place_where_clicks_land() {
-        let Some((dev, queue)) = card() else { return };
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut gpu = Gpu::new(dev, format);
-        let sim = crate::planet::Sim::new(crate::params::Params { level: 5, ..Default::default() });
-        let frame = Frame::of(&sim);
-        let (w, h) = (640u32, 400u32);
-        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
-        let mut painter = Painter::default();
-        let gets: [(fn(&Frame, usize) -> f32, fn(V3) -> f32); 3] =
-            [(|f, i| f.grid.pos[i].x, |q| q.x), (|f, i| f.grid.pos[i].y, |q| q.y), (|f, i| f.grid.pos[i].z, |q| q.z)];
-        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
-            let view = View { kind, lon: 70.0, lat: if kind == Projection::Globe { 25.0 } else { 8.0 }, zoom: 1.1 };
-            for (get, want) in gets {
-                let layer = Layer { name: "", group: "", unit: "", about: "", lo: -1.0, hi: 1.0, log: false, ramp: &[[0; 3], [255; 3]], kind: Kind::Scalar, get };
-                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0 };
-                let d = Draw { scene: Arc::new(painter.scene(&frame, &layer)), view, rect: r, show, pick: None };
-                d.upload(&mut gpu, dev, queue, 1.0);
-                let px = render(&gpu, dev, queue, format, w, h);
-                let mut seen = 0;
-                for y in (3..h).step_by(13) {
-                    for x in (3..w).step_by(13) {
-                        let at = Pos2::new(x as f32 + 0.5, y as f32 + 0.5);
-                        let Some(q) = view.unproject(r, at) else { continue };
-                        // Skip the darkened rim of the globe.
-                        if kind == Projection::Globe && q.dot(view.axes().2) < 0.6 {
-                            continue;
-                        }
-                        let got = px[((y * w + x) * 4) as usize] as f32 / 255.0 * 2.0 - 1.0;
-                        assert!((got - want(q)).abs() < 0.03, "{kind:?} at {at:?}: drew {got}, expected {}", want(q));
-                        seen += 1;
-                    }
-                }
-                assert!(seen > 200, "{kind:?} only checked {seen}");
-            }
-        }
-    }
-
-    /// Decorative relief of 150 m once drew ponds on every low plain and bare islands in every shallow sea.
-    #[test]
-    fn decoration_does_not_turn_land_into_water() {
-        // One half a plain 60 m high under plants, the other a sea 60 m deep.
-        draws_land_and_sea(|p| if p.x > 0.0 { 0.06 } else { -0.06 });
-    }
-
-    /// A steep slope once carried on past the next cell. Shelves beside the deep sea grew bare islands and
-    /// plains beside mountains filled with water.
-    #[test]
-    fn slopes_do_not_turn_land_into_water() {
-        draws_land_and_sea(|p| match (p.x > 0.0, (p.z * 6.0).sin() > 0.0) {
-            (true, true) => 3.0,
-            (true, false) => 0.02,
-            (false, true) => -4.0,
-            (false, false) => -0.02,
-        });
-    }
-
-    /// Draw a planet with land where x > 0 and sea elsewhere, and check the colour of every pixel off the coast.
-    fn draws_land_and_sea(height: impl Fn(V3) -> f32) {
-        let frame = simple_planet(height);
-        let scene = Painter::default().scene(&frame, &crate::layers::LAYERS[0]);
-        let g = &frame.grid;
-        let shore = (0..g.n).filter(|&i| g.pos[i].x <= 0.0 && g.nb(i).iter().any(|&j| g.pos[j as usize].x > 0.0));
-        assert!(shore.into_iter().all(|i| scene.cells[i].veg > 200.0), "plants stop short of the shore");
-        let Some(px) = photo(&frame, false) else { return };
-        let off: Vec<_> = px.iter().filter(|(q, _)| q.x.abs() > 0.05).collect();
-        let wrong = off.iter().filter(|(q, c)| (c[2] > c[0]) != (q.x < 0.0)).count();
-        assert!(off.len() > 50_000 && wrong == 0, "{wrong} of {} pixels show land as water or water as land", off.len());
-    }
-
-    /// Rivers were once drawn straight across lakes. They must end at the shore and go on from the outlet.
-    #[test]
-    fn river_lines_stop_at_lakes() {
-        let mut frame = simple_planet(|p| if p.x > 0.9 { 0.1 } else { 0.3 });
-        let g = frame.grid.clone();
-        frame.f[F::Lake as usize] = g.pos.iter().map(|p| if p.x > 0.9 { 0.1 } else { 0.0 }).collect();
-        frame.f[F::River as usize].fill(3.0);
-        let (Some(with), Some(without)) = (photo(&frame, true), photo(&frame, false)) else { return };
-        let changed = |on: &dyn Fn(f32) -> bool| {
-            let here: Vec<bool> = with.iter().zip(&without).filter(|(a, _)| on(a.0.x)).map(|(a, b)| a.1 != b.1).collect();
-            here.iter().filter(|&&c| c).count() as f32 / here.len() as f32
-        };
-        let (lake, land) = (changed(&|x| x > 0.93), changed(&|x| x < 0.87));
-        assert!(lake == 0.0 && land > 0.05, "river lines cover {lake} of the lake and {land} of the land");
-    }
-
-    /// Mild, green land where x > 0 and nothing else going on.
-    fn simple_planet(height: impl Fn(V3) -> f32) -> Frame {
-        let sim = crate::planet::Sim::new(crate::params::Params { level: 5, ..Default::default() });
-        let mut frame = Frame::of(&sim);
-        let g = frame.grid.clone();
-        frame.f[F::Z as usize] = g.pos.iter().map(|&p| height(p)).collect();
-        for (field, land, water) in [(F::Veg, 1.0, 0.0), (F::Temp, 15.0, 15.0), (F::Precip, 1.0, 1.0)] {
-            frame.f[field as usize] = g.pos.iter().map(|p| if p.x > 0.0 { land } else { water }).collect();
-        }
-        for field in [F::Ice, F::Lake, F::Volc, F::Strain, F::Imp, F::River, F::Wood] {
-            frame.f[field as usize].fill(0.0);
-        }
-        frame.marks.fill(0);
-        frame
-    }
-
-    /// The colour of each point on a map in natural colours. None without a graphics adapter.
-    fn photo(frame: &Frame, rivers: bool) -> Option<Vec<(V3, [u8; 3])>> {
-        let scene = Arc::new(Painter::default().scene(frame, &crate::layers::LAYERS[0]));
-        let (dev, queue) = card()?;
-        let format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut gpu = Gpu::new(dev, format);
-        let (w, h) = (640u32, 400u32);
-        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
-        let view = View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 };
-        let show = Overlays { boundaries: false, rivers, graticule: false, coast: false, detail: true, relief: 1.0 };
-        Draw { scene, view, rect: r, show, pick: None }.upload(&mut gpu, dev, queue, 1.0);
-        let px = render(&gpu, dev, queue, format, w, h);
-        let at = |k: u32| view.unproject(r, Pos2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5));
-        Some((0..w * h).filter_map(|k| at(k).map(|q| (q, px[k as usize * 4..][..3].try_into().unwrap()))).collect())
-    }
 
     /// The graphics card, opened once for all tests. Each test once opened it for itself, and a run of all tests hung inside the
     /// driver while four of them did so at the same moment.
-    fn card() -> Option<&'static (wgpu::Device, wgpu::Queue)> {
+    pub fn card() -> Option<&'static (wgpu::Device, wgpu::Queue)> {
         static CARD: std::sync::OnceLock<Option<(wgpu::Device, wgpu::Queue)>> = std::sync::OnceLock::new();
         CARD.get_or_init(|| {
             let Ok(ad) = pollster(wgpu::Instance::default().request_adapter(&Default::default())) else {
@@ -540,7 +538,7 @@ mod tests {
         }
     }
 
-    fn render(gpu: &Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Vec<u8> {
+    pub(super) fn render(gpu: &Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Vec<u8> {
         let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: None, size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
@@ -575,5 +573,292 @@ mod tests {
         ready.recv().unwrap().unwrap();
         let v = buf.slice(..).get_mapped_range().unwrap().to_vec();
         v
+    }
+
+    /// One of the two views of the finished planet as red, green, blue and coverage of each pixel. None without a graphics card.
+    pub fn view(pictures: Arc<Pictures>, kind: Kind, view: View, show: Overlays, w: u32, h: u32) -> Option<Vec<u8>> {
+        let (dev, queue) = card()?;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut gpu = Gpu::new(dev, format);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        let scene = Arc::new(Scene { grid: Arc::new(Grid::new(1)), cells: vec![], plates: vec![], lut: vec![], kind, o2: 0.0, id: 1 });
+        Draw { scene, view, rect: r, show, pick: None, finished: Some((kind, pictures)), panel: r.size() }.upload(&mut gpu, dev, queue, 1.0);
+        Some(render(&gpu, dev, queue, format, w, h))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offscreen::*;
+    use super::*;
+    #[test]
+    fn projections_invert() {
+        let r = Rect::from_min_size(Pos2::new(40.0, 20.0), egui::vec2(1200.0, 700.0));
+        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
+            let v = View { kind, lon: 40.0, lat: 12.0, zoom: 1.3 };
+            for (la, lo) in [(5.0, 30.0), (-20.0, 60.0), (44.0, 10.0), (12.0, 40.0)] {
+                let q = V3::from_lat_lon(la, lo);
+                let b = v.unproject(r, v.project(r, q).unwrap()).unwrap();
+                assert!((b - q).len() < 2e-3, "{kind:?} {la} {lo} {}", (b - q).len());
+            }
+        }
+    }
+
+    /// The shader and `View` both invert the projection. Once they disagreed on where longitude
+    /// starts, so maps were mirrored against clicks. Paint each cell with its own coordinates and
+    /// check that every pixel shows the place `unproject` says it does.
+    #[test]
+    fn shader_draws_each_place_where_clicks_land() {
+        let Some((dev, queue)) = card() else { return };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut gpu = Gpu::new(dev, format);
+        let sim = crate::planet::Sim::new(crate::params::Params { level: 5, ..Default::default() });
+        let frame = Frame::of(&sim);
+        let (w, h) = (640u32, 400u32);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        let mut painter = Painter::default();
+        let gets: [(fn(&Frame, usize) -> f32, fn(V3) -> f32); 3] =
+            [(|f, i| f.grid.pos[i].x, |q| q.x), (|f, i| f.grid.pos[i].y, |q| q.y), (|f, i| f.grid.pos[i].z, |q| q.z)];
+        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
+            let view = View { kind, lon: 70.0, lat: if kind == Projection::Globe { 25.0 } else { 8.0 }, zoom: 1.1 };
+            for (get, want) in gets {
+                let layer = Layer { name: "", group: "", unit: "", about: "", lo: -1.0, hi: 1.0, log: false, ramp: &[[0; 3], [255; 3]], kind: Kind::Scalar, get };
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0, clouds: false };
+                let d = Draw { scene: Arc::new(painter.scene(&frame, &layer)), view, rect: r, show, pick: None, finished: None, panel: r.size() };
+                d.upload(&mut gpu, dev, queue, 1.0);
+                let px = render(&gpu, dev, queue, format, w, h);
+                let mut seen = 0;
+                for y in (3..h).step_by(13) {
+                    for x in (3..w).step_by(13) {
+                        let at = Pos2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        let Some(q) = view.unproject(r, at) else { continue };
+                        // Skip the darkened rim of the globe.
+                        if kind == Projection::Globe && q.dot(view.axes().2) < 0.6 {
+                            continue;
+                        }
+                        let got = px[((y * w + x) * 4) as usize] as f32 / 255.0 * 2.0 - 1.0;
+                        assert!((got - want(q)).abs() < 0.03, "{kind:?} at {at:?}: drew {got}, expected {}", want(q));
+                        seen += 1;
+                    }
+                }
+                assert!(seen > 200, "{kind:?} only checked {seen}");
+            }
+        }
+    }
+
+    /// The satellite view and the fantasy map read cubes, whose faces are easily turned the wrong way. Give one half of the planet
+    /// land and the other sea, for each axis, and look at every pixel.
+    #[test]
+    fn both_views_draw_each_place_where_it_lies() {
+        if card().is_none() {
+            return;
+        }
+        let n = 64;
+        let cube = crate::atlas::Cube { n };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };
+        for along in [|q: V3| q.x, |q: V3| q.y, |q: V3| q.z] {
+            let side: Vec<f32> = (0..cube.len()).map(|i| along(cube.dir(i))).collect();
+            let small = crate::atlas::Cube { n: n / 4 };
+            let a = Atlas {
+                t: 0.0, cube, height: side.clone(), water: vec![], biome: vec![], coast: side.iter().map(|x| x * 6371.0).collect(), rivers: vec![],
+                color: side.iter().map(|&x| if x > 0.0 { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(),
+                wash: (0..small.len()).map(|i| if along(small.dir(i)) > 0.0 { [250, 120, 40, 0] } else { [168, 196, 194, 0] }).collect(),
+            };
+            let p = Arc::new(Pictures::new(&a));
+            for kind in [Kind::Satellite, Kind::Fantasy] {
+                for proj in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
+                    let (w, h) = (640u32, 400u32);
+                    let view = View { kind: proj, lon: 40.0, lat: if proj == Projection::Globe { 25.0 } else { 0.0 }, zoom: 1.0 };
+                    let px = offscreen::view(p.clone(), kind, view, show, w, h).unwrap();
+                    let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+                    let (mut seen, mut wrong) = (0, 0);
+                    for k in 0..w * h {
+                        let (x, y) = ((k % w) as f32 + 0.5, (k / w) as f32 + 0.5);
+                        let Some(q) = view.unproject(r, Pos2::new(x, y)) else { continue };
+                        // Leave out the shore, the frame of the map and the dark side of the globe.
+                        let lit = proj != Projection::Globe || q.dot(view.axes().2) > 0.75;
+                        // The paint of a flat fantasy map runs out before the poles.
+                        let bare = kind == Kind::Fantasy && proj != Projection::Globe && q.y.abs() > 0.97;
+                        if along(q).abs() < 0.12 || !lit || bare || !(24.0..616.0).contains(&x) || !(52.0..348.0).contains(&y) {
+                            continue;
+                        }
+                        seen += 1;
+                        let c = &px[k as usize * 4..];
+                        // Land is orange in both. The sea is blue from orbit and greyish on paper.
+                        let land = c[0] as i32 - c[2] as i32 > if kind == Kind::Satellite { 0 } else { 110 };
+                        wrong += (land != (along(q) > 0.0)) as u32;
+                    }
+                    assert!(seen > 20_000 && wrong < seen / 100, "{kind:?} {proj:?}: {wrong} of {seen} pixels are wrong");
+                }
+            }
+        }
+    }
+
+    fn layer_picture(frame: &Frame, layer: usize, view: View, show: Overlays, w: u32, h: u32) -> Option<Vec<u8>> {
+        let scene = Arc::new(Painter::default().scene(frame, &crate::layers::LAYERS[layer]));
+        let (dev, queue) = card()?;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut gpu = Gpu::new(dev, format);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        Draw { scene, view, rect: r, show, pick: None, finished: None, panel: r.size() }.upload(&mut gpu, dev, queue, 1.0);
+        Some(render(&gpu, dev, queue, format, w, h))
+    }
+
+    /// Lines were once wider wherever the projection stretches the ground, such as shores towards the poles of the rectangular map.
+    #[test]
+    fn lines_are_as_wide_in_every_projection() {
+        if card().is_none() {
+            return;
+        }
+        let (w, h) = (1280u32, 720u32);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        // Mean width of a line in pixels, from how much of each pixel near it is covered.
+        let width = |view: &View, line: &[V3], ink: &dyn Fn(usize) -> f32| {
+            let at: Vec<Pos2> = line.iter().map(|&q| view.project(r, q).unwrap()).collect();
+            let long: f32 = at.windows(2).map(|p| p[0].distance(p[1])).sum();
+            let mut near = std::collections::HashSet::new();
+            for p in at {
+                for (dx, dy) in (-4..5).flat_map(|x| (-4..5).map(move |y| (x, y))) {
+                    let (x, y) = (p.x as i32 + dx, p.y as i32 + dy);
+                    if p.distance(Pos2::new(x as f32 + 0.5, y as f32 + 0.5)) < 3.5 && (0..w as i32).contains(&x) && (0..h as i32).contains(&y) {
+                        near.insert(y as usize * w as usize + x as usize);
+                    }
+                }
+            }
+            near.iter().map(|&k| ink(k)).sum::<f32>() / long
+        };
+        let views = [(Projection::Globe, 25.0, 1.0), (Projection::Equirect, 0.0, 1.0), (Projection::Mollweide, 0.0, 1.0)].map(|(kind, lat, zoom)| View { kind, lon: 0.0, lat, zoom });
+        let bright = |px: &[u8], k: usize| (0.30 * px[k * 4] as f32 + 0.59 * px[k * 4 + 1] as f32 + 0.11 * px[k * 4 + 2] as f32) / 255.0;
+        let even = |what: &str, all: &[(String, f32)]| {
+            let mean = all.iter().map(|x| x.1).sum::<f32>() / all.len() as f32;
+            assert!(mean > 0.5 && all.iter().all(|x| (x.1 / mean - 1.0).abs() < 0.2), "{what} differ in width: {all:.2?}");
+        };
+
+        // Shores of round islands on the fantasy map.
+        let isles = [(0.0, 0.0), (58.0, 0.0), (-20.0, 35.0), (52.0, 100.0), (-55.0, -110.0)].map(|(a, b)| V3::from_lat_lon(a, b));
+        let radius = 0.2f32;
+        let cube = crate::atlas::Cube { n: 512 };
+        let coast: Vec<f32> = (0..cube.len()).map(|i| isles.iter().map(|m| radius - m.dot(cube.dir(i)).clamp(-1.0, 1.0).acos()).fold(-0.11, f32::max) * 6371.0).collect();
+        let a = Atlas {
+            t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], color: vec![[90; 4]; cube.len()],
+            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube { n: 128 }.len()], coast,
+        };
+        let p = Arc::new(Pictures::new(&a));
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };
+        let mut all = vec![];
+        for view in views {
+            let px = offscreen::view(p.clone(), Kind::Fantasy, view, show, w, h).unwrap();
+            for (i, m) in isles.iter().enumerate().filter(|m| view.kind != Projection::Globe || m.1.dot(view.axes().2) > 0.6) {
+                let (e, n) = m.east_north();
+                let shore: Vec<V3> = (0..=900).map(|k| (k as f32 * 0.4).to_radians()).map(|t| *m * radius.cos() + (e * t.cos() + n * t.sin()) * radius.sin()).collect();
+                all.push((format!("{:?} {i}", view.kind), width(&view, &shore, &|k| ((0.62 - bright(&px, k)) / 0.45).clamp(0.0, 1.0))));
+            }
+        }
+        even("shores", &all);
+
+        // Lines of latitude and longitude on a layer.
+        let frame = simple_planet(|_| -3.0);
+        let mut all = vec![];
+        for view in views {
+            let [with, without] = [true, false].map(|graticule| layer_picture(&frame, 0, view, Overlays { graticule, ..show }, w, h).unwrap());
+            let ink = |k: usize| (bright(&with, k) - bright(&without, k)).abs() / (0.28 * (0.875 - bright(&without, k)));
+            let line = |f: &dyn Fn(f32) -> (f32, f32)| (0..=600).map(|k| f(k as f32 / 600.0)).map(|(a, b)| V3::from_lat_lon(a, b)).collect::<Vec<_>>();
+            for (name, l) in [
+                ("30 E near the equator", line(&|x| (3.0 + 24.0 * x, 30.0))),
+                ("30 E farther north", line(&|x| (33.0 + 24.0 * x, 30.0))),
+                ("30 N", line(&|x| (30.0, 3.0 + 24.0 * x))),
+                ("60 N", line(&|x| (60.0, 3.0 + 24.0 * x))),
+            ] {
+                all.push((format!("{:?} {name}", view.kind), width(&view, &l, &ink)));
+            }
+        }
+        even("lines of latitude and longitude", &all);
+    }
+
+    /// Decorative relief of 150 m once drew ponds on every low plain and bare islands in every shallow sea.
+    #[test]
+    fn decoration_does_not_turn_land_into_water() {
+        // One half a plain 60 m high under plants, the other a sea 60 m deep.
+        draws_land_and_sea(|p| if p.x > 0.0 { 0.06 } else { -0.06 });
+    }
+
+    /// A steep slope once carried on past the next cell. Shelves beside the deep sea grew bare islands and
+    /// plains beside mountains filled with water.
+    #[test]
+    fn slopes_do_not_turn_land_into_water() {
+        draws_land_and_sea(|p| match (p.x > 0.0, (p.z * 6.0).sin() > 0.0) {
+            (true, true) => 3.0,
+            (true, false) => 0.02,
+            (false, true) => -4.0,
+            (false, false) => -0.02,
+        });
+    }
+
+    /// Draw a planet with land where x > 0 and sea elsewhere, and check the colour of every pixel off the coast.
+    fn draws_land_and_sea(height: impl Fn(V3) -> f32) {
+        let frame = simple_planet(height);
+        let scene = Painter::default().scene(&frame, &crate::layers::LAYERS[0]);
+        let g = &frame.grid;
+        let shore = (0..g.n).filter(|&i| g.pos[i].x <= 0.0 && g.nb(i).iter().any(|&j| g.pos[j as usize].x > 0.0));
+        assert!(shore.into_iter().all(|i| scene.cells[i].veg > 200.0), "plants stop short of the shore");
+        let Some(px) = photo(&frame, 0, false, false) else { return };
+        let off: Vec<_> = px.iter().filter(|(q, _)| q.x.abs() > 0.05).collect();
+        let wrong = off.iter().filter(|(q, c)| (c[2] > c[0]) != (q.x < 0.0)).count();
+        assert!(off.len() > 50_000 && wrong == 0, "{wrong} of {} pixels show land as water or water as land", off.len());
+    }
+
+    /// Wherever the decorated height of a shallow sea came close to zero, a coastline was drawn.
+    #[test]
+    fn shallow_seas_have_no_coastlines_of_their_own() {
+        let frame = simple_planet(|p| if p.x > 0.0 { 0.3 } else { -0.004 });
+        let layer = crate::layers::LAYERS.iter().position(|l| l.name == "Precipitation").unwrap();
+        let (Some(with), Some(without)) = (photo(&frame, layer, false, true), photo(&frame, layer, false, false)) else { return };
+        let drawn = |on: &dyn Fn(f32) -> bool| with.iter().zip(&without).filter(|(a, b)| on(a.0.x) && a.1 != b.1).count();
+        let (sea, shore) = (drawn(&|x| x < -0.06), drawn(&|x| x.abs() < 0.06));
+        assert!(sea == 0 && shore > 200, "{sea} pixels of coastline far out at sea, {shore} on the coast");
+    }
+
+    /// Rivers were once drawn straight across lakes. They must end at the shore and go on from the outlet.
+    #[test]
+    fn river_lines_stop_at_lakes() {
+        let mut frame = simple_planet(|p| if p.x > 0.9 { 0.1 } else { 0.3 });
+        let g = frame.grid.clone();
+        frame.f[F::Lake as usize] = g.pos.iter().map(|p| if p.x > 0.9 { 0.1 } else { 0.0 }).collect();
+        frame.f[F::River as usize].fill(3.0);
+        let (Some(with), Some(without)) = (photo(&frame, 0, true, false), photo(&frame, 0, false, false)) else { return };
+        let changed = |on: &dyn Fn(f32) -> bool| {
+            let here: Vec<bool> = with.iter().zip(&without).filter(|(a, _)| on(a.0.x)).map(|(a, b)| a.1 != b.1).collect();
+            here.iter().filter(|&&c| c).count() as f32 / here.len() as f32
+        };
+        let (lake, land) = (changed(&|x| x > 0.93), changed(&|x| x < 0.87));
+        assert!(lake == 0.0 && land > 0.05, "river lines cover {lake} of the lake and {land} of the land");
+    }
+
+    /// Mild, green land where x > 0 and nothing else going on.
+    fn simple_planet(height: impl Fn(V3) -> f32) -> Frame {
+        let sim = crate::planet::Sim::new(crate::params::Params { level: 5, ..Default::default() });
+        let mut frame = Frame::of(&sim);
+        let g = frame.grid.clone();
+        frame.f[F::Z as usize] = g.pos.iter().map(|&p| height(p)).collect();
+        for (field, land, water) in [(F::Veg, 1.0, 0.0), (F::Temp, 15.0, 15.0), (F::Precip, 1.0, 1.0)] {
+            frame.f[field as usize] = g.pos.iter().map(|p| if p.x > 0.0 { land } else { water }).collect();
+        }
+        for field in [F::Ice, F::Lake, F::Volc, F::Strain, F::Imp, F::River, F::Wood] {
+            frame.f[field as usize].fill(0.0);
+        }
+        frame.marks.fill(0);
+        frame
+    }
+
+    /// The colour of each point on a map in natural colours. None without a graphics adapter.
+    /// A map in the colours of a layer.
+    fn photo(frame: &Frame, layer: usize, rivers: bool, coast: bool) -> Option<Vec<(V3, [u8; 3])>> {
+        let (w, h) = (640u32, 400u32);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        let view = View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 };
+        let show = Overlays { boundaries: false, rivers, graticule: false, coast, detail: true, relief: 1.0, clouds: false };
+        let px = layer_picture(frame, layer, view, show, w, h)?;
+        let at = |k: u32| view.unproject(r, Pos2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5));
+        Some((0..w * h).filter_map(|k| at(k).map(|q| (q, px[k as usize * 4..][..3].try_into().unwrap()))).collect())
     }
 }

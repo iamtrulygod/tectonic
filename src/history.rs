@@ -68,8 +68,12 @@ pub enum F {
     Sand,
     /// How much warmer a place is for what its ground and sky do with sunlight, C.
     Warmth,
+    /// How far the warmest month lies above the yearly mean, C.
+    Swing,
+    /// Share of the year's rain that falls in the warmer half.
+    Summer,
 }
-pub const NFIELD: usize = 43;
+pub const NFIELD: usize = 45;
 /// Water shallower than this, km, is not drawn as a lake.
 const LAKE: f32 = 0.004;
 /// Set in `marks` where dry land or a lake lies below sea level.
@@ -98,6 +102,15 @@ impl Frame {
         // The map shows the water that lasts, not what a single step happened to leave.
         let sea = |i: usize| c[i].lasting_water().map_or(s.sea[i], |w| w.0);
         let lake = |i: usize| if sea(i) { 0.0 } else { c[i].lasting_water().map_or(s.lake[i], |w| w.1) };
+        // Land that is under water for this step only still has the plants of the land around it. It was once shown bare.
+        let wet = |i: usize| s.sea[i] || s.lake[i] > 0.002;
+        let plants = |i: usize, of: &dyn Fn(usize) -> f32| {
+            if !wet(i) || sea(i) || lake(i) > 0.0 {
+                return of(i);
+            }
+            let (sum, n) = s.g.nb(i).iter().map(|&j| j as usize).filter(|&j| !wet(j)).fold((0.0, 0.0), |t, j| (t.0 + of(j), t.1 + 1.0));
+            if n > 0.0 { sum / n } else { of(i) }
+        };
         let height = |i: usize| if sea(i) { (s.z[i] - sl).min(-0.004) } else { s.z[i] - sl };
         let get = |k: usize| -> Vec<f32> {
             let g = |f: &(dyn Fn(usize) -> f32 + Sync)| (0..s.g.n).map(f).collect::<Vec<f32>>();
@@ -123,14 +136,14 @@ impl Frame {
                 x if x == F::River as usize => g(&|i| if s.sea[i] { 0.0 } else { (1.0 + s.discharge[i]).log10() }),
                 x if x == F::Erosion as usize => g(&|i| s.erosion[i] * 1000.0),
                 x if x == F::Ice as usize => g(&|i| s.ice[i]),
-                x if x == F::Veg as usize => g(&|i| s.veg[i]),
+                x if x == F::Veg as usize => g(&|i| plants(i, &|j| s.veg[j])),
                 x if x == F::Volc as usize => g(&|i| c[i].volc),
                 x if x == F::Strain as usize => g(&|i| c[i].strain),
                 x if x == F::Imp as usize => g(&|i| c[i].imp),
                 x if x == F::Weak as usize => g(&|i| c[i].weak),
                 x if x == F::Lake as usize => g(&lake),
                 x if x == F::Evap as usize => g(&|i| s.evap[i]),
-                x if x == F::Wood as usize => g(&|i| s.cover[i].wood),
+                x if x == F::Wood as usize => g(&|i| plants(i, &|j| s.cover[j].wood)),
                 x if x == F::WindE as usize => g(&|i| s.wind[i].dot(s.g.pos[i].east_north().0)),
                 x if x == F::WindN as usize => g(&|i| s.wind[i].dot(s.g.pos[i].east_north().1)),
                 x if x == F::Snow as usize => g(&|i| s.snow[i]),
@@ -143,6 +156,8 @@ impl Frame {
                 x if x == F::Swamp as usize => g(&|i| s.swamp[i]),
                 x if x == F::Delta as usize => g(&|i| s.delta[i]),
                 x if x == F::Warmth as usize => g(&|i| s.out_of_place(i)),
+                x if x == F::Swing as usize => g(&|i| s.swing[i]),
+                x if x == F::Summer as usize => g(&|i| s.warm_rain(i)),
                 x if x == F::Peak as usize => g(&|i| s.summer_flow[i].max(1.0 - s.summer_flow[i])),
                 _ => g(&|i| s.melt[i]),
             }
@@ -593,6 +608,22 @@ mod tests {
         assert!(blinks > 100 && lakes > 300, "too few to tell: {blinks} blinks, {lakes} lake cells");
         assert!(4 * still < blinks, "{still} of {blinks} blinks reach the map");
         assert!((0.5..1.6).contains(&(kept as f32 / lakes as f32)), "the map shows {kept} lake cells of {lakes}");
+    }
+    /// Coasts right at sea level were shown as bare strips whenever the last step had flooded them.
+    #[test]
+    fn a_flood_of_one_step_leaves_no_bare_ground_on_the_map() {
+        let mut s = Sim::new(Params { level: 4, seed: 7, t_start: -60.0, crust0: 1.0, water0: 0.2, impact_flux: 0.0, ..Default::default() });
+        s.clim.log_o2 = 0.0;
+        for _ in 0..12 {
+            s.step();
+        }
+        let f = Frame::of(&s);
+        let green = |i: usize| f.land(i) && f.get(F::Lake, i) == 0.0 && f.get(F::Veg, i) > 0.5;
+        let i = (0..s.g.n).find(|&i| green(i) && !s.sea[i] && s.g.nb(i).iter().all(|&j| green(j as usize) && !s.sea[j as usize])).expect("no green land");
+        (s.sea[i], s.veg[i], s.cover[i]) = (true, 0.0, Default::default());
+        let after = Frame::of(&s);
+        assert!(after.land(i), "the map should go on showing land");
+        assert!(after.get(F::Veg, i) > 0.4, "the map shows {} of the ground under plants, {} before the flood", after.get(F::Veg, i), f.get(F::Veg, i));
     }
     /// Lake cells and blinks in 150 steps of the planet, then on its map.
     fn lasting_water(seed: u64) -> [u32; 4] {

@@ -22,6 +22,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | One balance of forces for monsoons, and steeper rain | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Where each column stands is looked up once a step | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | A finer finish: the last 100 million years on cells half as wide | 145 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
+| Biomes, the satellite view and the fantasy map | 163 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 
 ## Whole histories
 
@@ -37,6 +38,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | One balance of forces for monsoons, and steeper rain | 14.4 | 413 | 5 | 33 | 1.09 | 0.82 | 8 | 35 | 62 | 84 |
 | Where each column stands is looked up once a step | – | – | – | – | – | – | – | – | – | – |
 | A finer finish: the last 100 million years on cells half as wide | – | – | – | – | – | – | – | – | – | – |
+| Biomes, the satellite view and the fantasy map | – | – | – | – | – | – | – | – | – | – |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -56,6 +58,9 @@ the land stands 570 m high on average (650 before, 800 on Earth), and grass in p
 
 Of these only the height of the land and the ice differ by more than a tenth. In the last 20 million years alone the two had drifted further apart: 368 and 332 ppm of CO₂, 72 and 60 m/Myr of erosion, 40 and 47% forest.
 One planet cannot tell how much of that is chance. Those 100 million years took 3.6 times as long (two threads, on a busy computer).
+
+**Biomes and the two views** change nothing in the physics. On the map of the Earth 19 of 30 places get a fitting biome. The rest are errors of the climate, not of the rules:
+43 real places with their real climate all get the right one.
 
 ## Slow tests
 

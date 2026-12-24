@@ -1,0 +1,1073 @@
+//! The finished planet in far more detail than its grid. Height, water and colour are worked out once, on six square pictures
+//! that wrap the globe, and the satellite view and the fantasy map are drawn from them.
+//!
+//! What the simulation knows stays as it is: how high each cell lies, whether it is land, its climate, plants and rivers. What lies between is
+//! made up to fit. Coasts are fractal, and more ragged where ice and mountains made them so. Then water runs over the land, gathers into
+//! rivers and digs valleys, while each cell keeps its mean height. Canyons get the depth and width that the simulation has for them, the sea comes
+//! into the troughs that ice dug below it, deltas grow at river mouths, and swamps fill the wettest ground, each as large as the simulation says.
+use crate::biome::{Biome, Site};
+use crate::grid::{Grid, R_EARTH};
+use crate::history::{Frame, F};
+use crate::math::*;
+use rayon::prelude::*;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
+
+/// Pixels along the edge of a face: some 8 km each.
+pub const SIZE: usize = 1536;
+pub(crate) const NONE: u32 = u32::MAX;
+/// Distance to the shore is known up to this, km. Also in views.wgsl.
+pub const FAR: f32 = 700.0;
+
+/// Six faces of a cube, in the order and with the axes that graphics cards use.
+#[derive(Clone, Copy)]
+pub struct Cube {
+    pub n: usize,
+}
+impl Cube {
+    pub fn len(&self) -> usize {
+        6 * self.n * self.n
+    }
+    /// `u` and `v` run from -1 to 1 across a face. Beyond that lies the next face.
+    fn face(f: usize, u: f32, v: f32) -> V3 {
+        match f {
+            0 => v3(1.0, -v, -u),
+            1 => v3(-1.0, -v, u),
+            2 => v3(u, 1.0, v),
+            3 => v3(u, -1.0, -v),
+            4 => v3(u, -v, 1.0),
+            _ => v3(-u, -v, -1.0),
+        }
+    }
+    fn split(&self, i: usize) -> (usize, i32, i32) {
+        let n = self.n;
+        (i / (n * n), (i % n) as i32, (i / n % n) as i32)
+    }
+    fn beside(&self, f: usize, x: i32, y: i32) -> V3 {
+        let at = |x: i32| (x as f32 + 0.5) / self.n as f32 * 2.0 - 1.0;
+        Cube::face(f, at(x), at(y))
+    }
+    pub fn dir(&self, i: usize) -> V3 {
+        let (f, x, y) = self.split(i);
+        self.beside(f, x, y).norm()
+    }
+    /// Face, and place on it from -1 to 1.
+    fn find(q: V3) -> (usize, f32, f32) {
+        let (ax, ay, az) = (q.x.abs(), q.y.abs(), q.z.abs());
+        if ax >= ay && ax >= az {
+            if q.x > 0.0 { (0, -q.z / ax, -q.y / ax) } else { (1, q.z / ax, -q.y / ax) }
+        } else if ay >= az {
+            if q.y > 0.0 { (2, q.x / ay, q.z / ay) } else { (3, q.x / ay, -q.z / ay) }
+        } else if q.z > 0.0 {
+            (4, q.x / az, -q.y / az)
+        } else {
+            (5, -q.x / az, -q.y / az)
+        }
+    }
+    /// km^2. Pixels shrink towards the corners of a face.
+    pub fn area(&self, i: usize) -> f32 {
+        let q = self.dir(i);
+        (2.0 / self.n as f32 * R_EARTH).powi(2) * q.x.abs().max(q.y.abs()).max(q.z.abs()).powi(3)
+    }
+    pub fn at(&self, q: V3) -> usize {
+        let (f, u, v) = Cube::find(q);
+        let k = |u: f32| (((u + 1.0) * 0.5 * self.n as f32) as usize).min(self.n - 1);
+        (f * self.n + k(v)) * self.n + k(u)
+    }
+    /// The pixel a step away, on the next face if need be.
+    pub fn step(&self, i: usize, dx: i32, dy: i32) -> usize {
+        let (f, x, y) = self.split(i);
+        let (x, y, n) = (x + dx, y + dy, self.n as i32);
+        if x >= 0 && y >= 0 && x < n && y < n { (f * self.n + y as usize) * self.n + x as usize } else { self.at(self.beside(f, x, y)) }
+    }
+    /// A value between pixels.
+    pub fn read(&self, v: &[f32], q: V3) -> f32 {
+        let (f, a, b) = Cube::find(q);
+        let k = |u: f32| (u + 1.0) * 0.5 * self.n as f32 - 0.5;
+        let (a, b) = (k(a), k(b));
+        let (x, y) = (a.floor(), b.floor());
+        let n = self.n as i32;
+        let get = |x: i32, y: i32| {
+            if x >= 0 && y >= 0 && x < n && y < n { v[(f * self.n + y as usize) * self.n + x as usize] } else { v[self.at(self.beside(f, x, y))] }
+        };
+        let (x, y, s, t) = (x as i32, y as i32, a - x, b - y);
+        lerp(lerp(get(x, y), get(x + 1, y), s), lerp(get(x, y + 1), get(x + 1, y + 1), s), t)
+    }
+}
+const EIGHT: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+
+/// `fbm` with each layer turned against the last. Else the lattice of the noise shows as boxes along the axes.
+fn fractal(p: V3, seed: u32, octaves: u32) -> f32 {
+    const TURN: M3 = M3([v3(0.0, 0.8, 0.6), v3(-0.8, 0.36, -0.48), v3(-0.6, -0.48, 0.64)]);
+    let (mut q, mut amp, mut sum) = (TURN.mul(p), 1.0, 0.0);
+    for o in 0..octaves {
+        sum += fbm(q, seed + o * 131, 1) * amp;
+        q = TURN.mul(q) * 2.0;
+        amp *= 0.5;
+    }
+    sum
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(u8)]
+pub enum Water {
+    Land,
+    Sea,
+    Lake,
+}
+
+/// A river from its mouth to its source.
+pub struct River {
+    pub path: Vec<V3>,
+    /// Water, km^3/yr, at each point. None where a lake or ice lies.
+    pub flow: Vec<f32>,
+}
+
+pub struct Atlas {
+    pub t: f32,
+    pub cube: Cube,
+    /// Height above the sea, km; the surface of lakes, the bottom of the sea.
+    pub height: Vec<f32>,
+    pub water: Vec<Water>,
+    /// Distance to the nearest shore of sea or lake, km, positive on land.
+    pub coast: Vec<f32>,
+    /// What kind of country each pixel is, as a `Biome`.
+    pub biome: Vec<u8>,
+    /// What a camera in orbit sees, sRGB. The last value is how much it shines: 255 for water.
+    pub color: Vec<[u8; 4]>,
+    /// Watercolours of the fantasy map, as what they leave of the paper's light, on a cube a quarter as fine. The last value is the share of sky under clouds.
+    pub wash: Vec<[u8; 4]>,
+    pub rivers: Vec<River>,
+}
+
+/// Where the land is, in one bit for each pixel. Lakes count as land.
+pub struct Outline {
+    cube: Cube,
+    bits: Vec<u64>,
+}
+impl Outline {
+    pub fn land(&self, q: V3) -> bool {
+        let i = self.cube.at(q);
+        self.bits[i / 64] >> (i % 64) & 1 == 1
+    }
+}
+impl Atlas {
+    pub fn outline(&self) -> Outline {
+        Outline { cube: self.cube, bits: self.water.chunks(64).map(|c| c.iter().enumerate().fold(0, |b, (k, w)| b | ((*w != Water::Sea) as u64) << k)).collect() }
+    }
+}
+
+/// What the picture takes from the grid.
+struct Ground<'a> {
+    f: &'a Frame,
+    g: &'a Grid,
+    /// 1 well inside land, -1 out at sea.
+    shore: Vec<f32>,
+    land: Vec<bool>,
+    /// How ragged a coast is, and how rugged the ground, km.
+    ragged: Vec<f32>,
+    rugged: Vec<f32>,
+    /// For each cell on land the nearest at sea, and the other way round.
+    across: Vec<u32>,
+}
+/// The three cells around a pixel, with their shares.
+#[derive(Clone, Copy, Default)]
+struct Spot {
+    id: [u32; 3],
+    w: [f32; 3],
+}
+impl Spot {
+    fn mix(&self, v: impl Fn(usize) -> f32) -> f32 {
+        (0..3).map(|k| v(self.id[k] as usize) * self.w[k]).sum()
+    }
+    /// The same over some of the cells only.
+    fn mix_of(&self, on: impl Fn(usize) -> bool, v: impl Fn(usize) -> f32) -> f32 {
+        let (s, w) = (0..3).filter(|&k| on(self.id[k] as usize)).fold((0.0, 0.0), |t, k| (t.0 + v(self.id[k] as usize) * self.w[k], t.1 + self.w[k]));
+        if w > 0.0 { s / w } else { 0.0 }
+    }
+}
+
+impl<'a> Ground<'a> {
+    fn new(f: &'a Frame) -> Ground<'a> {
+        let g = &*f.grid;
+        let land: Vec<bool> = (0..g.n).map(|i| f.land(i)).collect();
+        let around = |i: usize, v: &dyn Fn(usize) -> f32| g.nb(i).iter().map(|&j| v(j as usize)).sum::<f32>() / g.nn[i] as f32;
+        let sign = |i: usize| if land[i] { 1.0 } else { -1.0 };
+        let shore = (0..g.n).map(|i| sign(i) * (0.55 + 0.45 * sign(i) * around(i, &sign)).max(0.2)).collect();
+        let z = |i: usize| f.get(F::Z, i).max(-0.3);
+        let rugged: Vec<f32> = (0..g.n).map(|i| around(i, &|j| (z(j) - z(i)).abs()) * 0.55 + f.get(F::Valley, i) * 0.45 + 0.02).collect();
+        let ragged = (0..g.n)
+            .map(|i| {
+                let iced = sat(f.get(F::Fjord, i) * 4.0 + f.get(F::Dug, i) * 3.0);
+                let soft = sat(f.get(F::Delta, i) * 2.0 + (f.get(F::Sand, i) - 0.3).max(0.0));
+                0.35 + 0.65 * iced + 0.5 * sat(rugged[i]) - 0.2 * soft
+            })
+            .collect();
+        let mut across = vec![NONE; g.n];
+        let mut edge: Vec<u32> = vec![];
+        for i in 0..g.n {
+            if let Some(&j) = g.nb(i).iter().find(|&&j| land[j as usize] != land[i]) {
+                across[i] = j;
+                edge.push(i as u32);
+            }
+        }
+        while !edge.is_empty() {
+            let mut next = vec![];
+            for i in edge {
+                for &j in g.nb(i as usize) {
+                    if across[j as usize] == NONE {
+                        across[j as usize] = across[i as usize];
+                        next.push(j);
+                    }
+                }
+            }
+            edge = next;
+        }
+        Ground { f, g, shore, land, ragged, rugged, across }
+    }
+    fn spot(&self, q: V3, seed: u32) -> Spot {
+        // Bend the grid's straight lines.
+        let cell = self.g.dx / R_EARTH;
+        let x = q * (0.45 / cell);
+        let bend = v3(fractal(x, seed + 1, 4), fractal(x, seed + 2, 4), fractal(x, seed + 3, 4));
+        let (id, w) = self.g.bary((q + bend * (cell * 0.75)).norm());
+        let w = w.map(|w| w * w * (3.0 - 2.0 * w));
+        let sum: f32 = w.iter().sum();
+        Spot { id, w: w.map(|x| x / sum) }
+    }
+    /// Height before water shaped it, and what covers it.
+    fn lie(&self, q: V3, s: &Spot, seed: u32) -> (f32, Water) {
+        let cell = self.g.dx / R_EARTH;
+        let f = self.f;
+        let octaves = 6;
+        let edge = s.mix(|i| self.shore[i]);
+        let rough = fractal(q * (0.9 / cell), seed + 11, octaves);
+        let edge = edge + rough * 1.5 * s.mix(|i| self.ragged[i]) * (1.0 - edge * edge).max(0.0).sqrt();
+        let z = |i: usize| f.get(F::Z, i);
+        if edge <= 0.0 {
+            let deep = s.mix_of(|i| !self.land[i], z).min(-0.004);
+            let hills = fractal(q * (1.6 / cell), seed + 23, 5) * 0.35 * smooth(0.3, 3.0, -deep);
+            return ((deep * sat(-edge * 1.6).powf(1.3) + hills * sat(-edge * 2.0)).min(-0.003), Water::Sea);
+        }
+        let full = |i: usize| f.get(F::Lake, i) > 0.004 && self.land[i];
+        if s.mix(|i| full(i) as u8 as f32) + rough * 0.3 > 0.42 {
+            if let Some(level) = (0..3).map(|k| s.id[k] as usize).find(|&i| full(i)).map(|i| z(i) + f.get(F::Lake, i)) {
+                return (level.max(0.002), Water::Lake);
+            }
+        }
+        let high = s.mix_of(|i| self.land[i], z).max(0.01);
+        // Ridges: noise folded over at its middle.
+        let folds = 0.55 - 2.2 * fractal(q * (0.8 / cell), seed + 37, octaves).abs();
+        let bumps = fractal(q * (2.4 / cell), seed + 41, 5);
+        let hills = s.mix(|i| self.rugged[i]) * (folds * 0.8 + bumps * 0.7);
+        ((high * sat(edge * 1.7).powf(0.8) + hills * sat(edge * 2.0)).max(0.003), Water::Land)
+    }
+}
+
+/// How water leaves each pixel, in an order in which every pixel comes after the one it drains to.
+struct Drains {
+    order: Vec<u32>,
+    to: Vec<u32>,
+}
+/// Fill the land from the sea inwards, always at the lowest rim (Barnes et al. 2014).
+fn drain(c: Cube, h: &[f32], water: &[Water], sinks: &[u32]) -> Drains {
+    let mut to = vec![NONE; c.len()];
+    let mut seen: Vec<bool> = water.iter().map(|&w| w == Water::Sea).collect();
+    let mut order = Vec::with_capacity(c.len() / 2);
+    let key = |z: f32| (z * 1e5) as i32;
+    let mut edge: BinaryHeap<Reverse<(i32, u32)>> = BinaryHeap::new();
+    for &i in sinks {
+        if !seen[i as usize] {
+            seen[i as usize] = true;
+            edge.push(Reverse((key(h[i as usize]), i)));
+        }
+    }
+    let shores: Vec<(u32, u32)> = (0..c.len())
+        .into_par_iter()
+        .filter(|&i| water[i] != Water::Sea)
+        .filter_map(|i| EIGHT.iter().map(|&(x, y)| c.step(i, x, y)).find(|&j| water[j] == Water::Sea).map(|j| (i as u32, j as u32)))
+        .collect();
+    for (i, j) in shores {
+        if !seen[i as usize] {
+            seen[i as usize] = true;
+            to[i as usize] = j;
+            edge.push(Reverse((key(h[i as usize]), i)));
+        }
+    }
+    while let Some(Reverse((z, i))) = edge.pop() {
+        order.push(i);
+        for (x, y) in EIGHT {
+            let j = c.step(i as usize, x, y);
+            if !seen[j] {
+                seen[j] = true;
+                to[j] = i;
+                edge.push(Reverse((key(h[j]).max(z + 1), j as u32)));
+            }
+        }
+    }
+    Drains { order, to }
+}
+
+impl Atlas {
+    /// `done` hears how far the work is, 0..1.
+    pub fn new(f: &Frame, n: usize, seed: u64, done: impl Fn(f32) + Sync) -> Atlas {
+        let cube = Cube { n };
+        let ground = Ground::new(f);
+        let g = &*f.grid;
+        let seed = (seed as u32).wrapping_mul(2654435761) >> 8;
+        let spots: Vec<Spot> = (0..cube.len()).into_par_iter().map(|i| ground.spot(cube.dir(i), seed)).collect();
+        done(0.15);
+        let (mut height, mut water): (Vec<f32>, Vec<Water>) = (0..cube.len()).into_par_iter().map(|i| ground.lie(cube.dir(i), &spots[i], seed)).unzip();
+        done(0.3);
+
+        // Rivers. Follow the simulated ones where they run, so dig a shallow bed for them first.
+        let size = |i: usize| cube.area(i);
+        for i in (0..g.n).filter(|&i| ground.land[i] && f.get(F::River, i) > 0.5) {
+            let to = (f.marks[i] >> 4) as usize;
+            if to < g.nn[i] as usize {
+                let (a, b) = (g.pos[i], g.pos[g.nb(i)[to] as usize]);
+                let steps = (g.dx / (2.0 / n as f32 * R_EARTH) * 1.5) as usize + 1;
+                for k in 0..=steps {
+                    let p = a + (b - a) * (k as f32 / steps as f32);
+                    let x = p * (1.1 * R_EARTH / g.dx);
+                    let p = p + v3(fractal(x, seed + 51, 4), fractal(x, seed + 52, 4), fractal(x, seed + 53, 4)) * (0.5 * g.dx / R_EARTH);
+                    let j = cube.at(p.norm());
+                    if water[j] == Water::Land {
+                        height[j] = (height[j] * 0.6).max(0.003);
+                    }
+                }
+            }
+        }
+        // Water in dry basins goes nowhere.
+        let sinks: Vec<u32> = (0..g.n).filter(|&i| ground.land[i] && (f.marks[i] >> 4) > 5).map(|i| cube.at(g.pos[i]) as u32).collect();
+        let nearest: Vec<u32> = (0..cube.len()).into_par_iter().map(|i| g.nearest(cube.dir(i))).collect();
+        let mean = |h: &[f32], water: &[Water]| {
+            let mut m = vec![(0f64, 0f64); g.n];
+            for i in (0..h.len()).filter(|&i| water[i] == Water::Land) {
+                let c = &mut m[nearest[i] as usize];
+                (c.0, c.1) = (c.0 + (h[i] * size(i)) as f64, c.1 + size(i) as f64);
+            }
+            m.into_iter().map(|(h, a)| if a > 0.0 { (h / a) as f32 } else { f32::NAN }).collect::<Vec<f32>>()
+        };
+        let rain: Vec<f32> = (0..g.n).map(|i| (f.get(F::Precip, i) - f.get(F::Evap, i)).max(0.0) + 0.003).collect();
+        let first: Vec<f32> = mean(&height, &water);
+        let mut flow = vec![0f32; 0];
+        let mut drains = Drains { order: vec![], to: vec![] };
+        const ROUNDS: usize = 4;
+        for round in 0..ROUNDS {
+            drains = drain(cube, &height, &water, &sinks);
+            let Drains { order, to } = &drains;
+            flow = (0..cube.len()).into_par_iter().map(|i| if water[i] == Water::Sea { 0.0 } else { rain[nearest[i] as usize] * size(i) * 1e-3 }).collect();
+            for &i in order.iter().rev() {
+                let j = to[i as usize];
+                if j != NONE && water[j as usize] != Water::Sea {
+                    flow[j as usize] += flow[i as usize];
+                }
+            }
+            // Rivers cut down towards the level of the ground they run to, the faster the more water they carry (Braun and Willett 2013).
+            for &i in order {
+                let (i, j) = (i as usize, to[i as usize]);
+                if j == NONE || water[i] == Water::Lake {
+                    continue;
+                }
+                let j = j as usize;
+                let far = (cube.dir(i) - cube.dir(j)).len() * R_EARTH;
+                let k = 2.2 * (flow[i] * 2.0 + 0.1).sqrt() / far;
+                let below = height[j].max(0.0);
+                height[i] = ((height[i] + k * below) / (1.0 + k)).max(below + 1e-5).max(0.003);
+            }
+            if round + 2 >= ROUNDS {
+                ground.carve(cube, &drains, &flow, &nearest, &spots, &water, &mut height);
+            }
+            // The land rises again to the height it had.
+            if round + 1 < ROUNDS {
+                let now = mean(&height, &water);
+                let lift: Vec<f32> = (0..g.n).map(|i| if first[i].is_nan() || now[i].is_nan() { 1.0 } else { (first[i] / now[i].max(1e-3)).clamp(0.5, 3.0) }).collect();
+                height.par_iter_mut().enumerate().filter(|(i, _)| water[*i] == Water::Land).for_each(|(i, h)| *h *= spots[i].mix(|c| lift[c]));
+            }
+            done(0.3 + 0.1 * (round + 1) as f32);
+        }
+        // Ponds a pixel wide are noise.
+        for i in 0..cube.len() {
+            if water[i] == Water::Sea && EIGHT.iter().all(|&(x, y)| water[cube.step(i, x, y)] != Water::Sea) {
+                (water[i], height[i]) = (Water::Land, 0.003);
+            }
+        }
+        ground.drown(cube, &drains, &flow, &nearest, &rain, seed, &mut water, &mut height);
+        let (new, branches) = ground.deltas(cube, &drains, &mut flow, &nearest, seed, &mut water, &mut height);
+        let mut delta = vec![false; cube.len()];
+        new.iter().for_each(|&i| delta[i as usize] = true);
+        let coast = shores(cube, &water, FAR);
+        done(0.75);
+        let mut rivers = trace(cube, &drains, &flow, &water, &coast);
+        rivers.extend(branches);
+        let mut look = Look { g: &ground, c: cube, spots: &spots, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta, seed };
+        look.dry = look.rank(&nearest);
+        done(0.8);
+        let biome: Vec<u8> = (0..cube.len()).into_par_iter().map(|i| look.site(i, look.grain(i)).biome() as u8).collect();
+        done(0.88);
+        // Ice fills the valleys below it. Only its own gentle slopes show.
+        let icy = |i: usize| matches!(Biome::of(biome[i]), Biome::IceSheet | Biome::Glacier);
+        // Nor does open water run on top of it.
+        for r in &mut rivers {
+            r.path.iter().zip(&mut r.flow).filter(|(q, _)| icy(cube.at(**q))).for_each(|(_, w)| *w = 0.0);
+        }
+        let mut smooth: Vec<f32> = (0..cube.len()).into_par_iter().map(|i| if icy(i) { 0.15 * height[i] + 0.85 * look.on(F::Z, i).max(0.0) } else { height[i] }).collect();
+        for _ in 0..4 {
+            smooth = (0..cube.len()).into_par_iter().map(|i| if icy(i) { 0.2 * smooth[i] + 0.1 * EIGHT.iter().map(|&(x, y)| smooth[cube.step(i, x, y)].max(0.0)).sum::<f32>() } else { smooth[i] }).collect();
+        }
+        look.h = &smooth;
+        let color = paint(&look, &biome);
+        let wash = tint(&ground, cube, &biome, &water, seed);
+        done(1.0);
+        Atlas { t: f.t, cube, height: smooth, water, coast, biome, color, wash, rivers }
+    }
+}
+
+/// Distance to the nearest of some pixels, up to `most` km, and which one it is. Each pixel hands on what it knows to its neighbours.
+fn reach(c: Cube, start: Vec<u32>, most: f32) -> (Vec<f32>, Vec<u32>) {
+    let mut from = vec![NONE; c.len()];
+    let mut far = vec![most; c.len()];
+    let bin = R_EARTH / c.n as f32;
+    let mut bins: Vec<Vec<u32>> = vec![vec![]; (most / bin) as usize + 2];
+    for &i in &start {
+        (from[i as usize], far[i as usize]) = (i, 0.0);
+    }
+    bins[0] = start;
+    for b in 0..bins.len() {
+        while let Some(i) = bins[b].pop() {
+            let i = i as usize;
+            if (far[i] / bin) as usize != b {
+                continue;
+            }
+            for (x, y) in EIGHT {
+                let j = c.step(i, x, y);
+                let d = (c.dir(j) - c.dir(from[i] as usize)).len() * R_EARTH;
+                if d < far[j] - 0.01 {
+                    (far[j], from[j]) = (d, from[i]);
+                    bins[((d / bin) as usize).max(b)].push(j as u32);
+                }
+            }
+        }
+    }
+    (far, from)
+}
+/// Distance to the nearest place where land and water meet, up to `most` km, negative on water.
+pub(crate) fn shores(c: Cube, water: &[Water], most: f32) -> Vec<f32> {
+    let sea = |i: usize| water[i] != Water::Land;
+    let start: Vec<u32> = (0..c.len()).into_par_iter().filter(|&i| [(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|&(x, y)| sea(c.step(i, x, y)) != sea(i))).map(|i| i as u32).collect();
+    let (far, _) = reach(c, start, most);
+    // Half a pixel lies between the shore and the middle of the pixels beside it.
+    let half = 0.5 * R_EARTH / c.n as f32;
+    let mut d: Vec<f32> = (0..c.len()).into_par_iter().map(|i| if sea(i) { -(far[i] + half).min(most) } else { (far[i] + half).min(most) }).collect();
+    // Round the steps between pixels, but keep fjords and spits a pixel wide.
+    for _ in 0..2 {
+        d = (0..c.len()).into_par_iter().map(|i| {
+            let x = 0.4 * d[i] + 0.075 * EIGHT.iter().map(|&(x, y)| d[c.step(i, x, y)]).sum::<f32>();
+            if (x > 0.0) == (d[i] > 0.0) { x } else { 0.5 * d[i] }
+        }).collect();
+    }
+    d
+}
+
+impl Ground<'_> {
+    /// Give each cell's main river the valley that the simulation dug there, as deep from rim to river and as wide.
+    #[allow(clippy::too_many_arguments)]
+    fn carve(&self, c: Cube, d: &Drains, flow: &[f32], nearest: &[u32], spots: &[Spot], water: &[Water], h: &mut [f32]) {
+        let mut most = vec![0f32; self.g.n];
+        for &i in d.order.iter().filter(|&&i| water[i as usize] == Water::Land) {
+            let m = &mut most[nearest[i as usize] as usize];
+            *m = m.max(flow[i as usize]);
+        }
+        let on = |x: F, i: usize| spots[i].mix_of(|k| self.land[k], |k| self.f.get(x, k));
+        let mut main = vec![];
+        for &i in &d.order {
+            let (i, j) = (i as usize, d.to[i as usize]);
+            if j == NONE || water[i] != Water::Land || flow[i] < 0.35 * most[nearest[i] as usize] {
+                continue;
+            }
+            let deep = on(F::Valley, i);
+            if deep < 0.05 {
+                continue;
+            }
+            // The mean height of a cell lies below the rims, because the valley is part of it.
+            let cut = deep * (1.0 - 0.5 * (on(F::Wide, i) / self.g.dx).min(1.0));
+            let low = h[j as usize].max(0.0) + 1e-5;
+            h[i] = h[i].min((on(F::Z, i) - cut).max(low)).max(0.003);
+            main.push(i as u32);
+        }
+        let (far, from) = reach(c, main, 60.0);
+        let bed = h.to_vec();
+        h.par_iter_mut().enumerate().filter(|(i, _)| from[*i] != NONE && from[*i] != *i as u32 && water[*i] == Water::Land).for_each(|(i, h)| {
+            let s = from[i] as usize;
+            let half = (0.5 * on(F::Wide, s)).max(5.0);
+            if far[i] < half {
+                *h = h.min(bed[s] + on(F::Valley, s) * far[i] / half);
+            }
+        });
+    }
+    /// Let the sea into the troughs that ice has dug below it, and fresh water into some of those inland. The simulation has a trough
+    /// every 40 km, so each stream that drains some 1100 km^2 lies in one. Where pixels are so large that such a stream is no wider than a few of
+    /// them, only larger ones count, or the sea would take all of the coast.
+    #[allow(clippy::too_many_arguments)]
+    fn drown(&self, c: Cube, d: &Drains, flow: &[f32], nearest: &[u32], rain: &[f32], seed: u32, water: &mut [Water], h: &mut [f32]) {
+        for &i in &d.order {
+            let (i, j) = (i as usize, d.to[i as usize]);
+            if j == NONE || water[i] != Water::Land {
+                continue;
+            }
+            let k = nearest[i] as usize;
+            let get = |x: F| self.f.get(x, k);
+            let dug = get(F::Dug).max(get(F::Fjord));
+            if dug < 0.1 || get(F::Ice) > 0.05 || flow[i] < rain[k] * (9.0 * c.area(i)).max(1100.0) * 1e-3 {
+                continue;
+            }
+            if get(F::Fjord) > 0.1 && h[i] < dug && water[j as usize] == Water::Sea {
+                (water[i], h[i]) = (Water::Sea, (h[i] - dug).min(-0.02));
+            } else if dug > 0.15 && water[j as usize] != Water::Sea && fractal(c.dir(i) * 70.0, seed + 61, 2) > 0.10 {
+                water[i] = Water::Lake;
+            }
+        }
+    }
+    /// Build deltas out into the sea, as large as the simulation has them, each at the largest river mouth nearby. Returns the new land and the
+    /// branches of the rivers on it.
+    #[allow(clippy::too_many_arguments)]
+    fn deltas(&self, c: Cube, d: &Drains, flow: &mut [f32], nearest: &[u32], seed: u32, water: &mut [Water], h: &mut [f32]) -> (Vec<u32>, Vec<River>) {
+        let mut mouths: HashMap<u32, u32> = HashMap::new();
+        for &i in &d.order {
+            let j = d.to[i as usize];
+            if j != NONE && water[i as usize] == Water::Land && water[j as usize] == Water::Sea && flow[i as usize] > 2.0 {
+                for k in [nearest[i as usize], nearest[j as usize]] {
+                    let m = mouths.entry(k).or_insert(i);
+                    if flow[i as usize] > flow[*m as usize] {
+                        *m = i;
+                    }
+                }
+            }
+        }
+        let mut size: BTreeMap<u32, f32> = BTreeMap::new();
+        for k in (0..self.g.n).filter(|&k| !self.land[k] && self.f.get(F::Delta, k) > 0.02) {
+            let near = std::iter::once(k as u32).chain(self.g.nb(k).iter().copied()).filter_map(|x| mouths.get(&x).copied());
+            if let Some(m) = near.max_by(|&a, &b| flow[a as usize].total_cmp(&flow[b as usize]).then(a.cmp(&b))) {
+                *size.entry(m).or_default() += self.f.get(F::Delta, k) * self.g.area[k];
+            }
+        }
+        let (mut all, mut rivers) = (vec![], vec![]);
+        for (m, mut left) in size {
+            let at = c.dir(m as usize);
+            let key = |j: usize| ((c.dir(j) - at).len() * (1.0 + 0.9 * fractal(c.dir(j) * 110.0, seed + 91, 3)) * 1e7) as i64;
+            let first = d.to[m as usize] as usize;
+            let mut edge = BinaryHeap::from([Reverse((key(first), first))]);
+            let mut seen = HashSet::from([first]);
+            let mut land: Vec<usize> = vec![];
+            while let Some(Reverse((_, j))) = edge.pop().filter(|_| left > 0.0) {
+                // Rivers do not fill the deep sea.
+                if water[j] != Water::Sea || h[j] < -0.5 {
+                    continue;
+                }
+                (water[j], h[j]) = (Water::Land, 0.003);
+                left -= c.area(j);
+                land.push(j);
+                for (x, y) in EIGHT {
+                    let k = c.step(j, x, y);
+                    if seen.insert(k) {
+                        edge.push(Reverse((key(k), k)));
+                    }
+                }
+            }
+            // The river fans out into branches that end at the new shore.
+            let most = 2 + (land.len() as f32).sqrt() as usize / 4;
+            let mut tips: Vec<V3> = vec![];
+            for &j in land.iter().rev().take(land.len() / 2) {
+                let to = (c.dir(j) - at).norm();
+                if tips.len() < most.min(6) && tips.iter().all(|t| (*t - at).norm().dot(to) < 0.88) {
+                    tips.push(c.dir(j));
+                }
+            }
+            let part = flow[m as usize] / tips.len().max(1) as f32;
+            for (b, tip) in tips.iter().enumerate() {
+                let along = at - *tip;
+                let across = along.cross(at).norm() * along.len();
+                let path: Vec<V3> = (0..=16).map(|k| k as f32 / 16.0).map(|t| {
+                    let bend = fractal(v3(t * 2.5, b as f32 * 3.7, m as f32 * 0.013), seed + 95, 3) * (t * std::f32::consts::PI).sin();
+                    (*tip + along * t + across * (0.35 * bend)).norm()
+                }).collect();
+                for w in path.windows(2) {
+                    for s in 0..8 {
+                        let j = c.at((w[0] + (w[1] - w[0]) * (s as f32 / 8.0)).norm());
+                        flow[j] = flow[j].max(part);
+                    }
+                }
+                rivers.push(River { flow: vec![part; path.len()], path });
+            }
+            all.extend(land.into_iter().map(|j| j as u32));
+        }
+        (all, rivers)
+    }
+}
+
+/// Everything known about the finished land, for working out biomes and colours.
+struct Look<'a> {
+    g: &'a Ground<'a>,
+    c: Cube,
+    spots: &'a [Spot],
+    h: &'a [f32],
+    water: &'a [Water],
+    coast: &'a [f32],
+    flow: &'a [f32],
+    /// Place of each pixel in its cell, from the wettest, 0, to the driest, 1.
+    dry: Vec<f32>,
+    delta: Vec<bool>,
+    seed: u32,
+}
+impl Look<'_> {
+    fn slope(&self, i: usize) -> f32 {
+        let step = |x: i32, y: i32| self.h[self.c.step(i, x, y)].max(0.0);
+        let far = 4.0 * R_EARTH / self.c.n as f32;
+        (step(1, 0) - step(-1, 0)).hypot(step(0, 1) - step(0, -1)) / far
+    }
+    /// Water gathers where much ground drains through a gentle slope (the wetness index of Beven and Kirkby 1979).
+    fn rank(&self, nearest: &[u32]) -> Vec<f32> {
+        let mut all: Vec<(u32, f32, u32)> = (0..self.c.len())
+            .into_par_iter()
+            .filter(|&i| self.water[i] == Water::Land)
+            .map(|i| (nearest[i], (self.slope(i) + 0.002).ln() - (self.flow[i] + 0.02).ln() - 1.5 * fractal(self.c.dir(i) * 60.0, self.seed + 67, 3), i as u32))
+            .collect();
+        all.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let mut rank = vec![1f32; self.c.len()];
+        for cell in all.chunk_by(|a, b| a.0 == b.0) {
+            cell.iter().enumerate().for_each(|(k, x)| rank[x.2 as usize] = (k as f32 + 0.5) / cell.len() as f32);
+        }
+        rank
+    }
+    fn on(&self, x: F, i: usize) -> f32 {
+        let s = &self.spots[i];
+        let same = |k: usize| self.g.land[k] == (self.water[i] != Water::Sea);
+        if (0..3).any(|k| same(s.id[k] as usize)) {
+            return s.mix_of(same, |k| self.g.f.get(x, k));
+        }
+        // New land at sea, such as a delta, has the soil and plants of the land beside it.
+        s.mix(|k| self.g.f.get(x, if self.g.across[k] == NONE { k } else { self.g.across[k] as usize }))
+    }
+    fn grain(&self, i: usize) -> f32 {
+        fractal(self.c.dir(i) * (1.3 * R_EARTH / self.g.g.dx), self.seed + 71, 6)
+    }
+    /// The cell's climate and plants, laid out over its hills and valleys.
+    fn site(&self, i: usize, grain: f32) -> Site {
+        let on = |x: F| self.on(x, i);
+        let (f, h, k) = (self.g.f, self.h[i], self.spots[i].id[0] as usize);
+        let sea = self.water[i] == Water::Sea;
+        let lake = if self.water[i] == Water::Lake { on(F::Lake).max(0.02) } else { 0.0 };
+        let above = if sea { 0.0 } else { h - on(F::Z).max(0.0) };
+        let temp = on(F::Temp) - 6.0 * above + 1.2 * grain;
+        let swing = on(F::Swing);
+        // Swamps fill the wettest ground, then comes what the river keeps moist. Plants crowd there first, so that the mean over the cell stays.
+        let (swamp, banks) = (on(F::Swamp), on(F::Banks));
+        let wet = 1.0 - (1.0 - swamp) * (1.0 - banks);
+        let by_water = self.dry[i] < wet;
+        let place = |all: f32| {
+            let near = if wet > 1e-3 { (all / wet).min(1.0) } else { 0.0 };
+            if by_water { near } else { ((all - wet * near) / (1.0 - wet).max(0.05)).clamp(0.0, 1.0) }
+        };
+        // High ground above the cell's mean may lie above the trees.
+        let warm = temp + swing;
+        let (trees, grass) = if above > 0.0 { (smooth(6.5, 9.5, warm), smooth(1.0, 6.0, warm)) } else { (1.0, 1.0) };
+        let rough = 0.5 * self.g.rugged[k] + 25.0 * self.slope(i);
+        let ice = on(F::Ice);
+        Site {
+            t: f.t, o2: f.o2, sea, high: h, rough, temp, swing, rain: on(F::Precip) * (1.0 + 0.25 * grain), summer: on(F::Summer), damp: on(F::Damp),
+            veg: sat(place(on(F::Veg)) * (1.0 + 0.5 * grain) * grass), wood: sat(place(on(F::Wood)) * (1.0 + 0.7 * grain) * trees),
+            swamp: (self.dry[i] < swamp) as u8 as f32, delta: if sea { on(F::Delta) * smooth(140.0, 20.0, -self.coast[i]) } else { self.delta[i] as u8 as f32 }, banks: (by_water && banks > 0.02) as u8 as f32,
+            // Ice too thin to cover its cell lies on the high ground.
+            ice: if ice > 0.01 { ice + (0.5 * above).clamp(-0.4, 0.4) + 0.35 * grain - 0.08 } else { 0.0 },
+            lake, sed: on(F::Sed), sand: on(F::Sand) + 0.06 * grain, shut: (f.marks[k] >> 4) > 5 && (lake > 0.0 || self.dry[i] < 0.3),
+            coast: self.g.shore[k].abs() < 0.95 && self.coast[i].abs() < 60.0, volc: on(F::Volc) * (1.0 + 1.5 * grain).max(0.0), hit: on(F::Imp),
+        }
+    }
+    /// Bare ground: the rock and mud that lie there, and what air, rain and warmth have made of them.
+    fn ground(&self, i: usize, s: &Site, grain: f32, slope: f32) -> V3 {
+        let on = |x: F| self.on(x, i);
+        let air = smooth(-4.0, -2.0, s.o2);
+        // Iron rusts once there is oxygen. Before that all ground is grey.
+        let rust = |old: V3, new: V3| mix(old, new, air);
+        let hot = smooth(14.0, 24.0, s.temp);
+        // Granite and gneiss from grey to pink, the oldest darker with greenstone. Basalt is nearly black, and weathers red where it is hot and wet.
+        let (felsic, basalt) = (on(F::Hc), on(F::Ho));
+        let granite = rust(v3(134.0, 131.0, 128.0), mix(v3(140.0, 132.0, 124.0), v3(166.0, 138.0, 120.0), 0.5 + grain));
+        let granite = mix(granite, v3(112.0, 110.0, 102.0), smooth(2300.0, 3300.0, s.t - on(F::TCrust)) * 0.6);
+        let black = rust(v3(76.0, 74.0, 74.0), mix(v3(78.0, 68.0, 62.0), v3(128.0, 74.0, 52.0), hot * smooth(0.5, 1.4, s.rain)));
+        let rock = mix(granite, black, smooth(0.35, 0.8, basalt / (felsic + basalt).max(0.1) + 0.2 * grain).max(smooth(0.4, 3.0, s.volc)));
+        // Layers of mud and sand, which show as bands on steep walls.
+        let band = fractal(v3(self.h[i] * 7.0, 0.37, 0.71), self.seed + 81, 3) * smooth(0.02, 0.06, slope);
+        let mud = rust(v3(118.0, 115.0, 110.0), mix(v3(158.0, 134.0, 108.0), v3(122.0, 114.0, 104.0), 0.5 + 1.2 * grain + band));
+        let sands = rust(v3(150.0, 146.0, 137.0), mix(v3(216.0, 184.0, 140.0), v3(198.0, 146.0, 102.0), 0.5 + 1.1 * grain - band));
+        let bed = mix(mud, sands, smooth(0.18, 0.46, s.sand + 0.25 * band));
+        let buried = smooth(0.03, 0.45, s.sed * (1.0 + 0.9 * grain)) * (1.0 - 0.5 * smooth(0.05, 0.12, slope));
+        // Soil: dark with humus where it is mild, red where it is hot and wet, grey where it is cold.
+        let soil = rust(v3(112.0, 107.0, 100.0), mix(mix(v3(116.0, 104.0, 90.0), v3(102.0, 82.0, 60.0), smooth(0.0, 9.0, s.temp)), v3(152.0, 86.0, 56.0), hot));
+        mix(mix(rock, bed, buried), soil, 0.7 * smooth(0.35, 1.0, s.rain) * smooth(0.06, 0.015, slope))
+    }
+}
+fn mix(a: V3, b: V3, t: f32) -> V3 {
+    a + (b - a) * sat(t)
+}
+fn color(c: [u8; 3]) -> V3 {
+    v3(c[0] as f32, c[1] as f32, c[2] as f32)
+}
+
+/// What the painter of the fantasy map lays under the ink: the wash of each biome, on land without the sea beside it, and the other way round.
+fn tint(g: &Ground, c: Cube, biome: &[u8], water: &[Water], seed: u32) -> Vec<[u8; 4]> {
+    let small = Cube { n: c.n / 4 };
+    let block = |i: usize| {
+        let (f, x, y) = small.split(i);
+        (0..16).map(move |k| (f * c.n + y as usize * 4 + k / 4) * c.n + x as usize * 4 + k % 4)
+    };
+    let mean = |i: usize, sea: bool| {
+        let on = block(i).filter(|&j| (water[j] == Water::Sea) == sea).fold((V3::ZERO, 0.0), |s, j| (s.0 + color(Biome::of(biome[j]).info().wash), s.1 + 1.0));
+        (on.1 > 0.0).then(|| on.0 * (1.0 / on.1))
+    };
+    let mut col: Vec<Option<V3>> = (0..small.len()).into_par_iter().map(|i| mean(i, false)).collect();
+    // The colours of the land run on a little way under the sea, so that none of the sea's shows on the shore.
+    for _ in 0..3 {
+        col = (0..small.len()).into_par_iter().map(|i| col[i].or_else(|| {
+            let near = EIGHT.iter().filter_map(|&(x, y)| col[small.step(i, x, y)]).fold((V3::ZERO, 0.0), |s, v| (s.0 + v, s.1 + 1.0));
+            (near.1 > 0.0).then(|| near.0 * (1.0 / near.1))
+        })).collect();
+    }
+    (0..small.len())
+        .into_par_iter()
+        .map(|i| {
+            let v = col[i].or_else(|| mean(i, true)).unwrap();
+            let s = g.spot(small.dir(i), seed);
+            [v.x as u8, v.y as u8, v.z as u8, (sat(crate::planet::cloud(s.mix(|k| g.f.get(F::Damp, k)))) * 255.0) as u8]
+        })
+        .collect()
+}
+
+/// Rivers as lines, the largest first. At each fork the larger branch carries on.
+fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> Vec<River> {
+    const LEAST: f32 = 4.0;
+    let mut main = vec![NONE; c.len()];
+    let runs = |i: usize| flow[i] >= LEAST && water[i] != Water::Sea;
+    for &i in &d.order {
+        let (i, j) = (i as usize, d.to[i as usize]);
+        if j == NONE || !runs(i) {
+            continue;
+        }
+        let m = &mut main[j as usize];
+        if water[j as usize] != Water::Sea && (*m == NONE || flow[*m as usize] < flow[i]) {
+            *m = i as u32;
+        }
+    }
+    let mut mouths: Vec<usize> = d
+        .order
+        .iter()
+        .map(|&i| i as usize)
+        .filter(|&i| runs(i) && (d.to[i] == NONE || water[d.to[i] as usize] == Water::Sea || main[d.to[i] as usize] != i as u32))
+        .collect();
+    mouths.sort_by(|&a, &b| flow[b].total_cmp(&flow[a]));
+    let mut out = vec![];
+    for m in mouths.into_iter().take(4000) {
+        let (mut path, mut size) = (vec![], vec![]);
+        if d.to[m] != NONE {
+            path.push(c.dir(d.to[m] as usize));
+            size.push(flow[m]);
+        }
+        let mut i = m;
+        loop {
+            path.push(c.dir(i));
+            size.push(if water[i] == Water::Lake { 0.0 } else { flow[i] });
+            if main[i] == NONE {
+                break;
+            }
+            i = main[i] as usize;
+        }
+        if path.len() < 6 {
+            continue;
+        }
+        // Take the pixels' corners off.
+        for _ in 0..3 {
+            let old = path.clone();
+            (1..path.len() - 1).for_each(|k| path[k] = (old[k - 1] + old[k] * 2.0 + old[k + 1]).norm());
+        }
+        // Over flat ground water runs dead straight from pixel to pixel. Real rivers wind. How far one strays depends on the place alone, so that
+        // rivers still meet at forks, and fades out towards the shore.
+        for q in path.iter_mut() {
+            let free = (c.read(coast, *q).abs() / 60.0).min(1.0);
+            let wind = |wide: f32, s: u32| v3(fractal(*q * (R_EARTH / wide), s, 2), fractal(*q * (R_EARTH / wide), s + 1, 2), fractal(*q * (R_EARTH / wide), s + 2, 2)) * (wide * 0.22 / R_EARTH);
+            *q = (*q + (wind(170.0, 301) + wind(55.0, 311)) * free).norm();
+        }
+        out.push(River { path, flow: size });
+    }
+    out
+}
+
+/// Colours of a clear day in the growing season, close to those of cloud-free satellite pictures: the ground's own, under the plants of its biome.
+fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
+    let (c, f) = (l.c, l.g.f);
+    let cell = l.g.g.dx / R_EARTH;
+    (0..c.len())
+        .into_par_iter()
+        .map(|i| {
+            let q = c.dir(i);
+            let b = Biome::of(biome[i]);
+            let grain = l.grain(i);
+            let fine = fractal(q * (9.0 / cell), l.seed + 72, 3);
+            let s = l.site(i, grain);
+            // Biomes grade into each other over a pixel or two.
+            let mut canopy = color(b.info().canopy) * 4.0;
+            let mut n = 4.0;
+            for (k, &(x, y)) in EIGHT.iter().enumerate() {
+                let o = Biome::of(biome[c.step(i, x, y)]);
+                if o.water() == b.water() {
+                    let w = if k % 2 == 0 { 2.0 } else { 1.0 };
+                    (canopy, n) = (canopy + color(o.info().canopy) * w, n + w);
+                }
+            }
+            let canopy = canopy * (1.0 / n);
+            let mut shine;
+            let mut col;
+            if s.sea {
+                let deep = -l.h[i];
+                col = mix(canopy, v3(16.0, 58.0, 92.0), smooth(0.0, 0.14, deep + grain * 0.03) * 0.75);
+                col = mix(col, mix(v3(9.0, 32.0, 68.0), canopy, 0.35), smooth(0.08, 1.2, deep));
+                col = mix(col, mix(v3(5.0, 17.0, 46.0), canopy, 0.35), smooth(1.0, 5.5, deep + grain * 0.5));
+                if b == Biome::Reef {
+                    // Patches and rings of coral just below the surface.
+                    let ring = smooth(0.06, 0.0, (fine - 0.05).abs()) * smooth(0.12, 0.02, deep);
+                    col = mix(col, v3(116.0, 196.0, 190.0), 0.55 * ring);
+                }
+                // Mud off river mouths.
+                let mud = l.on(F::Delta, i) * 3.0 * smooth(120.0, 0.0, -l.coast[i] + grain * 80.0);
+                col = mix(col, v3(112.0, 108.0, 78.0), mud * 0.7);
+                shine = 255.0;
+                let ice = smooth(0.0, 0.02, l.on(F::Ice, i)) * smooth(-0.5, -5.0, s.temp + grain * 3.0);
+                let floes = sat(ice * 1.6 - 0.25 * (1.0 - (fine * 5.0).abs().min(1.0)));
+                col = mix(col, v3(226.0, 234.0, 240.0), floes * 0.95);
+                shine *= 1.0 - floes;
+            } else if b.water() {
+                col = mix(canopy * 1.5, canopy, s.lake / 0.12);
+                shine = if b == Biome::FrozenLake { 40.0 } else { 255.0 };
+            } else {
+                let slope = l.slope(i);
+                let ground = l.ground(i, &s, grain, slope);
+                // Some biomes are what their ground looks like. Elsewhere it shows between the plants.
+                let own = match b {
+                    Biome::SaltFlat | Biome::LavaField | Biome::ImpactScar => 0.85,
+                    Biome::DuneSea => 0.65,
+                    Biome::FogDesert | Biome::PolarDesert | Biome::Scorched | Biome::MicrobeCrust => 0.45,
+                    _ => 0.0,
+                };
+                col = mix(ground, canopy, own);
+                if own == 0.0 {
+                    // Trees stand darker than what grows between them.
+                    let trees = s.wood * sat(0.5 + 2.5 * fine) * 0.45;
+                    col = mix(col, canopy * (1.0 - trees) * (1.0 + 0.15 * fine), smooth(0.04, 0.55, s.veg));
+                } else if b == Biome::DuneSea {
+                    col = mix(col, v3(204.0, 152.0, 106.0), 0.35 * sat(0.5 + 1.5 * grain) * smooth(-4.0, -2.0, f.o2));
+                }
+                // Water too narrow for a pixel darkens it.
+                let stream = smooth(1.7, 3.3, (1.0 + l.flow[i]).log10());
+                col = mix(col, v3(34.0, 62.0, 76.0), stream * 0.75);
+                shine = 90.0 * stream;
+                // Snow lies where the year is cold, first on high ground.
+                let ice = matches!(b, Biome::Glacier | Biome::IceSheet);
+                let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
+                let white = if ice { 1.0 } else { snow };
+                if white > 0.0 {
+                    col = mix(col, v3(236.0, 241.0, 246.0) * (1.0 - 0.04 * sat(fine + 0.5)), white);
+                    shine *= 1.0 - white;
+                }
+                col = col * (1.0 + 0.10 * grain + 0.05 * fine);
+            }
+            let b = |x: f32| x.clamp(0.0, 255.0) as u8;
+            [b(col.x), b(col.y), b(col.z), b(shine)]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::Params;
+    use crate::planet::Sim;
+
+    #[test]
+    fn faces_of_the_cube_meet() {
+        let c = Cube { n: 32 };
+        let texel = 2.0 / 32.0;
+        for i in 0..c.len() {
+            assert_eq!(c.at(c.dir(i)), i);
+            for (x, y) in EIGHT {
+                let d = (c.dir(c.step(i, x, y)) - c.dir(i)).len();
+                assert!(d > 0.0 && d < 1.6 * texel, "a step from {i} by {x},{y} goes {d:.3}");
+            }
+        }
+        // A smooth quantity reads the same from either side of an edge.
+        let v: Vec<f32> = (0..c.len()).map(|i| c.dir(i).x + 2.0 * c.dir(i).y - c.dir(i).z).collect();
+        let mut r = Rng::new(4);
+        for _ in 0..4000 {
+            let q = r.dir();
+            assert!((c.read(&v, q) - (q.x + 2.0 * q.y - q.z)).abs() < 0.03, "{q:?}");
+        }
+        assert!(((0..c.len()).map(|i| c.area(i)).sum::<f32>() / 5.1006e8 - 1.0).abs() < 2e-3);
+    }
+
+    /// The detail is made up, but it may not contradict the simulation.
+    #[test]
+    fn detail_agrees_with_the_simulation() {
+        let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
+        while s.t < -50.0 {
+            s.step();
+        }
+        let f = Frame::of(&s);
+        let a = Atlas::new(&f, 256, 1, |_| ());
+        let g = &f.grid;
+        // The middle of a cell is land or sea as the simulation says, unless its neighbours all but outvote it.
+        let same = (0..g.n).filter(|&i| (a.water[a.cube.at(g.pos[i])] != Water::Sea) == f.land(i)).count();
+        assert!(same as f32 > 0.93 * g.n as f32, "{same} of {} cells agree", g.n);
+        let share = |v: &dyn Fn(usize) -> bool, w: &dyn Fn(usize) -> f32, n: usize| (0..n).filter(|&i| v(i)).map(w).sum::<f32>() / (0..n).map(w).sum::<f32>();
+        let (real, drawn) = (share(&|i| f.land(i), &|i| g.area[i], g.n), share(&|i| a.water[i] != Water::Sea, &|i| a.cube.area(i), a.cube.len()));
+        assert!((real - drawn).abs() < 0.03, "land covers {real:.3} of the planet and {drawn:.3} of its picture");
+        // So is its height, inland where no shore pulls it down.
+        let (mut off, mut all) = (0.0, 0.0);
+        let mut sum = vec![(0f32, 0f32); g.n];
+        (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).for_each(|i| {
+            let c = &mut sum[g.nearest(a.cube.dir(i)) as usize];
+            (c.0, c.1) = (c.0 + a.height[i], c.1 + 1.0);
+        });
+        for i in (0..g.n).filter(|&i| f.land(i) && g.nb(i).iter().all(|&j| f.land(j as usize)) && sum[i].1 > 0.0) {
+            off += (sum[i].0 / sum[i].1 - f.get(F::Z, i)).abs();
+            all += f.get(F::Z, i).abs();
+        }
+        assert!(off < 0.35 * all, "heights differ by {:.0}%", off / all * 100.0);
+        // Water runs down, and to the sea's side of each coast distances are negative.
+        for r in &a.rivers {
+            for w in r.path.windows(2) {
+                assert!((w[1] - w[0]).len() < 0.05, "a river jumps");
+            }
+        }
+        assert!(a.rivers.len() > 5, "only {} rivers", a.rivers.len());
+        assert!((0..a.cube.len()).all(|i| a.coast[i].abs() < 60.0 || (a.coast[i] > 0.0) == (a.water[i] == Water::Land)));
+    }
+
+    fn world() -> Frame {
+        let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
+        while s.t < -57.0 {
+            s.step();
+        }
+        let mut f = Frame::of(&s);
+        for x in [F::Dug, F::Fjord, F::Delta, F::Swamp, F::Banks, F::Valley, F::Ice, F::Lake, F::Imp, F::Volc] {
+            f.f[x as usize].fill(0.0);
+        }
+        for i in 0..f.grid.n {
+            f.f[F::Temp as usize][i] = 12.0;
+            f.f[F::Swing as usize][i] = 8.0;
+            f.f[F::Precip as usize][i] = 1.0;
+            f.f[F::Evap as usize][i] = 0.5;
+            f.f[F::Veg as usize][i] = 0.6;
+            f.f[F::Wood as usize][i] = 0.0;
+        }
+        // Air as today, or no plants would grow.
+        (f.t, f.o2) = (0.0, 0.0);
+        f
+    }
+    /// Fjords, canyons, deltas and swamps are narrower than a cell. The simulation only says how deep, wide or large they are, and so they must
+    /// come out in the picture.
+    #[test]
+    fn narrow_landforms_come_out_as_large_as_simulated() {
+        let plain = world();
+        let g = plain.grid.clone();
+        let land: Vec<bool> = (0..g.n).map(|i| plain.land(i)).collect();
+        let shore = |i: usize| g.nb(i).iter().any(|&j| land[j as usize] != land[i]);
+        let with = |x: &[(F, f32)], on: &dyn Fn(usize) -> bool| {
+            let mut f = world();
+            for i in (0..g.n).filter(|&i| on(i)) {
+                x.iter().for_each(|&(x, v)| f.f[x as usize][i] = v);
+                // Water leaves every cell. Those that were sea before have no way out.
+                f.marks[i] &= 15;
+            }
+            Atlas::new(&f, 192, 3, |_| ())
+        };
+        let none = with(&[], &|_| false);
+        let area = |a: &Atlas, on: &dyn Fn(usize) -> bool| (0..a.cube.len()).filter(|&i| on(i)).map(|i| a.cube.area(i)).sum::<f32>();
+        let near: Vec<usize> = (0..none.cube.len()).map(|i| g.nearest(none.cube.dir(i)) as usize).collect();
+
+        // The sea comes in along streams, far from the old shore, but takes little land.
+        let a = with(&[(F::Fjord, 0.6), (F::Dug, 0.6)], &|i| land[i] && shore(i));
+        let new: Vec<usize> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Sea && none.water[i] == Water::Land).collect();
+        let coast = |a: &Atlas| area(a, &|i| land[near[i]] && shore(near[i]) && a.water[i] == Water::Land);
+        // Ice makes the open coast more ragged too, which gives land here and takes it there.
+        let lost = 1.0 - coast(&a) / coast(&none);
+        let inland = new.iter().map(|&i| none.coast[i]).fold(0.0, f32::max);
+        assert!((0.01..0.25).contains(&lost) && inland > 60.0, "fjords take {lost:.3} of the coast and reach {inland:.0} km inland");
+        // The raggedness reaches a little into the cells beside, but nothing far from the old shore is drowned where there are no troughs.
+        assert!(new.iter().all(|&i| a.height[i] < 0.0 && (none.coast[i] < 100.0 || land[near[i]] && shore(near[i]))));
+
+        // Deltas have the area they should, next to land that was there before.
+        let share = 0.2;
+        let a = with(&[(F::Delta, share)], &|i| !land[i] && shore(i) && plain.get(F::Z, i) > -0.6);
+        let (made, asked) = (area(&a, &|i| a.water[i] == Water::Land && none.water[i] == Water::Sea), (0..g.n).filter(|&i| !land[i] && shore(i) && plain.get(F::Z, i) > -0.6).map(|i| share * g.area[i]).sum::<f32>());
+        assert!(asked > 0.0 && (0.4..1.2).contains(&(made / asked)), "deltas cover {made:.0} km2, not {asked:.0}");
+        assert!(a.rivers.len() > none.rivers.len(), "no river branches");
+
+        // Rivers end where ice covers the ground.
+        let a = with(&[(F::Ice, 1.5), (F::Temp, -20.0)], &|i| land[i] && g.pos[i].x > 0.0);
+        let runs = |a: &Atlas, ice: bool| a.rivers.iter().flat_map(|r| r.path.iter().zip(&r.flow)).filter(|(q, w)| **w > 0.0 && ice == matches!(Biome::of(a.biome[a.cube.at(**q)]), Biome::IceSheet | Biome::Glacier)).count();
+        assert!(runs(&a, true) == 0 && runs(&a, false) > 10 && runs(&a, false) < runs(&none, false) * 9 / 10, "{} on ice, {} off it, {} before", runs(&a, true), runs(&a, false), runs(&none, false));
+
+        // Swamps cover their share of the land.
+        let a = with(&[(F::Swamp, 0.3)], &|i| land[i]);
+        let dry = area(&a, &|i| a.water[i] == Water::Land);
+        let wet = area(&a, &|i| Biome::of(a.biome[i]).info().group == "Wetlands") / dry;
+        assert!((wet - 0.3).abs() < 0.05, "swamps cover {wet:.2} of the land, not 0.3");
+
+        // A canyon is as deep as simulated: from the river up to the ground some way off. Look at a tableland.
+        let table = |i: usize| g.pos[i].x > 0.8;
+        let high = |i: usize| g.pos[i].x > 0.88;
+        let none = with(&[(F::Z, 1.2)], &table);
+        let a = with(&[(F::Z, 1.2), (F::Valley, 0.45), (F::Wide, 150.0)], &table);
+        let drop = |a: &Atlas| {
+            let mut all = vec![];
+            for i in (0..g.n).filter(|&i| high(i)) {
+                let mut h: Vec<f32> = (0..a.cube.len()).filter(|&k| near[k] == i && a.water[k] == Water::Land).map(|k| a.height[k]).collect();
+                h.sort_by(f32::total_cmp);
+                if h.len() > 20 {
+                    all.push(h[h.len() / 2] - h[h.len() / 40]);
+                }
+            }
+            assert!(all.len() > 50, "only {} cells", all.len());
+            all.iter().sum::<f32>() / all.len() as f32
+        };
+        let (cut, uncut) = (drop(&a), drop(&none));
+        assert!(cut > uncut + 0.05 && cut > 0.2, "canyons of 450 m lie {cut:.2} km deep, without them {uncut:.2}");
+    }
+
+    /// Bare ground takes its colour from what it is made of.
+    #[test]
+    fn rock_sand_and_mud_have_their_own_colours() {
+        let look = |x: &[(F, f32)]| {
+            let mut f = world();
+            f.f[F::Veg as usize].fill(0.0);
+            f.f[F::Precip as usize].fill(0.1);
+            f.f[F::Temp as usize].fill(22.0);
+            f.f[F::TCrust as usize].fill(-1000.0);
+            for &(x, v) in x {
+                f.f[x as usize].fill(v);
+            }
+            let a = Atlas::new(&f, 64, 3, |_| ());
+            let on: Vec<[u8; 4]> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).map(|i| a.color[i]).collect();
+            [0, 1, 2].map(|k| on.iter().map(|c| c[k] as f32).sum::<f32>() / on.len() as f32)
+        };
+        let granite = look(&[(F::Sed, 0.0), (F::Hc, 35.0), (F::Ho, 1.0)]);
+        let basalt = look(&[(F::Sed, 0.0), (F::Hc, 0.0), (F::Ho, 10.0)]);
+        let sand = look(&[(F::Sed, 2.0), (F::Sand, 0.6), (F::Hc, 35.0), (F::Ho, 1.0)]);
+        let mud = look(&[(F::Sed, 2.0), (F::Sand, 0.05), (F::Hc, 35.0), (F::Ho, 1.0)]);
+        let light = |c: [f32; 3]| c.iter().sum::<f32>() / 3.0;
+        let warm = |c: [f32; 3]| c[0] - c[2];
+        let said = format!("granite {granite:.0?}, basalt {basalt:.0?}, sand {sand:.0?}, mud {mud:.0?}");
+        assert!(light(basalt) < 0.75 * light(granite), "{said}");
+        assert!(warm(sand) > warm(mud) + 15.0 && light(sand) > light(mud) + 10.0, "{said}");
+        assert!(warm(mud) > warm(granite), "{said}");
+    }
+}

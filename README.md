@@ -19,20 +19,22 @@ You need [Rust](https://rustup.rs) and a graphics card that supports Vulkan, Dir
 cargo run --release --bin tectonic
 ```
 
-The first build takes a few minutes. After that, `target\release\tectonic.exe` starts directly.
+The first build takes a few minutes. After that, `target\release\tectonic.exe` starts directly. It can be given a planet and a view to start with:
+`tectonic.exe --level 7 --seed 1 --layer "Satellite view"` grows one on 60 km cells (level 5 is 240 km, 6 is 120 km).
 
 ## Use it
 
 The planet is computed from 4.0 Ga forward while you watch. The whole history takes about
 10 to 15 minutes at the default 120 km grid, or 3 minutes at 240 km, on a four-core desktop from 2012. You can look at any earlier
 moment while the rest is still being computed. The last 100 million years run on cells half as wide, which takes a few minutes more. To
-leave that out, clear **Finer finish** on the **Planet** tab.
+leave that out, clear **Finer finish** on the **Planet** tab. The size of the cells on screen stands beside the time.
 
 | To do this | Do that |
 |---|---|
 | Turn and zoom | Drag, scroll. Double-click to centre a point |
 | Move through time | Drag on the timeline, press space to play, or use the arrow keys (10 Myr) |
-| Change what is shown | Pick one of the 39 layers on the left. The legend is at the lower right |
+| Change what is shown | Pick one of the 42 layers on the left. The legend is at the lower right |
+| See the finished planet | Pick **Satellite view** or **Fantasy map**, first in the list, once history has reached the present. **Clouds** can be switched off below |
 | See motion | Tick **Plate motion arrows** or **Prevailing winds** on the left |
 | Read a point | Click it. The **Place** tab lists everything there and can cut a cross-section |
 | See trends | **Charts** tab. Orange dots mark the real Earth today |
@@ -62,7 +64,9 @@ the map flickers in each.
 | `src/planet/` | The physics, one file per process |
 | `src/grid.rs`, `src/math.rs` | The spherical grid and vector maths |
 | `src/worker.rs`, `src/history.rs` | Background computation, the archive, and rewinding |
-| `src/render.rs`, `src/shader.wgsl`, `src/layers.rs` | Drawing |
+| `src/render.rs`, `src/layers.rs`, `src/sphere.wgsl`, `src/shader.wgsl` | Drawing the layers |
+| `src/biome.rs` | The kinds of country |
+| `src/atlas.rs`, `src/symbols.rs`, `src/pen.rs`, `src/views.wgsl` | The satellite view and the fantasy map |
 | `src/app.rs`, `src/charts.rs`, `src/section.rs` | The window |
 
 `cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on

@@ -1,4 +1,5 @@
 //! Map layers: what each shows, its scale, and its colours.
+use crate::biome::{Biome, Site};
 use crate::history::{Frame, F};
 
 /// Colour stops from low to high, sRGB. Magnitudes use one hue rising in lightness; signed
@@ -16,12 +17,17 @@ const TERRAIN: Ramp = &[
     [76, 122, 74], [148, 158, 92], [176, 138, 88], [150, 112, 92], [244, 244, 246],
 ];
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
     /// Shaded in the renderer from several fields at once.
     Natural,
     Plates,
     Scalar,
+    /// The two views of the finished planet, drawn from `atlas.rs`.
+    Satellite,
+    Fantasy,
+    /// One colour for each kind of country.
+    Biome,
 }
 
 pub struct Layer {
@@ -47,6 +53,9 @@ const S: &str = "Surface";
 const C: &str = "Crust";
 const D: &str = "Interior";
 
+/// Group of the views that exist only once history has reached the present.
+pub const FINISHED: &str = "Finished planet";
+
 pub static LAYERS: &[Layer] = &[
     Layer { name: "Natural", group: S, unit: "", about: "Approximate true colour: ocean depth, bare rock, plants, ice and lava. Coasts and lakes are those that lasted over the last 8 to 15 million years.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Natural, get: |f, i| f.get(F::Z, i) },
     layer!(S, "Elevation", "km", -7.0, 7.0, false, TERRAIN, |f, i| f.get(F::Z, i), "Height above sea level, from the weight of the crust and lithosphere, mantle currents and erosion."),
@@ -70,6 +79,7 @@ pub static LAYERS: &[Layer] = &[
     layer!(S, "Ice thickness", "km", 0.0, 3.5, false, BLUE, |f, i| f.get(F::Ice, i), "Ice sheets and glaciers, which flow from where snow outlasts summer to where they melt or meet the sea, and thin sea ice."),
     layer!(S, "Vegetation", "cover", 0.0, 1.0, false, GREEN, |f, i| if f.land(i) { f.get(F::Veg, i) } else { f32::NAN }, "Mosses from ~470 Ma, then shallow-rooted plants, forests and grasses. They follow warmth, rain and its season, dry air and wind, and river water."),
     layer!(S, "Forest", "cover", 0.0, 1.0, false, GREEN, |f, i| if f.land(i) { f.get(F::Wood, i) } else { f32::NAN }, "Trees, from ~390 Ma. Deep roots hold soil, split rock and pump water back into the air."),
+    Layer { name: "Biomes", group: S, unit: "", about: "What kind of country each place is: some 70 sorts, from rainforest to polar desert, told apart by warmth, seasons, rain, plants, ground and water. The satellite view and the fantasy map take their colours and trees from the same rules.", lo: 0.0, hi: 255.0, log: false, ramp: BLUE, kind: Kind::Biome, get: |f, i| Site::of(f, i).biome() as u8 as f32 },
     layer!(C, "Crustal thickness", "km", 0.0, 70.0, false, AQUA, |f, i| f.get(F::Hc, i) + f.get(F::Ho, i) + f.get(F::Sed, i), "Total thickness of felsic crust, basalt and sediment."),
     layer!(C, "Seafloor age", "Myr", 0.0, 200.0, false, BLUE, |f, i| if f.cont(i) { f32::NAN } else { f.t - f.get(F::TSea, i) }, "Time since the ocean floor formed at a ridge."),
     layer!(C, "Continental crust age", "Myr", 0.0, 4000.0, false, VIOLET, |f, i| if f.cont(i) { f.t - f.get(F::TCrust, i) } else { f32::NAN }, "Mean time since the crust was extracted from the mantle."),
@@ -87,9 +97,15 @@ pub static LAYERS: &[Layer] = &[
     layer!(D, "Volcanism", "km/Myr", 0.02, 10.0, true, ORANGE, |f, i| f.get(F::Volc, i), "Magma added by arcs, plumes, ridges and basin melting."),
     layer!(D, "Upper mantle temperature", "K", -250.0, 250.0, false, BLUE_RED, |f, i| f.get(F::Up, i), "Anomaly above 660 km: slabs are cold, insulated regions and plumes hot."),
     layer!(D, "Lower mantle temperature", "K", -250.0, 250.0, false, BLUE_RED, |f, i| f.get(F::Lo, i), "Anomaly below 660 km: old slabs and the hot piles that feed plumes."),
+    Layer { name: "Satellite view", group: FINISHED, unit: "", about: "Today's planet as a camera in orbit would see it, in some 60 times the detail of the grid. Height, climate, plants and rivers come from the simulation. What lies between its cells is made up to fit: fractal coasts, and valleys dug by water that runs over the land.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Satellite, get: |f, i| f.get(F::Z, i) },
+    Layer { name: "Fantasy map", group: FINISHED, unit: "", about: "Today's planet drawn in ink and watercolour on old paper. Mountains, forests, dunes, marshes and rivers stand where the simulation has them. Zoom in and more of them appear. The ships and sea serpents are made up.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Fantasy, get: |f, i| f.get(F::Z, i) },
 ];
 
 impl Layer {
+    /// One of the two views of the finished planet.
+    pub fn finished(&self) -> bool {
+        matches!(self.kind, Kind::Satellite | Kind::Fantasy)
+    }
     /// Position of a value on the colour scale, 0..1.
     pub fn norm(&self, v: f32) -> f32 {
         let x = if self.log { (v.max(self.lo) / self.lo).ln() / (self.hi / self.lo).ln() } else { (v - self.lo) / (self.hi - self.lo) };
@@ -100,6 +116,9 @@ impl Layer {
         if self.log { self.lo * (self.hi / self.lo).powf(x) } else { self.lo + (self.hi - self.lo) * x }
     }
     pub fn color(&self, x: f32) -> [f32; 3] {
+        if self.kind == Kind::Biome {
+            return Biome::of((x * 255.0).round() as u8).info().color.map(|c| c as f32 / 255.0);
+        }
         let n = self.ramp.len() - 1;
         let p = x.clamp(0.0, 1.0) * n as f32;
         let k = (p as usize).min(n - 1);

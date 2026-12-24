@@ -1,5 +1,7 @@
 //! Coupled geodynamic / surface / climate simulation of an Earth-like planet.
 //! See docs/MODEL.md for the equations and their sources.
+pub mod atlas;
+pub mod biome;
 pub mod grid;
 pub mod history;
 pub mod layers;
@@ -7,5 +9,6 @@ pub mod math;
 pub mod params;
 pub mod planet;
 pub mod playback;
+pub mod symbols;
 pub mod worker;
 pub mod render;

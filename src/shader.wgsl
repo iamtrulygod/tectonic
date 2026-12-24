@@ -1,16 +1,5 @@
-// Draws the planet in one full-screen pass. Every pixel is projected back onto the sphere, finds
-// its grid cell, and blends the three cells around it.
-struct U {
-    right: vec4f,   // camera axes for the globe; right.w = projection (0 globe, 1 equirect, 2 Mollweide)
-    up: vec4f,      // up.w = layer kind (0 natural, 1 plates, 2 scalar)
-    fwd: vec4f,     // fwd.w = log10 O2 relative to today
-    rect: vec4f,    // centre in pixels, pixels per radian (or per globe radius), cell spacing in radians
-    map: vec4f,     // centre lon, lat (radians), relief strength, cosmetic detail
-    show: vec4f,    // boundaries, rivers, graticule, coastlines
-    pick: vec4f,    // marked point, w = visible
-    size: vec4u,    // lookup table width, clip rect min
-    back: vec4f,
-};
+// Draws the planet in one full-screen pass, after sphere.wgsl. Every pixel finds its grid cell and blends the three
+// cells around it.
 struct Cell {
     g: vec3f, z: f32,
     val: f32, ice: f32, veg: f32, temp: f32,
@@ -18,7 +7,6 @@ struct Cell {
     cont: f32, marks: u32, damage: f32, lake: f32,
 };
 struct Plate { r0: vec4f, r1: vec4f, r2: vec4f, color: vec4f };
-@group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> pos: array<vec4f>;
 @group(0) @binding(2) var<storage, read> ring: array<u32>;
 @group(0) @binding(3) var<storage, read> guess: array<u32>;
@@ -27,40 +15,6 @@ struct Plate { r0: vec4f, r1: vec4f, r2: vec4f, color: vec4f };
 @group(0) @binding(6) var<storage, read> lut: array<vec4f>;
 
 const NONE = 0xffffffffu;
-const PI = 3.14159265;
-const R = 6371.0;
-
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
-    return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
-}
-
-fn hash(p: vec3i) -> f32 {
-    var n = (u32(p.x) * 0x8da6b343u) ^ (u32(p.y) * 0xd8163841u) ^ (u32(p.z) * 0xcb1ab31fu);
-    n = (n ^ (n >> 15u)) * 0x2c1b3c6du;
-    n = (n ^ (n >> 12u)) * 0x297a2d39u;
-    n ^= n >> 15u;
-    return f32(n) / 4294967295.0 * 2.0 - 1.0;
-}
-// Value noise with its gradient: (d/dx, d/dy, d/dz, value).
-fn noised(x: vec3f) -> vec4f {
-    let i = vec3i(floor(x));
-    let f = fract(x);
-    let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    let dw = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    let a = hash(i); let b = hash(i + vec3i(1, 0, 0));
-    let c = hash(i + vec3i(0, 1, 0)); let d = hash(i + vec3i(1, 1, 0));
-    let e = hash(i + vec3i(0, 0, 1)); let g = hash(i + vec3i(1, 0, 1));
-    let h = hash(i + vec3i(0, 1, 1)); let k = hash(i + vec3i(1, 1, 1));
-    let k1 = b - a; let k2 = c - a; let k3 = e - a;
-    let k4 = a - b - c + d; let k5 = a - c - e + h; let k6 = a - b - e + g;
-    let k7 = -a + b + c - d + e - g - h + k;
-    let v = a + k1 * w.x + k2 * w.y + k3 * w.z + k4 * w.x * w.y + k5 * w.y * w.z + k6 * w.z * w.x + k7 * w.x * w.y * w.z;
-    let dv = dw * vec3f(
-        k1 + k4 * w.y + k6 * w.z + k7 * w.y * w.z,
-        k2 + k5 * w.z + k4 * w.x + k7 * w.z * w.x,
-        k3 + k6 * w.x + k5 * w.y + k7 * w.x * w.y);
-    return vec4f(dv, v);
-}
 
 fn nearest(q: vec3f) -> u32 {
     let a = abs(q);
@@ -118,7 +72,6 @@ fn bary(q: vec3f, c: u32) -> Tri {
 fn plate_of(m: u32) -> u32 { return (m >> 8u) & 255u; }
 fn to_local(p: u32, v: vec3f) -> vec3f { return plates[p].r0.xyz * v.x + plates[p].r1.xyz * v.y + plates[p].r2.xyz * v.z; }
 fn to_world(p: u32, v: vec3f) -> vec3f { return vec3f(dot(plates[p].r0.xyz, v), dot(plates[p].r1.xyz, v), dot(plates[p].r2.xyz, v)); }
-fn over(a: vec3f, b: vec3f, t: f32) -> vec3f { return mix(a, b, clamp(t, 0.0, 1.0)); }
 
 fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
     let c0 = cells[t.id.x]; let c1 = cells[t.id.y]; let c2 = cells[t.id.z];
@@ -154,46 +107,17 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
 }
 
 @fragment fn fs(@builtin(position) frag: vec4f) -> @location(0) vec4f {
-    let s = (frag.xy - u.rect.xy) / u.rect.z * vec2f(1.0, -1.0);
     let px = 1.0 / u.rect.z;
     let mode = u32(u.right.w);
     let kind = u32(u.up.w);
-    var q: vec3f;
-    var alpha = 1.0;
-    var limb = 1.0;
-    var thin = px; // width of a line one pixel wide, allowing for foreshortening
-    var lx: vec3f; var ly: vec3f;
-    if mode == 0u {
-        let r = length(s);
-        if r >= 1.0 {
-            let glow = select(0.10, 0.35, kind == 0u) * exp(-(r - 1.0) * 38.0) * smoothstep(1.0, 1.0 + 2.0 * px, r);
-            return vec4f(vec3f(0.42, 0.62, 0.95) * glow, 0.0);
-        }
-        let z = sqrt(1.0 - r * r);
-        alpha = smoothstep(1.0, 1.0 - 1.5 * px, r);
-        q = normalize(u.right.xyz * s.x + u.up.xyz * s.y + u.fwd.xyz * z);
-        thin = px * mix(1.0, 1.0 / max(z, 0.12), 0.7);
-        limb = 0.62 + 0.38 * smoothstep(0.0, 0.55, z);
-        ly = normalize(u.up.xyz - q * dot(u.up.xyz, q));
-        lx = cross(ly, q);
-    } else {
-        var lon: f32; var lat: f32;
-        if mode == 1u {
-            lon = s.x; lat = s.y + u.map.y;
-            if abs(lon) > PI || abs(lat) > PI * 0.5 { discard; }
-        } else {
-            let y = (s.y + 1.41421356 * sin(u.map.y)) / 1.41421356;
-            if abs(y) > 1.0 { discard; }
-            let th = asin(y);
-            lon = PI * s.x / (2.0 * 1.41421356 * max(cos(th), 1e-4));
-            lat = asin(clamp((2.0 * th + sin(2.0 * th)) / PI, -1.0, 1.0));
-            if abs(lon) > PI { discard; }
-        }
-        let lo = lon + u.map.x;
-        q = vec3f(cos(lat) * sin(lo), sin(lat), cos(lat) * cos(lo));
-        ly = normalize(vec3f(0.0, 1.0, 0.0) - q * q.y);
-        lx = cross(ly, q);
+    let at = place(frag.xy);
+    if !at.on {
+        if mode != 0u { discard; }
+        let glow = select(0.10, 0.35, kind == 0u) * exp(-(at.r - 1.0) * 38.0) * smoothstep(1.0, 1.0 + 2.0 * px, at.r);
+        return vec4f(vec3f(0.42, 0.62, 0.95) * glow, 0.0);
     }
+    let q = at.q; let lx = at.lx; let ly = at.ly; let alpha = at.alpha;
+    let limb = 0.62 + 0.38 * smoothstep(0.0, 0.55, at.z);
 
     let c0 = nearest(q);
     let detail = u.map.w;
@@ -277,6 +201,16 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
                 if s2 > bw { bw = s2; pa = pk; }
             }
             col = plates[pa].color.rgb * select(0.78, 1.28, cont > 0.5);
+        } else if kind == 5u {
+            // The kind of country with the largest share of this triangle.
+            var most = 0.0; var id = 0.0;
+            for (var k = 0; k < 3; k++) {
+                let e = cells[t.id[k]].val;
+                var s = 0.0;
+                for (var j = 0; j < 3; j++) { if cells[t.id[j]].val == e { s += t.w[j]; } }
+                if s > most { most = s; id = e; }
+            }
+            col = lut[u32(id * 255.0 + 0.5)].rgb;
         } else {
             // Negative values mark cells where the quantity does not apply.
             var v = 0.0; var ws = 0.0;
@@ -305,16 +239,19 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
             if j == NONE || e.lake > 0.004 && cells[j].lake > 0.004 { continue; }
             let a = pos[i].xyz; let b = pos[j].xyz - a;
             let v = qw - a;
-            let d = length(v - b * clamp(dot(v, b) / dot(b, b), 0.0, 1.0));
+            var off = v - b * clamp(dot(v, b) / dot(b, b), 0.0, 1.0);
+            off -= q * dot(off, q);
+            let d = length(off);
+            let dpx = d / across(at, off / max(d, 1e-9));
             let wide = clamp((e.river - 1.5) * 0.75, 0.25, 2.4);
-            ink = max(ink, clamp(wide + 0.5 - d / thin, 0.0, 1.0) * min(1.0, wide + 0.35));
+            ink = max(ink, clamp(wide + 0.5 - dpx, 0.0, 1.0) * min(1.0, wide + 0.35));
         }
         col = over(col, select(vec3f(0.55, 0.78, 1.0), vec3f(0.10, 0.30, 0.52), kind == 0u), ink * 0.9);
     }
-    // Coastline.
-    if u.show.w > 0.5 && kind != 0u {
+    // Coastline. It runs only where land and sea cells meet: over a shallow sea the decorated height comes close to zero in many places.
+    if u.show.w > 0.5 && kind != 0u && land > 0.001 && land < 0.999 {
         let d = abs(h) / max(length(g), 2e-4) / R;
-        col = over(col, vec3f(0.93, 0.95, 0.97), clamp(1.4 - d / thin, 0.0, 1.0) * 0.75);
+        col = over(col, vec3f(0.93, 0.95, 0.97), clamp(1.4 - d / across(at, normalize(g - q * dot(g, q) + ly * 1e-9)), 0.0, 1.0) * 0.75);
     }
     // Plate boundaries: where the two strongest plates in this triangle balance.
     if u.show.x > 0.5 {
@@ -322,9 +259,15 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
         if pl.x != pl.y || pl.x != pl.z {
             var m = t.w;
             var slope = 1.732;
-            if pl.x == pl.y { m = vec3f(t.w.x + t.w.y, 0.0, t.w.z); slope = 2.0; }
-            else if pl.x == pl.z { m = vec3f(t.w.x + t.w.z, t.w.y, 0.0); slope = 2.0; }
-            else if pl.y == pl.z { m = vec3f(t.w.x, t.w.y + t.w.z, 0.0); slope = 2.0; }
+            // The way from one plate to the other.
+            let a = pos[t.id.x].xyz; let b = pos[t.id.y].xyz; let c = pos[t.id.z].xyz;
+            var way: vec3f;
+            if pl.x == pl.y { m = vec3f(t.w.x + t.w.y, 0.0, t.w.z); slope = 2.0; way = (a + b) * 0.5 - c; }
+            else if pl.x == pl.z { m = vec3f(t.w.x + t.w.z, t.w.y, 0.0); slope = 2.0; way = (a + c) * 0.5 - b; }
+            else if pl.y == pl.z { m = vec3f(t.w.x, t.w.y + t.w.z, 0.0); slope = 2.0; way = a - (b + c) * 0.5; }
+            else if m.x <= min(m.y, m.z) { way = b - c; }
+            else if m.y <= m.z { way = a - c; }
+            else { way = a - b; }
             let hi = max(m.x, max(m.y, m.z));
             let lo = min(m.x, min(m.y, m.z));
             let mid = m.x + m.y + m.z - hi - lo;
@@ -339,25 +282,13 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
             if ty == 1u { bc = vec3f(0.886, 0.302, 0.545); wide = 1.6; }
             else if ty == 2u { bc = vec3f(0.200, 0.549, 0.929); wide = 1.8; }
             else if ty == 4u { bc = vec3f(0.824, 0.557, 0.020); wide = 1.8; }
-            let dpx = d / thin;
+            let dpx = d / across(at, normalize(way - q * dot(way, q)));
             col = over(col, vec3f(0.03, 0.04, 0.06), clamp(wide + 1.6 - dpx, 0.0, 1.0) * 0.55);
             col = over(col, bc, clamp(wide + 0.5 - dpx, 0.0, 1.0));
         }
     }
-    if u.show.z > 0.5 {
-        var d = 9.0;
-        for (var k = 0; k < 6; k++) {
-            let a = f32(k) * PI / 6.0;
-            d = min(d, abs(q.x * sin(a) + q.z * cos(a)));
-        }
-        let cl = max(sqrt(1.0 - q.y * q.y), 0.02);
-        for (var k = -2; k <= 2; k++) { d = min(d, abs(asin(clamp(q.y, -1.0, 1.0)) - f32(k) * PI / 6.0)); }
-        col = over(col, vec3f(0.85, 0.88, 0.92), clamp(1.0 - d / thin, 0.0, 1.0) * 0.28 * smoothstep(0.03, 0.2, cl));
-    }
-    if u.pick.w > 0.5 {
-        let d = abs(acos(clamp(dot(q, u.pick.xyz), -1.0, 1.0)) / px - 7.0);
-        col = over(col, vec3f(1.0), clamp(1.6 - d, 0.0, 1.0));
-    }
+    if u.show.z > 0.5 { col = over(col, vec3f(0.85, 0.88, 0.92), graticule(at) * 0.28); }
+    col = over(col, vec3f(1.0), picked(frag.xy));
     col *= limb;
     return vec4f(col * alpha, alpha);
 }

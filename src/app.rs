@@ -1,8 +1,11 @@
 //! The window: globe or map in the middle, layers on the left, data on the right, time below.
-use crate::{charts, section};
+use crate::{charts, pen, section};
 use eframe::egui::*;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use tectonic::atlas::{self, Atlas, Outline, River};
+use tectonic::biome::{self, Biome, Site};
 use tectonic::history::*;
 use tectonic::layers::*;
 use tectonic::math::*;
@@ -11,7 +14,8 @@ use tectonic::planet::valleys::is_canyon;
 use tectonic::planet::{crater_km, energy, finer, Event, EventKind};
 use tectonic::history::Frame;
 use tectonic::playback::Playback;
-use tectonic::render::{self, Overlays, Painter, Projection, Scene, View};
+use tectonic::render::{self, Overlays, Painter, Pictures, Projection, Scene, View};
+use tectonic::symbols::{symbols, Symbol};
 use tectonic::worker::*;
 
 const RIDGE: Color32 = Color32::from_rgb(0xe2, 0x4d, 0x8b);
@@ -33,8 +37,28 @@ enum Tab {
     Planet,
 }
 
+/// The finished planet in detail, for the satellite view and the fantasy map.
+struct Finished {
+    pictures: Arc<Pictures>,
+    symbols: Vec<Symbol>,
+    rivers: Vec<River>,
+    outline: Outline,
+}
+/// Its making, on a thread of its own.
+struct Work {
+    /// The last moment of the history it shows.
+    of: Arc<Frame>,
+    /// Share done, in thousandths.
+    done: Arc<AtomicU32>,
+    out: Arc<Mutex<Option<Arc<Finished>>>>,
+}
+
 pub struct App {
     w: Worker,
+    work: Option<Work>,
+    pen: pen::Pen,
+    /// Biomes of the moment on screen and their shares, for the legend.
+    biomes: Vec<(Biome, f32)>,
     /// Inputs in use, and the edited copy on the Planet tab.
     used: Params,
     edit: Params,
@@ -74,7 +98,7 @@ pub struct App {
 /// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5] [--coarse]
 /// [--seed 1] [--layer Plates] [--proj globe|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
 /// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]`
-/// Several pictures can be taken from one run by separating their settings with `--next`.
+/// Several pictures can be taken from one run by separating their settings with `--next`. Without `--shot` the window stays open, for use as usual.
 #[derive(Clone)]
 pub struct Shot {
     pub size: [f32; 2],
@@ -150,15 +174,18 @@ impl App {
         let used = shot.as_ref().map_or(Params::default(), |s| s.params.clone());
         let until = shot.as_ref().map_or(0.0, |s| s.to);
         let w = Worker::new(used.clone(), until, move || ctx.request_repaint());
-        App {
-            w, edit: used.clone(), time: Playback::new(used.t_start, until), used,
+        let (shot, open) = match shot { Some(s) if s.jobs[0].path.is_empty() => (None, s.jobs[0].set.clone()), s => (s, vec![]) };
+        let mut app = App {
+            w, work: None, pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
             frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
             view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
             layer: 0,
-            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0 },
+            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, clouds: true },
             arrows: false, winds: false, craters: true, plumes: false, tool: Tool::Inspect, impactor: 12.0, pick: None, section: false, azimuth: 90.0, length: 12000.0,
             tab: Tab::Charts, kinds: [true; 8], story: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
-        }
+        };
+        app.set(&open);
+        app
     }
 
     fn head(&self) -> f32 {
@@ -209,9 +236,42 @@ impl App {
             let key = (Arc::as_ptr(f) as usize, self.layer);
             if self.shown != key || self.scene.is_none() {
                 self.scene = Some(Arc::new(self.painter.scene(f, &LAYERS[self.layer])));
+                if LAYERS[self.layer].kind == Kind::Biome {
+                    self.biomes = biome::shares(f);
+                }
                 self.shown = key;
             }
         }
+    }
+
+    /// Once history has reached the present, or the end of a future, draw that moment in detail.
+    fn finish(&mut self, ctx: &Context) {
+        let live = self.w.lock().live.clone();
+        let Some(live) = live.filter(|f| f.t >= 0.0 && f.t >= self.time.until) else { return };
+        if self.work.as_ref().is_some_and(|w| Arc::ptr_eq(&w.of, &live)) {
+            return;
+        }
+        let (done, out) = (Arc::new(AtomicU32::new(0)), Arc::new(Mutex::new(None)));
+        self.work = Some(Work { of: live.clone(), done: done.clone(), out: out.clone() });
+        let (seed, ctx) = (self.used.seed, ctx.clone());
+        std::thread::Builder::new().name("finished planet".into()).spawn(move || {
+            let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+            let pool = rayon::ThreadPoolBuilder::new().num_threads((cores - 1).max(1)).build().unwrap();
+            pool.install(|| {
+                let a = Atlas::new(&live, atlas::SIZE, seed, |x| {
+                    done.store((x * 900.0) as u32, Relaxed);
+                    ctx.request_repaint();
+                });
+                let symbols = symbols(&live, &a, seed);
+                *out.lock().unwrap() = Some(Arc::new(Finished { pictures: Arc::new(Pictures::new(&a)), symbols, outline: a.outline(), rivers: a.rivers }));
+                ctx.request_repaint();
+            });
+        }).unwrap();
+    }
+    /// The detailed planet, if the layer chosen shows it and it is of the moment on screen.
+    fn finished(&self) -> Option<Arc<Finished>> {
+        let w = self.work.as_ref().filter(|w| LAYERS[self.layer].finished() && self.frame.as_ref().is_some_and(|f| f.t >= w.of.t))?;
+        w.out.lock().unwrap().clone()
     }
 
     fn go(&mut self, t: f32) {
@@ -251,7 +311,9 @@ impl App {
     fn left(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let mut group = "";
-            for (k, l) in LAYERS.iter().enumerate() {
+            // The two views of the finished planet come first.
+            let (last, rest): (Vec<_>, Vec<_>) = LAYERS.iter().enumerate().partition(|l| l.1.finished());
+            for (k, l) in last.into_iter().chain(rest) {
                 if l.group != group {
                     group = l.group;
                     ui.add_space(4.0);
@@ -259,6 +321,11 @@ impl App {
                 }
                 if ui.selectable_label(self.layer == k, l.name).on_hover_text(l.about).clicked() {
                     self.layer = k;
+                    // These show the end of history only.
+                    if let Some(w) = self.work.as_ref().filter(|_| l.finished()) {
+                        self.time.playing = false;
+                        self.go(w.of.t);
+                    }
                 }
             }
             ui.add_space(6.0);
@@ -282,6 +349,7 @@ impl App {
             ui.checkbox(&mut self.plumes, "Mantle plumes");
             ui.checkbox(&mut self.show.coast, "Coastlines");
             ui.checkbox(&mut self.show.graticule, "Latitude and longitude");
+            ui.checkbox(&mut self.show.clouds, "Clouds").on_hover_text("In the satellite view. How cloudy a place is comes from the simulation, the shapes are made up.");
             ui.checkbox(&mut self.show.detail, "Fine texture").on_hover_text(
                 "Adds decorative relief smaller than one grid cell. It is not simulated and does not affect the planet.",
             );
@@ -315,6 +383,30 @@ impl App {
             }
         }
         ui.label(RichText::new(l.about).small().weak());
+        if l.kind == Kind::Biome {
+            // Only those on the planet now. A pause of the pointer tells more.
+            ScrollArea::vertical().id_salt("biomes").max_height(330.0).show(ui, |ui| {
+                let mut group = "";
+                for (b, share) in &self.biomes {
+                    let i = b.info();
+                    if i.group != group {
+                        group = i.group;
+                        ui.add_space(2.0);
+                        ui.label(RichText::new(group).small().strong());
+                    }
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(14.0, 11.0), Sense::hover());
+                        ui.painter().rect_filled(r, 2.0, Color32::from_rgb(i.color[0], i.color[1], i.color[2]));
+                        ui.label(RichText::new(i.name).small()).on_hover_text(i.about);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(8.0);
+                            let s = share * 100.0;
+                            ui.label(RichText::new(if s < 0.1 { "<0.1%".into() } else { format!("{s:.1}%") }).small().weak());
+                        });
+                    });
+                }
+            });
+        }
     }
 
     fn timeline(&mut self, ui: &mut Ui) {
@@ -335,6 +427,10 @@ impl App {
             }
             ui.add_sized([96.0, 26.0], Label::new(RichText::new(when(self.time.t)).size(20.0).strong()));
             ui.add_sized([130.0, 26.0], Label::new(RichText::new(period(self.time.t)).size(14.0)));
+            if let Some(f) = &self.frame {
+                ui.label(RichText::new(format!("{} km cells", cell_km(f.grid.level))).small().weak())
+                    .on_hover_text("Distance between the points at which the planet on screen is computed. Choose it for the next planet on the Planet tab.");
+            }
             for (s, d, h) in [("\u{2212}100", -100.0, "Back 100 million years"), ("\u{2212}10", -10.0, "Back 10 million years (left arrow)"), ("+10", 10.0, "Forward 10 million years (right arrow)"), ("+100", 100.0, "Forward 100 million years")] {
                 if ui.button(s).on_hover_text(h).clicked() {
                     self.time.playing = false;
@@ -527,9 +623,12 @@ impl App {
                     ui.label(RichText::new(b).strong());
                     ui.end_row();
                 };
+                row("Biome", Site::of(&f, i).biome().info().name.into());
                 row(if f.land(i) { "Elevation" } else { "Water depth" }, format!("{:.0} m", if f.land(i) { z } else { -z } * 1000.0));
                 row("Surface temperature", format!("{:.1} \u{b0}C", g(F::Temp)));
+                row("Warmest and coldest month", format!("{:.0} and {:.0} \u{b0}C", g(F::Temp) + g(F::Swing), g(F::Temp) - g(F::Swing)));
                 row("Precipitation", format!("{:.0} mm/yr", g(F::Precip) * 1000.0));
+                row("In the warmer half-year", format!("{:.0}% of it", g(F::Summer) * 100.0));
                 row("Snowfall", format!("{:.0} mm/yr", g(F::Snow) * 1000.0));
                 row("Evaporation", format!("{:.0} mm/yr", g(F::Evap) * 1000.0));
                 row("Humidity", format!("{:.0}%", g(F::Damp) * 100.0));
@@ -660,12 +759,12 @@ impl App {
                     e.seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |t| t.subsec_nanos() as u64 % 100_000);
                 }
             });
-            ComboBox::from_label("Grid").selected_text(GRIDS[(e.level - 5).min(2) as usize]).show_ui(ui, |ui| {
-                for k in 0..3 {
-                    ui.selectable_value(&mut e.level, k + 5, GRIDS[k as usize]);
+            ComboBox::from_label("Grid").selected_text(grid_name(e.level)).show_ui(ui, |ui| {
+                for level in 5..8 {
+                    ui.selectable_value(&mut e.level, level, grid_name(level));
                 }
             });
-            let km = 480 >> (e.level - 3);
+            let km = cell_km(e.level + 1);
             ui.checkbox(&mut e.finish, format!("Finer finish: {km} km cells for the last 100 Myr")).on_hover_text(
                 "Halves the cells and the time step for the last 100 million years, so today's planet has four times the detail. This takes about as long again as the rest of the history.",
             );
@@ -745,9 +844,26 @@ impl App {
             ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Building the planet\u{2026}", FontId::proportional(18.0), ui.visuals().text_color());
             return;
         };
-        render::paint(ui, rect, area, s, self.view, self.show, self.pick);
+        let kind = LAYERS[self.layer].kind;
+        let finished = self.finished();
+        render::paint(ui, rect, area, s, finished.as_ref().map(|f| (kind, f.pictures.clone())), self.view, self.show, self.pick);
         let p = ui.painter_at(rect);
-        self.marks(&p, area, &f);
+        match &finished {
+            Some(d) if kind == Kind::Fantasy => self.pen.draw(ui, rect, area, &self.view, &d.symbols, &d.rivers, &d.outline),
+            Some(_) => self.line(&p, area),
+            None => {
+                self.line(&p, area);
+                self.marks(&p, area, &f);
+            }
+        }
+        if LAYERS[self.layer].finished() && finished.is_none() {
+            let s = match &self.work {
+                Some(w) if w.out.lock().unwrap().is_none() => format!("Drawing the finished planet: {:.0}%", w.done.load(Relaxed) as f32 / 10.0),
+                Some(w) => format!("This view shows {} only. Until you go there, here are natural colours.", if w.of.t < 1.0 { "the present".into() } else { when(w.of.t) }),
+                None => "This view is drawn once history reaches the present. Until then, here are natural colours.".into(),
+            };
+            p.text(pos2(rect.center().x, rect.top() + 50.0), Align2::CENTER_TOP, s, FontId::proportional(14.0), ui.visuals().strong_text_color());
+        }
         let mouse = resp.hover_pos().and_then(|p| self.view.unproject(area, p));
 
         // Readout under the pointer.
@@ -758,6 +874,9 @@ impl App {
             let v = (l.get)(&f, i);
             let z = f.get(F::Z, i) * 1000.0;
             let mut s = format!("{}   {} {:.0} m", section::place(la, lo), if f.land(i) { "elevation" } else { "depth" }, if f.land(i) { z } else { -z });
+            if l.kind == Kind::Biome || l.finished() {
+                s += &format!("   {}", Site::of(&f, i).biome().info().name);
+            }
             if l.kind == Kind::Scalar && l.name != "Elevation" {
                 s += &if v.is_nan() { format!("   {}: not applicable here", l.name) } else { format!("   {}: {v:.*} {}", l.name, if v.abs() < 10.0 { 2 } else { 0 }, l.unit) };
             }
@@ -798,6 +917,9 @@ impl App {
         }
         // Tools float over the top edge.
         let bar = Rect::from_min_size(rect.min + vec2(10.0, 8.0), vec2(rect.width() - 20.0, 28.0));
+        if finished.is_some() && kind == Kind::Fantasy {
+            p.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + 36.0)), 0.0, BACK);
+        }
         ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
             for (k, s) in [(Projection::Globe, "Globe"), (Projection::Mollweide, "Equal-area map"), (Projection::Equirect, "Rectangular map")] {
                 if ui.selectable_label(self.view.kind == k, s).clicked() && self.view.kind != k {
@@ -835,7 +957,8 @@ impl App {
         self.say(format!("A {:.0} km asteroid will strike at {} and leave a crater up to {d:.0} km wide", self.impactor, when(t)));
     }
 
-    fn marks(&self, p: &Painter2, area: Rect, f: &Frame) {
+    /// Where the cross-section runs.
+    fn line(&self, p: &Painter2, area: Rect) {
         let v = &self.view;
         if self.section {
             if let Some(c) = self.pick {
@@ -849,6 +972,9 @@ impl App {
                 }
             }
         }
+    }
+    fn marks(&self, p: &Painter2, area: Rect, f: &Frame) {
+        let v = &self.view;
         if self.winds {
             let n = if v.zoom > 2.0 { 2562 } else { 642 };
             let ink = Color32::from_rgb(150, 215, 255);
@@ -922,6 +1048,42 @@ impl App {
         }
     }
 
+    /// Settings given on the command line.
+    fn set(&mut self, set: &[(String, String)]) {
+        let num = |v: &str| v.parse::<f32>().unwrap_or(0.0);
+        for (k, v) in set {
+            match k.as_str() {
+                "at" => {
+                    (self.time.t, self.time.follow, self.time.playing) = (num(v), false, false);
+                }
+                "layer" => self.layer = LAYERS.iter().position(|l| l.name.eq_ignore_ascii_case(v)).unwrap_or(0),
+                "proj" => self.view.kind = match v.as_str() { "globe" => Projection::Globe, "map" => Projection::Equirect, _ => Projection::Mollweide },
+                "lat" => self.view.lat = num(v),
+                "lon" => self.view.lon = num(v),
+                "zoom" => self.view.zoom = num(v),
+                "tab" => self.tab = match v.as_str() { "place" => Tab::Place, "events" => Tab::Events, "planet" => Tab::Planet, _ => Tab::Charts },
+                "section" => self.section = v != "off",
+                "arrows" => self.arrows = v != "off",
+                "winds" => self.winds = v != "off",
+                "plumes" => self.plumes = v != "off",
+                "grid" => self.show.graticule = v != "off",
+                "detail" => self.show.detail = v != "off",
+                "clouds" => self.show.clouds = v != "off",
+                "lines" => self.show.boundaries = v != "off",
+                "tool" => self.tool = if v == "impact" { Tool::Impact } else { Tool::Inspect },
+                // Where the layer named before it is highest.
+                "pick" if v == "most" => {
+                    let Some(f) = &self.frame else { continue };
+                    let l = &LAYERS[self.layer];
+                    let at = |i: usize| Some((l.get)(f, i)).filter(|x| x.is_finite()).unwrap_or(f32::MIN);
+                    self.pick = (0..f.grid.n).max_by(|&a, &b| at(a).total_cmp(&at(b))).map(|i| f.grid.pos[i]);
+                }
+                "pick" => self.pick = v.split_once(',').map(|(a, b)| V3::from_lat_lon(num(a), num(b))),
+                "play" => (self.time.playing, self.time.rate) = (true, num(v)),
+                o => eprintln!("unknown option {o}"),
+            }
+        }
+    }
     /// Apply scripted settings and take pictures.
     fn script(&mut self, ctx: &Context) {
         let head = self.head();
@@ -929,6 +1091,10 @@ impl App {
         if head < s.to || self.frame.is_none() {
             s.wait = 0;
             return;
+        }
+        // Wait for the detailed planet if the picture shows it.
+        if s.wait > 1 && s.wait < 10 && LAYERS[self.layer].finished() && self.work.as_ref().is_some_and(|w| w.out.lock().unwrap().is_none()) {
+            return ctx.request_repaint_after_secs(0.1);
         }
         if s.hit > 0.0 {
             let km = std::mem::take(&mut s.hit);
@@ -946,38 +1112,9 @@ impl App {
         s.wait += 1;
         let job = s.jobs[s.k].clone();
         if s.wait == 1 {
-            let num = |v: &str| v.parse::<f32>().unwrap_or(0.0);
-            for (k, v) in &job.set {
-                match k.as_str() {
-                    "at" => {
-                        (self.time.t, self.time.follow, self.time.playing) = (num(v), false, false);
-                    }
-                    "layer" => self.layer = LAYERS.iter().position(|l| l.name.eq_ignore_ascii_case(v)).unwrap_or(0),
-                    "proj" => self.view.kind = match v.as_str() { "globe" => Projection::Globe, "map" => Projection::Equirect, _ => Projection::Mollweide },
-                    "lat" => self.view.lat = num(v),
-                    "lon" => self.view.lon = num(v),
-                    "zoom" => self.view.zoom = num(v),
-                    "tab" => self.tab = match v.as_str() { "place" => Tab::Place, "events" => Tab::Events, "planet" => Tab::Planet, _ => Tab::Charts },
-                    "section" => self.section = v != "off",
-                    "arrows" => self.arrows = v != "off",
-                    "winds" => self.winds = v != "off",
-                    "plumes" => self.plumes = v != "off",
-                    "grid" => self.show.graticule = v != "off",
-                    "detail" => self.show.detail = v != "off",
-                    "lines" => self.show.boundaries = v != "off",
-                    "tool" => self.tool = if v == "impact" { Tool::Impact } else { Tool::Inspect },
-                    // Where the layer named before it is highest.
-                    "pick" if v == "most" => {
-                        let (f, l) = (self.frame.as_ref().unwrap(), &LAYERS[self.layer]);
-                        let at = |i: usize| Some((l.get)(f, i)).filter(|x| x.is_finite()).unwrap_or(f32::MIN);
-                        self.pick = (0..f.grid.n).max_by(|&a, &b| at(a).total_cmp(&at(b))).map(|i| f.grid.pos[i]);
-                    }
-                    "pick" => self.pick = v.split_once(',').map(|(a, b)| V3::from_lat_lon(num(a), num(b))),
-                    "play" => (self.time.playing, self.time.rate) = (true, num(v)),
-                    o => eprintln!("unknown option {o}"),
-                }
-            }
+            self.set(&job.set);
         }
+        let Some(s) = &mut self.shot else { return };
         if s.wait == 10 {
             s.timing.0 = Some(Instant::now());
         }
@@ -1005,6 +1142,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.advance();
         self.tell();
+        self.finish(&ctx);
         self.script(&ctx);
         if let Some(s) = self.saved.lock().unwrap().take_if(|_| self.shot.is_none()) {
             self.note = Some((s, Instant::now()));
@@ -1064,7 +1202,15 @@ impl eframe::App for App {
     }
 }
 
-const GRIDS: [&str; 3] = ["240 km cells (fastest)", "120 km cells", "60 km cells (slow)"];
+/// Distance between cells.
+fn cell_km(level: u32) -> u32 {
+    7680 >> level
+}
+fn grid_name(level: u32) -> String {
+    // The menu offers 5 to 7. Scripted runs may use others.
+    let speed = match level { 5 => " (fastest)", 7 => " (slow)", _ => "" };
+    format!("{} km cells{speed}", cell_km(level))
+}
 const KINDS: [&str; 8] = ["Impacts", "Flood basalts", "Rifts", "New subduction", "Collisions", "Climate", "Life", "Supercontinents"];
 
 /// Compass point a vector points to.
@@ -1143,12 +1289,24 @@ fn capture(ctx: &Context, path: String, saved: Arc<Mutex<Option<String>>>) {
 mod tests {
     use super::*;
 
+    /// A planet on 480 km cells once called itself "60 km cells", finished on 240.
+    #[test]
+    fn the_grid_menu_tells_the_true_size() {
+        for level in 3..9 {
+            let g = tectonic::grid::Grid::new(level.min(6));
+            let real = g.area.iter().sum::<f32>() / g.n as f32;
+            // Six-sided cells whose middles lie d apart cover 0.866 d^2.
+            let km = (real / 0.866).sqrt() / 2f32.powi(level as i32 - g.level as i32);
+            assert!((cell_km(level) as f32 / km - 1.0).abs() < 0.12, "level {level} is {km:.0} km, not {}", cell_km(level));
+            assert!(grid_name(level).starts_with(&format!("{} km", cell_km(level))));
+        }
+    }
     /// The play and reset buttons once showed an empty box because the font lacks those symbols.
     #[test]
     fn every_symbol_in_the_interface_has_a_glyph() {
         let mut text = String::new();
         for src in [
-            include_str!("app.rs"), include_str!("charts.rs"), include_str!("section.rs"), include_str!("layers.rs"),
+            include_str!("app.rs"), include_str!("charts.rs"), include_str!("section.rs"), include_str!("layers.rs"), include_str!("biome.rs"),
             include_str!("history.rs"), include_str!("planet/climate.rs"), include_str!("planet/impacts.rs"), include_str!("planet/aftermath.rs"),
             include_str!("planet/mantle.rs"), include_str!("planet/reorg.rs"),
         ] {

@@ -311,6 +311,12 @@ impl Sim {
         let [a, b] = &self.seasons;
         (a.rain[i] + b.rain[i]) / (a.thirst(i) + b.thirst(i)).max(0.02)
     }
+    /// Share of a year's rain that falls in the warmer half.
+    pub fn warm_rain(&self, i: usize) -> f32 {
+        let rain = |s: &Season| s.rain.get(i).copied().unwrap_or(0.0);
+        let [a, b] = [rain(&self.seasons[0]), rain(&self.seasons[1])];
+        if a + b <= 0.0 { 0.5 } else if self.g.pos[i].y >= 0.0 { a / (a + b) } else { b / (a + b) }
+    }
     /// Rain that plants return to the air and bare ground would let run off, km^3/yr.
     pub fn extra_evaporation(&self) -> f64 {
         let [a, b] = &self.seasons;

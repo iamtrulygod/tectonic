@@ -332,6 +332,66 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** the font has no such symbol. The test existed and failed, but only the library's tests were being run.
 - **Test:** `every_symbol_in_the_interface_has_a_glyph`
 
+## The finished planet in detail
+
+### An ocean in camouflage
+- **Seen:** the open sea of the fantasy map was covered in patches of brown.
+- **Cause:** thin lines follow the shore, one of them at a certain distance. Distances were only worked out up to 700 km, so all water farther out was "at" 700 km, and where the map was small enough the fourth line fell on it.
+- **Fix:** the lines fade out before the distance ends.
+
+### Orange strips along a green coast
+- **Seen:** strips of bare orange desert along a forested coast.
+- **Cause:** land right at sea level is flooded in some steps and dry in others. The map shows whichever lasts, so it showed land. But it took the plants from the last step alone, when the sea stood there and nothing grew. The layer *Vegetation* had the same bare spots.
+- **First guess, wrong:** deltas, which are new land where the coarse map has sea. That was mended too, and the strips stayed. Asking what lay under each orange pixel took five minutes and gave the answer.
+- **Fix:** land flooded in the last step only is shown with the plants of the land around it.
+- **Test:** `a_flood_of_one_step_leaves_no_bare_ground_on_the_map`
+
+### Coasts scribbled over shallow seas
+- **Seen:** ragged white patches on shallow seas in every layer but *Natural*.
+- **Cause:** the coastline was drawn wherever the height, decoration included, came close to zero. In a sea a few metres deep it does so everywhere.
+- **Fix:** a coastline runs only where land and sea cells meet.
+- **Test:** `shallow_seas_have_no_coastlines_of_their_own`
+
+### Fjords that swallowed the coast
+- **Seen:** a test in which fjords took 80% of the coast.
+- **Cause:** a stream's valley became a fjord if it drained more than 1,100 km², but in a small picture each single pixel drains more than that. The app's own pictures are finer and hid it.
+- **Fix:** the stream must also drain at least nine pixels.
+- **Test:** `narrow_landforms_come_out_as_large_as_simulated`
+
+### Savannas without a tree
+- **Seen:** on a map of the Earth, the savannas of Brazil and Angola were called treeless grassland.
+- **Cause:** the simulation counts closed forest only, and the rule took that for all trees.
+- **Fix:** grassland with more than 0.7 m of rain a year counts as savanna.
+- **Test:** `real_places_have_their_real_biomes`, `earth_has_its_real_biomes`
+
+### Mountains that stood in the sea
+- **Seen:** on the fantasy map, mountains stuck out over the coasts of small islands.
+- **Cause:** only the foot of a mountain was placed on land. The drawing is much wider and taller than that point.
+- **Fix:** a mountain moves or shrinks until its whole outline is on land. On narrow islands it gives up width before height.
+- **Test:** `mountains_keep_to_their_islands`
+
+### Rings around the globe
+- **Seen:** the sea of the fantasy globe was painted in rings around its middle.
+- **Cause:** the size of the brush strokes followed how much ground one pixel covers. On a globe that grows towards the rim, so the pattern was squeezed anew at every distance.
+- **Fix:** strokes take their size from the scale of the map, which is the same all over the sheet.
+
+### Rivers drawn with a ruler
+- **Seen:** on flat land, rivers ran dead straight for hundreds of kilometres.
+- **Cause:** water goes from pixel to pixel by the steepest way down. On an even slope that is always the same direction.
+- **Fix:** the drawn line is bent a little. How far depends on the place alone, so rivers still meet at their forks. Which way the water goes is unchanged.
+
+### Coasts that grew thicker towards the poles
+- **Seen:** on the rectangular and the equal-area map, shores and other lines were thick near the poles, and the ring around a chosen place was a wide ellipse.
+- **Cause:** widths were measured over the ground. These maps stretch the ground, and more in one direction than in the other. Only the globe had a correction, a rough one.
+- **Fix:** every line divides its distance by how fast that distance changes from pixel to pixel. Mountains and trees now also have one size and one spacing all over the sheet.
+- **Test:** `lines_are_as_wide_in_every_projection`, `symbols_are_as_large_and_as_close_all_over_the_sheet`
+
+### 60 km cells with a finer finish of 240
+- **Seen:** the *Planet* tab offered to finish a planet of 60 km cells on 240 km ones.
+- **Cause:** the planet had 480 km cells, a size only tests use. The menu knows three names and showed the last of them for any size it did not know.
+- **Fix:** the name is worked out from the grid. The size of the cells on screen now also stands beside the time.
+- **Test:** `the_grid_menu_tells_the_true_size`
+
 ## Tools and tests
 
 ### The test run that never ended
@@ -364,3 +424,8 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** a test of how often quiet coasts sink failed after a change to the winds: 4.7 times in 100 Myr, where 4.5 was allowed.
 - **Cause:** none in the model. Single planets have between 2.4 and 5.8, so even the mean of four is only good to 0.5. Twelve other planets gave 3.6 with the change and 4.3 without it.
 - **Fix:** the test works out its own error and fails only when the mean is too high by more than twice that.
+
+### An old build in place of a new one
+- **Seen:** after five repairs, the new pictures were the same as the old ones down to the last byte.
+- **Cause:** two copies of the project shared one build folder. Each took the other's library for its own, so the build failed and the old program ran again.
+- **Lesson:** a script that builds and then runs must stop when the build fails. Two copies need two build folders.

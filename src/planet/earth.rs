@@ -203,6 +203,49 @@ mod tests {
         assert!((s.rain_closure - 1.0).abs() < 0.01, "slopes make or lose vapour: {}", s.rain_closure);
     }
 
+    /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places
+    /// need only fall in one of a few neighbouring kinds.
+    #[test]
+    fn earth_has_its_real_biomes() {
+        use crate::biome::{Biome::*, Site};
+        use crate::history::{Frame, F};
+        let mut s = earth(5);
+        settle(&mut s, 60);
+        let mut f = Frame::of(&s);
+        // The ground is that of some other planet. Give it the ordinary kind, with sand where it is dry.
+        for i in 0..s.g.n {
+            let dry = s.precip[i] < 0.3;
+            for (x, v) in [(F::Sed, 1.0), (F::Sand, if dry { 0.5 } else { 0.25 }), (F::Volc, 0.0), (F::Imp, 0.0), (F::Swamp, 0.0), (F::Delta, 0.0), (F::Banks, 0.0), (F::Valley, 0.0), (F::Lake, 0.0)] {
+                f.f[x as usize][i] = v;
+            }
+            f.marks[i] = 0;
+        }
+        let places: [(&str, f32, f32, &[crate::biome::Biome]); 30] = [
+            ("Amazon", -5.0, -62.0, &[Rainforest, MonsoonForest]), ("Congo", 0.0, 22.0, &[Rainforest, MonsoonForest]), ("Borneo", 1.0, 114.0, &[Rainforest]),
+            ("Thailand", 16.0, 103.0, &[MonsoonForest, DryForest, Savanna]), ("Central India", 22.0, 79.0, &[MonsoonForest, DryForest, Savanna, ThornScrub]),
+            ("Cerrado", -12.0, -48.0, &[Savanna, DryForest, MonsoonForest]), ("Angola", -11.0, 20.0, &[Savanna, DryForest, MonsoonForest]), ("Sahel", 13.0, 10.0, &[Savanna, TropicalGrass, ThornScrub]),
+            ("Sahara", 23.0, 10.0, &[DuneSea, StonyDesert, RockyDesert]), ("Arabia", 22.0, 48.0, &[DuneSea, StonyDesert, RockyDesert]), ("Central Australia", -25.0, 130.0, &[DuneSea, StonyDesert, SemiDesert, ThornScrub]),
+            ("Gobi", 43.0, 106.0, &[ColdDesert, ColdScrub, ColdSteppe, Steppe, DuneSea, Puna]), ("Tibet", 33.0, 88.0, &[AlpineMeadow, Puna, AlpineRock, PolarDesert, FrostBarrens]), ("Kazakhstan", 48.0, 67.0, &[Steppe, ColdSteppe, ColdScrub, ColdDesert, DuneSea]),
+            ("Great Plains", 42.0, -100.0, &[Prairie, Steppe, ForestSteppe, DryPine, Mixed]), ("Tennessee", 36.0, -86.0, &[Broadleaf, Laurel]), ("Germany", 51.0, 11.0, &[Broadleaf, Mixed]), ("Belarus", 54.0, 28.0, &[Broadleaf, Mixed]),
+            ("Quebec", 53.0, -72.0, &[DarkTaiga, Mixed, CoolRainforest]), ("Manitoba", 55.0, -97.0, &[DarkTaiga, LightTaiga, ForestTundra, Mixed]), ("Western Siberia", 61.0, 75.0, &[DarkTaiga, LightTaiga, Mixed]), ("Yakutia", 63.0, 125.0, &[LightTaiga, DarkTaiga, ForestTundra]),
+            ("Taymyr", 73.0, 100.0, &[MossTundra, ShrubTundra, PolarDesert, FrostBarrens]), ("Nunavut", 67.0, -98.0, &[MossTundra, ShrubTundra, ForestTundra, PolarDesert]), ("Spain", 39.5, -4.0, &[WinterRainScrub, WinterRainWood, DryPine, Steppe, Laurel]),
+            ("Greenland", 72.0, -40.0, &[IceSheet, Glacier]), ("Antarctica", -80.0, 60.0, &[IceSheet, Glacier]), ("Uruguay", -32.0, -56.0, &[Pampas, Laurel]), ("Pacific", 0.0, -150.0, &[WarmOcean]), ("Weddell Sea", -72.0, -40.0, &[SeaIce, PolarOcean]),
+        ];
+        let mut right = 0;
+        for (name, lat, lon, real) in places {
+            let i = s.g.nearest(V3::from_lat_lon(lat, lon)) as usize;
+            let x = Site::of(&f, i);
+            let ok = real.contains(&x.biome());
+            right += ok as usize;
+            eprintln!("{} {name:18} {:18} {:5.1} C +-{:4.1}, {:.2} m, {:.0}% in the warm half, forest {:.2}, green {:.2}", if ok { "  " } else { "NO" }, x.biome().info().name, x.temp, x.swing, x.rain, x.summer * 100.0, x.wood, x.veg);
+        }
+        for (b, share) in crate::biome::shares(&f) {
+            eprintln!("{:5.1}% {}", share * 100.0, b.info().name);
+        }
+        // 19 when this was written. Most of the others get too much or too little rain, or are some degrees too cold.
+        assert!(right >= 17, "only {right} of 30 places have their real biome");
+    }
+
     /// The heat balance knows nothing of these places; only its few constants were fitted to them as a whole. All errors here are root mean
     /// squares, so that places far off count for more and errors either way do not cancel; plain means only guard against a drift of the whole. With
     /// temperature worked out by latitude alone, the errors were 5.3 C for the yearly mean and 4.8 C for the swing, and before the sea had currents
