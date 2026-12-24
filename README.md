@@ -11,9 +11,14 @@ different Earth-like planet, not a replay of our map.
 
 [Results: how each version did in the tests](docs/results.md)
 
-## Run it
+## Get it
 
-You need [Rust](https://rustup.rs) and a graphics card that supports Vulkan, DirectX 12 or Metal.
+Download it for Windows, Mac or Linux from the [releases](https://github.com/iamtrulygod/tectonic/releases), unpack it and start `tectonic`. You need a graphics card that supports Vulkan, DirectX 12 or Metal.
+The programs are not signed, so the first start brings a warning. On Windows, click **More info**, then **Run anyway**. On a Mac, close the warning and click **Open Anyway** under **System Settings > Privacy & Security**.
+
+## Build it
+
+You need [Rust](https://rustup.rs). A program that you build yourself uses all that your processor can do, and may run a little faster than the download.
 
 ```
 cargo run --release --bin tectonic
@@ -35,7 +40,7 @@ leave that out, clear **Finer finish** on the **Planet** tab. The size of the ce
 | Move through time | Drag on the timeline, press space to play, or use the arrow keys (10 Myr) |
 | Change what is shown | Pick one of the 42 layers on the left. The legend is at the lower right |
 | See the planet in detail | Pick **Satellite view** or **Fantasy map**, first in the list, at any moment. While time passes they are drawn coarsely, and finely once it stands still. Zoom in on the satellite view and hold still for a moment, and it draws that part more finely. **Clouds** can be switched off below |
-| See a place as it is | **Regional map**, below the map, is flat but not stretched, even at the poles |
+| See a place as it is | **Regional**, above the map, is flat but not stretched, even at the poles |
 | See motion | Tick **Plate motion arrows** or **Prevailing winds** on the left |
 | Read a point | Click it. The **Place** tab lists everything there and can cut a cross-section |
 | See trends | **Charts** tab. Orange dots mark the real Earth today |
@@ -48,7 +53,8 @@ Changes to an ongoing process can apply to a whole new planet or only from the m
 
 Pictures and spreadsheets are saved in `Pictures\Tectonic` with the date and time in their names. Planets go to `Saved Games\Tectonic`; one on 240 km cells
 with a finer finish takes 0.4 GB, and each halving of the cells about four times as much. They are only saved when you say so, unless you tick
-**Save automatically while computing**. The same seed and inputs always give the same planet, however many processor cores compute it.
+**Save automatically while computing**. The same seed and inputs always give the same planet, however many processor cores compute it. On another
+operating system it may turn out differently, because sines and powers are rounded differently there.
 
 ## Without a window
 
@@ -57,7 +63,7 @@ cargo run --release --bin headless -- --level 5 --seed 1 --every 250 --png out -
 ```
 
 prints a table of the planet's state and writes maps. `--set name=value` changes any input, for example
-`--set erosion=2`. `--save planet.planet` keeps the planet in a file that the app opens too. `python tools/calibrate.py` runs four seeds side by side and compares them with Earth.
+`--set erosion=2`. `--save planet.planet` keeps the planet in a file that the app opens too, and tells how far it is and when it is done. `python tools/calibrate.py` runs four seeds side by side and compares them with Earth.
 `python tools/clips.py out/clips` records eight one-second clips spread over the history and measures how much
 the map flickers in each.
 
@@ -76,3 +82,6 @@ the map flickers in each.
 
 `cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on
 the 240 and 120 km grids, which takes much longer: 9 and 40 minutes on two cores.
+
+GitHub builds and tests every change on Windows, macOS and Linux (`.github/workflows/build.yml`). To publish a version, set it in `Cargo.toml` and push a tag with
+its number, such as `v0.1.0`: once all tests pass, the files for all three appear among the releases.

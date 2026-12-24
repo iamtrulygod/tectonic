@@ -1,0 +1,136 @@
+# Builds and tests Tectonic on Windows, macOS and Linux. A tag such as v0.1.0 also puts the files into a release.
+name: Build
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+  MACOSX_DEPLOYMENT_TARGET: '11.0'
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # The flags take the place of those in .cargo/config.toml, which suit only the computer that builds. Any PC since about 2011 can run these.
+        include:
+          - name: windows-x64
+            os: windows-2022
+            target: x86_64-pc-windows-msvc
+            flags: -C target-cpu=x86-64-v2 -C target-feature=+crt-static
+          - name: macos-universal
+            os: macos-15
+            target: aarch64-apple-darwin
+            flags: -C target-cpu=apple-m1
+          # The oldest system on offer, because programs built on it also run on newer ones.
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            flags: -C target-cpu=x86-64-v2
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup default stable
+          rustc -vV
+      - name: Install a graphics driver and a screen that work without hardware
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+      - name: Build
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Test
+        run: cargo test --locked --release --target "$TARGET"
+      - name: Grow a small planet and take a picture of it
+        run: |
+          screen=$([ "$RUNNER_OS" = Linux ] && echo "xvfb-run -a" || true)
+          "target/$TARGET/release/headless" --level 4 --coarse --to -3950 --save try.planet
+          $screen "target/$TARGET/release/tectonic" --level 4 --coarse --to -3950 --size 1200x760 --shot "picture-$NAME.png"
+          test -s "picture-$NAME.png"
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: picture-${{ matrix.name }}
+          path: picture-*.png
+      - name: Pack
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          name="tectonic-v$version-$NAME"
+          mkdir -p "pack/$name" files
+          $(command -v python3 || command -v python) tools/notices.py "$TARGET" > "pack/$name/NOTICES.txt"
+          case "$RUNNER_OS" in
+            Windows)
+              cp "target/$TARGET/release/tectonic.exe" "target/$TARGET/release/headless.exe" "pack/$name/"
+              (cd pack && 7z a "../files/$name.zip" "$name") ;;
+            macOS)
+              # One program for Macs with Apple's processors and with Intel's.
+              rustup target add x86_64-apple-darwin
+              RUSTFLAGS="-C target-cpu=x86-64-v2" cargo build --locked --release --target x86_64-apple-darwin
+              app="pack/$name/Tectonic.app/Contents"
+              mkdir -p "$app/MacOS"
+              lipo -create -output "$app/MacOS/tectonic" "target/$TARGET/release/tectonic" target/x86_64-apple-darwin/release/tectonic
+              lipo -create -output "pack/$name/headless" "target/$TARGET/release/headless" target/x86_64-apple-darwin/release/headless
+              sed "s/VERSION/$version/" .github/Info.plist > "$app/Info.plist"
+              plutil -lint "$app/Info.plist"
+              codesign --force --sign - "pack/$name/headless" "pack/$name/Tectonic.app"
+              codesign --verify --strict "pack/$name/Tectonic.app"
+              ditto -c -k --keepParent "pack/$name" "files/$name.zip" ;;
+            Linux)
+              cp "target/$TARGET/release/tectonic" "target/$TARGET/release/headless" "pack/$name/"
+              tar -C pack -czf "files/$name.tar.gz" "$name" ;;
+          esac
+          ls -l files
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-${{ matrix.name }}
+          path: files/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: files-*
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The tag names the version that the files carry.
+          grep -qx "version = \"${TAG#v}\"" Cargo.toml
+          cd files
+          sha256sum tectonic-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Tectonic $TAG" --notes-file ../.github/release.md -- *

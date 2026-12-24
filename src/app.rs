@@ -614,7 +614,9 @@ impl App {
                 self.time.follow = true;
                 self.time.playing = true;
             }
-            ui.add(Slider::new(&mut self.time.rate, 2.0..=400.0).logarithmic(true).suffix(" Myr/s").text("Replay speed").max_decimals(0));
+            // A small window has no room for its name.
+            let name = if ui.available_width() > 720.0 { "Replay speed" } else { "" };
+            ui.add(Slider::new(&mut self.time.rate, 2.0..=400.0).logarithmic(true).suffix(" Myr/s").text(name).max_decimals(0)).on_hover_text("Replay speed");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let (rate, ms, busy) = {
                     let s = self.w.lock();
@@ -1154,9 +1156,9 @@ impl App {
         ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
             for (k, s, tip) in [
                 (Projection::Globe, "Globe", "The planet as a ball. Drag to turn it."),
-                (Projection::Region, "Regional map", "A flat map of the part you are looking at, with every shape as it is, at the poles too. Drag to move, double-click to centre."),
-                (Projection::Mollweide, "Equal-area map", "The whole planet, with every country in its true size but shapes squeezed towards the edges."),
-                (Projection::Equirect, "Rectangular map", "The whole planet, with latitude and longitude as straight lines. It stretches what lies near the poles."),
+                (Projection::Region, "Regional", "A flat map of the part you are looking at, with every shape as it is, at the poles too. Drag to move, double-click to centre."),
+                (Projection::Mollweide, "Equal-area", "The whole planet, with every country in its true size but shapes squeezed towards the edges."),
+                (Projection::Equirect, "Rectangular", "The whole planet, with latitude and longitude as straight lines. It stretches what lies near the poles."),
             ] {
                 if ui.selectable_label(self.view.kind == k, s).on_hover_text(tip).clicked() && self.view.kind != k {
                     // The globe and the regional map show the same place, so that one can go from one to the other.

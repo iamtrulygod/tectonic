@@ -5,7 +5,7 @@ A clip covers 40 million years, what the app replays in a second. For each clip 
 all frames and an animated GIF. Flicker is the share of the map that turns from land to sea or lake, or the
 other way, and is back two frames later. Rivers do not count: they are expected to move. Needs `cargo build --release` first.
 """
-import argparse, subprocess
+import argparse, subprocess, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -13,7 +13,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 read = argparse.ArgumentParser()
 read.add_argument("out", type=Path)
-read.add_argument("--exe", default=str(ROOT / "target/release/tectonic.exe"))
+read.add_argument("--exe", default=str(ROOT / "target/release" / ("tectonic.exe" if sys.platform == "win32" else "tectonic")))
 read.add_argument("--planet", help="a saved planet, which spares computing a new one")
 for key, usual in dict(level="6", seed="1", layer="Natural", frames="20", finish="1").items():
     read.add_argument("--" + key, default=usual)
