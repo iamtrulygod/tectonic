@@ -10,10 +10,23 @@ use super::*;
 /// Erodibility, km/Myr per (km^3/yr)^0.5 of discharge and unit slope. Tuned so rivers bring the
 /// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022), 4 Gt/yr in solution.
 const K_RIVER: f32 = 1.9;
-/// Rock waves remove from a coastal cell 240 km wide and surrounded by sea, km/Myr. Coasts retreat at the
-/// same speed on any grid, so narrower cells lose more. Tuned for the share of continents
-/// under shallow seas, 30% on Earth.
-const WAVES: f32 = 1.1;
+/// Loose rock that waves of the open ocean take from every km of real shore, km^3/Myr. Tuned for the share of continents
+/// under shallow seas, 30% on Earth. Where the rock face is 50 m high (assumed) loose ground retreats by 19 cm a year and hard
+/// rock by 4; real cliffs by 23 and 3 (medians in Premaillon et al. 2018).
+const WAVES: f32 = 9.43;
+/// Bays have bays of their own, so no grid shows all of the shore. A coast is longer by this power less one of how much
+/// finer one looks: 1.02 for South Africa, 1.25 for the west of Britain (Mandelbrot 1967).
+const RAGGED: f32 = 1.25;
+/// Smallest bend that waves feel, km. Assumed: about the length of an ocean wave.
+const BEND: f32 = 0.1;
+/// Every grid looks at the open sea from this far, km, or from one cell if that is wider. Bends that only finer grids show are part
+/// of the hidden shore. Counting them as well once made the 120 km grid lose 1.7 times as much to waves as the 240 km grid.
+const RULER: f32 = 240.0;
+
+/// Real shore behind every km that a ruler of this length finds, km.
+fn hidden(ruler: f32) -> f32 {
+    (ruler / BEND).powf(RAGGED - 1.0)
+}
 
 /// What a rule that keeps `share` of something in every 240 km keeps in one cell `dx` km wide.
 pub(super) fn per_cell(share: f32, dx: f32) -> f32 {
@@ -48,6 +61,55 @@ fn swell(g: &Grid, sea: &[bool], depth: impl Fn(usize) -> f32 + Sync) -> Vec<f32
             .collect();
     }
     s
+}
+
+/// Rock that waves would take from every land cell if it were loose and nothing but shelves sheltered it, km/Myr. Each cell near
+/// the sea looks a `RULER` away, and what it sees there falls on the shore in front of it.
+fn surf(g: &Grid, swell: &[f32], sea: &[bool]) -> Vec<f32> {
+    let rings = (RULER / g.dx).round().max(1.0) as usize;
+    // Land cells by their distance from the sea.
+    let mut far: Vec<usize> = sea.iter().map(|&s| if s { 0 } else { usize::MAX }).collect();
+    let mut rows: Vec<Vec<usize>> = vec![(0..g.n).filter(|&i| sea[i]).collect()];
+    for d in 1..=rings {
+        let mut row = vec![];
+        for &i in &rows[d - 1] {
+            for j in g.nb(i).iter().map(|&j| j as usize) {
+                if far[j] == usize::MAX {
+                    far[j] = d;
+                    row.push(j);
+                }
+            }
+        }
+        rows.push(row);
+    }
+    let sees = |i: usize| -> f32 {
+        let (mut seen, mut edge) = (vec![i as u32], vec![i as u32]);
+        for _ in 0..rings {
+            let mut next: Vec<u32> = edge.iter().flat_map(|&k| g.nb(k as usize)).copied().filter(|j| !seen.contains(j)).collect();
+            next.sort_unstable();
+            next.dedup();
+            seen.extend(&next);
+            edge = next;
+        }
+        edge.iter().map(|&j| swell[j as usize]).sum::<f32>() / edge.len() as f32
+    };
+    let mut open = vec![0f32; g.n];
+    for row in &rows[1..] {
+        let seen: Vec<f32> = row.par_iter().with_min_len(64).map(|&i| sees(i)).collect();
+        row.iter().zip(seen).for_each(|(&i, s)| open[i] = s);
+    }
+    for d in (2..=rings).rev() {
+        for &i in &rows[d] {
+            let to = || g.nb(i).iter().map(|&j| j as usize).filter(|&j| far[j] == d - 1);
+            let part = open[i] * g.area[i] / to().count() as f32;
+            to().for_each(|j| open[j] += part / g.area[j]);
+            open[i] = 0.0;
+        }
+    }
+    // Around a cell as wide as the ruler runs a shore of 4 km for every km of ruler and km^2 of land.
+    let ruler = rings as f32 * g.dx;
+    open.iter_mut().for_each(|o| *o *= WAVES * hidden(ruler) * 4.0 / ruler);
+    open
 }
 
 impl Sim {
@@ -119,6 +181,7 @@ impl Sim {
         v.hold = self.cover.iter().map(|c| c.holds()).collect();
 
         let swell = swell(&g, sea, |i| sl - z[i]);
+        let surf = surf(&g, &swell, sea);
         // What the surface is made of, and how fast hillslopes and ice wear it down.
         let mut k = vec![0f32; n];
         let mut rebound = vec![REBOUND; n];
@@ -143,9 +206,8 @@ impl Sim {
             let frost = if self.ice[i] > 0.05 { 0.0 } else { glaciers::frost(self.temp[i], self.swing[i]) * sat(self.precip[i] / 0.3) };
             let creep = 0.016 * (z[i] - sl).max(0.0) * (1.0 + FROST * frost) * dt;
             // Waves cut back coasts that rivers do not feed, loose ground fastest.
-            let open = g.nb(i).iter().map(|&j| swell[j as usize]).sum::<f32>() / 6.0;
-            let surf = WAVES * exposed(self.shelter[i]) * 240.0 / g.dx * open * lerp(0.2, 1.0, loose) * dt;
-            other[i] = (creep + surf) * self.p.erosion + ground[i];
+            let waves = surf[i] * exposed(self.shelter[i]) * lerp(0.2, 1.0, loose) * dt;
+            other[i] = (creep + waves) * self.p.erosion + ground[i];
             // What ice has dug below the river catches mud once the ice has gone for good.
             if old[i].scour > 0.0 && mostly(i) < 0.05 {
                 if v.basin.is_empty() {
@@ -359,5 +421,35 @@ mod tests {
         assert!(force[0] == 1.0 && force[1] < 0.5 && force[2] < 0.5 * force[1], "{force:?}");
         let fine = at_coast(6, 500.0);
         assert!((fine / force[1] - 1.0).abs() < 0.35, "a finer grid gives {fine}, not {}", force[1]);
+    }
+
+    /// Finer grids show more bays and headlands. All of them once felt the full ocean, so waves took 1.7 times as much rock
+    /// from the same planet on the 120 km grid as on the 240 km grid.
+    #[test]
+    fn waves_take_as_much_from_a_ragged_coast_on_any_grid() {
+        let taken = |level: u32, land: &dyn Fn(V3) -> f32| -> (f32, f32) {
+            let g = Grid::new(level);
+            let sea: Vec<bool> = g.pos.iter().map(|&p| land(p) < 0.0).collect();
+            let open: Vec<f32> = sea.iter().map(|&s| s as u8 as f32).collect();
+            let rock = surf(&g, &open, &sea);
+            assert!((0..g.n).all(|i| rock[i] == 0.0 || !sea[i] && g.nb(i).iter().any(|&j| sea[j as usize])), "waves break inland");
+            let shore: f32 = (0..g.n).filter(|&i| !sea[i]).map(|i| g.nb(i).iter().enumerate().filter(|(_, &j)| sea[j as usize]).map(|(k, _)| g.elen[i][k]).sum::<f32>()).sum();
+            (rock.iter().zip(&g.area).map(|(r, a)| r * a).sum(), shore)
+        };
+        // Bends of half the size are 0.7 times as deep, which makes a coast of fractal dimension 1.5.
+        let ragged = |p: V3| p.x - 0.3 + (0..8).map(|o| 1.4 * 0.7f32.powi(o) * fbm(p * 2f32.powi(o + 1), 4 + o as u32, 1)).sum::<f32>();
+        let round = |p: V3| p.x - 0.3;
+        for (name, land, bends) in [("ragged", &ragged as &dyn Fn(V3) -> f32, 1.2), ("round", &round, 0.9)] {
+            let (all, shore) = taken(5, land);
+            for level in 6..=7 {
+                let (rock, long) = taken(level, land);
+                println!("{name} coast, level {level} against 5: {:.3} times as long, loses {:.3} times as much", long / shore, rock / all);
+                assert!((rock / all - 1.0).abs() < 0.12, "{name} coast: level {level} loses {:.2} times as much as level 5", rock / all);
+                assert!(long / shore > bends, "{name} coast: only {:.2} times as long on level {level}", long / shore);
+            }
+        }
+        // Wider cells hide more of the shore.
+        let (wide, _) = taken(4, &round);
+        assert!((wide / taken(5, &round).0 / hidden(480.0) * hidden(240.0) - 1.0).abs() < 0.12);
     }
 }

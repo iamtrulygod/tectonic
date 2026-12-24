@@ -585,8 +585,8 @@ mod tests {
     /// stored moment.
     #[test]
     fn the_map_shows_water_that_lasts() {
-        // Three planets with many lakes: many others at this size have next to none.
-        let all = [18, 19, 21].map(lasting_water);
+        // The six planets of the first 24 with the most lakes: many others at this size have next to none.
+        let all: Vec<[u32; 4]> = [7, 12, 13, 19, 20, 21].into_par_iter().map(lasting_water).collect();
         let [lakes, blinks, kept, still]: [u32; 4] = std::array::from_fn(|k| all.iter().map(|a| a[k]).sum());
         assert!(blinks > 100 && lakes > 300, "too few to tell: {blinks} blinks, {lakes} lake cells");
         assert!(4 * still < blinks, "{still} of {blinks} blinks reach the map");
@@ -602,7 +602,25 @@ mod tests {
             if k >= 70 {
                 let f = Frame::of(&s);
                 let own: Vec<(M3, u32)> = s.own.iter().map(|&p| (s.plates[p as usize].m, s.plates[p as usize].id)).collect();
-                real.push((own.clone(), (0..g.n).map(|i| if s.sea[i] { 1 } else if s.lake[i] > 0.004 { 2 } else { 0 }).collect::<Vec<u8>>()));
+                let mut water: Vec<u8> = (0..g.n).map(|i| if s.sea[i] { 1 } else if s.lake[i] > 0.004 { 2 } else { 0 }).collect();
+                // A piece of ocean cut off for a few steps is no lake, and the map rightly goes on showing sea. No lake is as large as
+                // 4 million km2, ten times the Caspian.
+                for i in 0..g.n {
+                    let mut body = vec![i];
+                    let mut k = 0;
+                    while water[i] == 2 && k < body.len() {
+                        for &j in g.nb(body[k]) {
+                            if water[j as usize] == 2 && !body.contains(&(j as usize)) {
+                                body.push(j as usize);
+                            }
+                        }
+                        k += 1;
+                    }
+                    if body.iter().map(|&c| g.area[c]).sum::<f32>() > 4e6 {
+                        body.iter().for_each(|&c| water[c] = 1);
+                    }
+                }
+                real.push((own.clone(), water));
                 shown.push((own, (0..g.n).map(|i| if !f.land(i) { 1 } else if f.get(F::Lake, i) > 0.004 { 2 } else { 0 }).collect::<Vec<u8>>()));
             }
         }

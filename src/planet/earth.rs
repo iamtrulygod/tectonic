@@ -1,4 +1,4 @@
-//! Today's Earth, drawn roughly from memory, to compare the climate of real places with what this model makes of the same map.
+//! Today's Earth, its coasts and highlands drawn roughly from memory, to compare its measured climate with what this model makes of the same map.
 use super::*;
 
 /// Land in rows of 5 degrees from north to south, as ranges of longitude.
@@ -46,22 +46,28 @@ const HIGH: [(f32, f32, f32, f32, f32); 13] = [
     (33.0, 50.0, -116.0, -104.0, 1.8), (17.0, 28.0, -105.0, -99.0, 1.8), (50.0, 62.0, -132.0, -116.0, 1.2), (-32.0, 8.0, -76.0, -66.0, 2.6),
     (-12.0, 12.0, 29.0, 40.0, 1.3), (-32.0, -12.0, 15.0, 31.0, 1.2), (-22.0, -12.0, -52.0, -42.0, 0.8), (55.0, 68.0, 110.0, 160.0, 0.7), (-26.0, -20.0, 125.0, 136.0, 0.5),
 ];
-/// Latitude, longitude, height in km, then yearly mean and the swing from it to the warmest month (C) and rain (m a year). From memory.
+/// Latitude, longitude, height in km, then yearly mean, half the difference between summer and winter (C) and rain (m a year). Heights and
+/// temperatures: NASA POWER, 2001-2025, for squares of some 50 km. Rain: GPCP, see `RAIN`.
 pub(super) const PLACES: [(&str, f32, f32, f32, f32, f32, f32); 41] = [
-    ("Bergen", 60.4, 5.3, 0.0, 7.7, 6.8, 2.25), ("London", 51.5, 0.0, 0.0, 11.0, 6.7, 0.6), ("Lisbon", 38.7, -9.1, 0.1, 17.5, 6.0, 0.75),
-    ("Berlin", 52.5, 13.4, 0.0, 10.0, 9.5, 0.58), ("Moscow", 55.8, 37.6, 0.15, 5.5, 13.5, 0.7), ("Omsk", 55.0, 73.4, 0.1, 2.0, 18.5, 0.42),
-    ("Irkutsk", 52.3, 104.3, 0.45, 0.5, 18.5, 0.47), ("Yakutsk", 62.0, 129.7, 0.1, -9.0, 29.0, 0.24), ("Vladivostok", 43.1, 131.9, 0.0, 5.0, 16.0, 0.84),
-    ("Beijing", 39.9, 116.4, 0.05, 13.0, 15.0, 0.57), ("Shanghai", 31.2, 121.0, 0.0, 16.5, 12.0, 1.15), ("Seattle", 47.6, -122.3, 0.0, 11.3, 7.0, 0.95),
-    ("Winnipeg", 49.9, -97.0, 0.24, 3.0, 18.5, 0.52), ("Halifax", 44.6, -64.0, 0.0, 7.0, 12.0, 1.4), ("Goose Bay", 53.3, -60.4, 0.0, 0.0, 16.5, 0.95),
-    ("New York", 40.7, -74.0, 0.0, 12.5, 12.5, 1.2), ("Los Angeles", 34.0, -118.0, 0.1, 18.5, 4.5, 0.35), ("Atlanta", 33.7, -84.4, 0.3, 17.0, 10.0, 1.27),
-    ("Fairbanks", 64.8, -147.7, 0.13, -2.5, 20.0, 0.28), ("Cairo", 30.0, 31.2, 0.0, 22.0, 7.5, 0.02), ("Khartoum", 15.6, 32.5, 0.38, 30.0, 5.5, 0.12),
-    ("Niamey", 13.5, 2.1, 0.2, 29.5, 4.5, 0.54), ("Kinshasa", -4.3, 15.3, 0.24, 25.0, 2.0, 1.4), ("Manaus", -3.1, -60.0, 0.05, 27.0, 1.0, 2.3),
-    ("Delhi", 28.6, 77.2, 0.2, 25.0, 10.0, 0.8), ("Mumbai", 19.0, 73.5, 0.0, 27.0, 3.0, 2.2), ("Singapore", 1.3, 103.0, 0.0, 27.5, 1.0, 2.3),
-    ("Alice Springs", -23.7, 133.9, 0.55, 21.0, 8.5, 0.28), ("Perth", -31.9, 116.0, 0.0, 18.5, 5.5, 0.75), ("Sydney", -33.9, 150.5, 0.0, 18.0, 5.3, 1.2),
-    ("Cape Town", -33.9, 18.8, 0.0, 17.0, 4.2, 0.52), ("Johannesburg", -26.2, 28.0, 1.7, 16.0, 5.5, 0.7), ("Buenos Aires", -34.6, -58.4, 0.0, 17.8, 6.7, 1.2),
-    ("Vostok", -78.0, 107.0, 3.5, -55.0, 18.0, 0.02), ("Arctic Ocean", 86.0, 0.0, 0.0, -17.0, 16.0, 0.2), ("North Atlantic", 55.0, -30.0, 0.0, 9.0, 3.5, 1.1),
-    ("North Pacific", 45.0, 180.0, 0.0, 7.0, 5.0, 1.1), ("Gulf Stream", 37.0, -55.0, 0.0, 20.0, 5.0, 1.2), ("Southern Ocean", -55.0, 90.0, 0.0, 2.0, 2.0, 1.0),
-    ("Central Pacific", 0.0, -160.0, 0.0, 27.5, 0.7, 1.7), ("Peru current", -20.0, -78.0, 0.0, 19.5, 2.5, 0.05),
+    ("Bergen", 60.4, 5.3, 0.12, 7.45, 6.7, 2.02), ("London", 51.5, 0.0, 0.07, 10.39, 6.9, 0.85), ("Lisbon", 38.7, -9.1, 0.02, 16.54, 4.0, 0.67),
+    ("Berlin", 52.5, 13.4, 0.05, 9.68, 10.6, 0.79), ("Moscow", 55.8, 37.6, 0.18, 4.28, 14.8, 0.87), ("Omsk", 55.0, 73.4, 0.1, 1.44, 19.6, 0.53),
+    ("Irkutsk", 52.3, 104.3, 0.54, 0.32, 20.3, 0.48), ("Yakutsk", 62.0, 129.7, 0.17, -8.4, 29.3, 0.37),
+    ("Vladivostok", 43.1, 131.9, 0.04, 6.44, 14.8, 0.82), ("Beijing", 39.9, 116.4, 0.22, 11.61, 16.0, 0.52),
+    ("Shanghai", 31.2, 121.0, 0.0, 16.89, 11.8, 1.51), ("Seattle", 47.6, -122.3, 0.11, 10.51, 7.2, 1.55),
+    ("Winnipeg", 49.9, -97.0, 0.24, 3.26, 18.9, 0.6), ("Halifax", 44.6, -64.0, 0.03, 7.44, 10.6, 1.47),
+    ("Goose Bay", 53.3, -60.4, 0.22, -2.25, 16.9, 0.93), ("New York", 40.7, -74.0, 0.01, 12.26, 11.5, 1.34),
+    ("Los Angeles", 34.0, -118.0, 0.4, 17.36, 6.1, 0.34), ("Atlanta", 33.7, -84.4, 0.27, 16.66, 10.8, 1.44),
+    ("Fairbanks", 64.8, -147.7, 0.37, -2.83, 18.1, 0.51), ("Cairo", 30.0, 31.2, 0.14, 21.82, 8.9, 0.07),
+    ("Khartoum", 15.6, 32.5, 0.41, 29.36, 5.2, 0.21), ("Niamey", 13.5, 2.1, 0.24, 28.74, 3.9, 0.59), ("Kinshasa", -4.3, 15.3, 0.44, 25.05, 0.4, 1.58),
+    ("Manaus", -3.1, -60.0, 0.05, 27.05, 1.4, 2.52), ("Delhi", 28.6, 77.2, 0.21, 25.6, 10.0, 0.75), ("Mumbai", 19.0, 73.5, 0.59, 24.22, 3.6, 1.4),
+    ("Singapore", 1.3, 103.0, 0.01, 27.56, 0.7, 2.44), ("Alice Springs", -23.7, 133.9, 0.69, 21.98, 8.7, 0.27),
+    ("Perth", -31.9, 116.0, 0.21, 17.68, 7.4, 0.56), ("Sydney", -33.9, 150.5, 0.28, 15.96, 6.9, 0.83),
+    ("Cape Town", -33.9, 18.8, 0.21, 16.53, 4.9, 0.53), ("Johannesburg", -26.2, 28.0, 1.54, 17.08, 5.8, 0.66),
+    ("Buenos Aires", -34.6, -58.4, 0.01, 18.0, 6.6, 1.21), ("Vostok", -78.0, 107.0, 3.47, -52.37, 15.2, 0.01),
+    ("Arctic Ocean", 86.0, 0.0, 0.0, -12.84, 12.0, 0.19), ("North Atlantic", 55.0, -30.0, 0.0, 8.15, 3.4, 1.32),
+    ("North Pacific", 45.0, 180.0, 0.0, 8.13, 4.8, 1.49), ("Gulf Stream", 37.0, -55.0, 0.0, 20.46, 4.9, 1.74),
+    ("Southern Ocean", -55.0, 90.0, 0.0, 1.03, 1.7, 1.18), ("Central Pacific", 0.0, -160.0, 0.0, 26.77, 0.4, 0.62),
+    ("Peru current", -20.0, -78.0, 0.0, 18.51, 2.9, 0.04),
 ];
 /// Whether this place is land, and how high it is, km.
 fn ground(lat: f32, lon: f32) -> Option<f32> {
@@ -98,22 +104,84 @@ pub(super) fn settle(s: &mut Sim, steps: usize) {
     }
 }
 
-/// The planet as it should be: yearly means at the surface by 15 degrees of latitude from south to north, from memory.
-const BELTS: [f32; 12] = [-45.0, -17.0, 2.0, 13.0, 22.5, 26.0, 27.0, 24.5, 14.5, 4.0, -7.0, -16.0];
+/// Yearly means at the surface by 15 degrees of latitude from south to north: NCEP/NCAR reanalysis, 1991-2020, from NOAA PSL.
+const BELTS: [f32; 12] = [-35.2, -12.3, 4.4, 14.8, 22.1, 25.5, 26.4, 23.7, 13.5, 3.4, -6.7, -14.5];
+/// Rain and snow as satellites and gauges measured them: GPCP 2.3, 1991-2020, from NOAA PSL. Squares of 5 degrees, from north to south and from
+/// 180 W to 180 E. Each digit in base 36 is 17 times the root of the metres that fall in a year.
+#[cfg(test)]
+const RAIN: [&str; 36] = [
+    "777777777777777777777777777777777777777777777888777777777777777777777777",
+    "7777777777766666766766677777789a9988899a99999999998888888877777777777777",
+    "7777777766667777777788776666779ba9acdddccccbbbbbbbaa99aaa998888888877777",
+    "99988888877777778788899aaa9978ccdefffffffeeeddccbccceedcba99aa99a9998888",
+    "eccbbaaaa99988888899a9acddcdhhiihihhhhlheeffeeffffeffgecbaaaaa99aaaaabcd",
+    "feeddfhgdccbaaaaaabccbcehhhijjjklkljkmgefggffffgffffffecbbbaaaaabbcccdee",
+    "hhhhgklmomfcbbccccdddcefijjkjjjjjjmjjkgfgggggfffddeeeedcbbccddceefeegggg",
+    "iijiiiijkooeecbcceeeffgghjklkkkjjkkighffffffeeddbccbdecbcabbddffffghhhhh",
+    "kkjjkkkjjjmldcbceghghiiklkkmmlkjihgggjjggeefebaa99aab978999acefghhijjjjj",
+    "mmllllkjihghaaacfhihiklnonnnlkigfeifgggiffgghd9789ba8655579bdfgijklmmmmm",
+    "nmllkkihfdbd99bchjkjjmppomljifedcbeccccefeddccb88bc855679acefkjlmqqqppon",
+    "jjiiihfeca8889achllklmkkjihgedba98a8658898976a9679efaadfgghiknpooonnmlkj",
+    "fffeedcb977658ebgjjkihhhgfedca97755434333224578768afikmlhjlnmonlkjihhggf",
+    "ddccbaa9888888fdhegihffeddcb987544344422212464468bgiknrkkmolnlkjiigffedd",
+    "ccccdbbbbbcdefhikolihgifdbba997778877744435775569cjgknqompknonmljihfedcc",
+    "gghhiiijkmnpqqponmlngfdfeeffffeehjhgfgddecehb779bfmjjnpoopmoqqqonlkihggg",
+    "ssttstttututtssrrqquvpoomjloqrqpoqljjmljkjhjc8aegikllnononoomqrtttssrrrr",
+    "nmlkihhgfffeedeefghhwsvpoqlmppomkiiijpmmmnjcc9chjlmnoqrtqnwrlnortuutsrqo",
+    "jhfeccbaaaaaa9aaa99aqvusqpqkiigca99adimmnniedcfjnopprstttpvqmmqwutsrronl",
+    "qonkifecba9988888995jqqqqomgffa7654458flljhhdgkmoopqrrrrpqnljilrtsuuuusr",
+    "qqpomkheca8655444444amnnnmkff965443334biiiijiiiijjkklklkigfghikjkjmoqqrr",
+    "mnnnmlkihec97654444438gijlkigc865444448eeeghgngffeefedcccccdfgefhihijmmo",
+    "llmmmmmmljhfca876654429fkllkhhea8765554abcedclgeddccbaa9999aaaa9beffgijk",
+    "jklmmmmnnnlkigeca976549gmoljlljgec976556aegdcfhgedcccba9999999879cgffghi",
+    "iijkklllmmmmlkigfdba89bhkllmmmmkihfca989afhgfghggfeedccbbbbcbba99chhhghh",
+    "hhiiiijjjkkkkjjihgfdbhdfikllmmmlkjihfedefghjjjiiihggffeeeddfddccdghiihij",
+    "ghhhhhhhiiijjjjiiihggladgjjkkkkkkkjjiihhhhijjjjkjjihhhggggfffgffgighhmkh",
+    "gggggggghhhhhhhhhhhhifbfghiijiijiiiiiiiiiiijjjjjjiiiiihhhhhhhhhgggghikgg",
+    "hhhhhhhhhhhhhhhhiiiikjfhhhhhjiiiiiiiiiiiijjjjjjjjiiiiiiiiiiiiiiiiihhhhhh",
+    "iiiiiiiiiiiiiiiiiiiijjijjiiihhhhhhhhhhhhhiijjjjjjjiiiiiiijjjjkkkjjjjjjii",
+    "hhhggggggghhhhhhhhhhhhhhhfeeeeeeeeeeeeeeefffggggfffeefffffgghhhhhhggghhh",
+    "cccccccdddddeeeeeeeeeffedcbbbbbbbbbbbbbbbbccccbaaaaabaaa9abbbcbabbabbccc",
+    "baabbbbcccccddcdddcddedecbbaaaaaaba9898899876544577654444444444445679abb",
+    "999aabccccbbcddcccccbcbaaaa999998766544443333223333333322222222233457899",
+    "777788999999999999999998888777766554444333333222333222222223333344566777",
+    "888989999999888877777777666666555555554444444444444444445555555556666777",
+];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Rocks once took up only 0.8 of what volcanoes give off, even on a map of the Earth, so every planet ended with too much CO2.
+    #[test]
+    fn earths_rocks_take_up_what_its_volcanoes_give_off() {
+        let mut s = earth(5);
+        settle(&mut s, 60);
+        // Ground wears away with the root of its runoff, as river beds do here, 7.5 times faster in mountains than on plains, and by 50 m
+        // per million years on average. Rock weathers fastest where wear and water meet, so the map must have them meet.
+        let wear: Vec<f32> = (0..s.g.n).map(|i| if s.sea[i] { 0.0 } else { (if s.z[i] > 0.45 { 7.5 } else { 1.0 }) * s.spare[i].max(0.0).sqrt() }).collect();
+        let sum = |f: &dyn Fn(usize) -> f32| (0..s.g.n).filter(|&i| !s.sea[i]).map(|i| f(i) * s.g.area[i]).sum::<f32>();
+        let mean = sum(&|i| wear[i]) / sum(&|_| 1.0);
+        s.erosion = wear.iter().map(|w| 0.05 * w / mean).collect();
+        // A step so short that CO2 stays at 280 ppm.
+        s.dt = 1e-3;
+        s.clim.hold(280.0);
+        s.clim.outgas = 1.0;
+        s.climate_step();
+        let (up, co2) = (s.clim.weathering, s.clim.co2);
+        println!("{up:.3} of the volcanic CO2 is taken up at {co2:.0} ppm");
+        assert!((co2 - 280.0).abs() < 1.0 && (up - 1.0).abs() < 0.1, "{up:.2} of the volcanic CO2 is taken up at {co2:.0} ppm");
+    }
+
     /// Storms once handed a mountain all the vapour above the lowland beside it, even what hung kilometres below its top. Tibet got five times
     /// its rain, and a peak at -21 C got 13 m of snow a year.
     #[test]
     fn highlands_do_not_drain_the_air_of_the_lowlands() {
-        // South, north, west, east, and yearly rain in m from memory.
+        // South, north, west, east, and yearly rain in m on land, from the map that `RAIN` was made of.
         const REAL: [(&str, f32, f32, f32, f32, f32); 9] = [
-            ("Tibet", 28.0, 37.0, 78.0, 102.0, 0.4), ("Central Asia", 37.0, 50.0, 68.0, 100.0, 0.25), ("Iran", 28.0, 40.0, 44.0, 70.0, 0.25),
-            ("Rockies", 33.0, 50.0, -116.0, -104.0, 0.4), ("Mexico", 17.0, 28.0, -105.0, -99.0, 0.7), ("Andes", -32.0, 8.0, -76.0, -66.0, 1.1),
-            ("East Africa", -12.0, 12.0, 29.0, 40.0, 1.0), ("Greenland", 61.0, 83.0, -56.0, -20.0, 0.4), ("Antarctica", -90.0, -70.0, -180.0, 180.0, 0.17),
+            ("Tibet", 28.0, 37.0, 78.0, 102.0, 0.54), ("Central Asia", 37.0, 50.0, 68.0, 100.0, 0.25), ("Iran", 28.0, 40.0, 44.0, 70.0, 0.28),
+            ("Rockies", 33.0, 50.0, -116.0, -104.0, 0.38), ("Mexico", 17.0, 28.0, -105.0, -99.0, 0.77), ("Andes", -32.0, 8.0, -76.0, -66.0, 1.87),
+            ("East Africa", -12.0, 12.0, 29.0, 40.0, 1.03), ("Greenland", 61.0, 83.0, -56.0, -20.0, 0.53), ("Antarctica", -90.0, -70.0, -180.0, 180.0, 0.13),
         ];
         let mut s = earth(5);
         settle(&mut s, 60);
@@ -130,13 +198,14 @@ mod tests {
             error += off * off / REAL.len() as f32;
         }
         let error = error.sqrt().exp();
+        eprintln!("typical factor {error:.2}");
         assert!(error < 1.7, "rain on highlands is typically off by a factor of {error}");
         assert!((s.rain_closure - 1.0).abs() < 0.01, "slopes make or lose vapour: {}", s.rain_closure);
     }
 
     /// The heat balance knows nothing of these places; only its few constants were fitted to them as a whole. With temperature worked out by
-    /// latitude alone, the errors were 5.3 C for the yearly mean, 4.8 C for the swing and 8.3 C by latitude. What is left is mostly the
-    /// North Atlantic, which a current that is not modelled keeps some 9 C warmer.
+    /// latitude alone, the errors were 5.3 C for the yearly mean, 4.8 C for the swing and 8.3 C by latitude (against figures from memory). What is
+    /// left is mostly the North Atlantic: given the heat that its currents really carry, the mean is 3.2 C off instead of 4.6.
     #[test]
     fn real_places_have_about_their_real_climates() {
         let mut s = earth(5);
@@ -162,18 +231,77 @@ mod tests {
         let (mean, swing) = (sum[1].sqrt(), sum[3].sqrt());
         eprintln!("mean: off by {:+.1}, typical error {mean:.1} C; swing: {:+.1}, {swing:.1} C; rain: x{:.2}, typical factor {:.2}", sum[0], sum[2], sum[4].exp(), sum[5].sqrt().exp());
         let globe = s.clim.gmst + s.clim.local;
-        eprintln!("planet {globe:.1} C, rain on land {:.2} (0.8), at sea {:.2} (1.1), land evaporates {:.2} (0.5)", area(&|i| !s.sea[i], &|i| s.precip[i]), area(&|i| s.sea[i], &|i| s.precip[i]), area(&|i| !s.sea[i], &|i| s.evap[i]));
+        eprintln!("planet {globe:.1} C, rain on land {:.2} (0.83), at sea {:.2} (1.05), land evaporates {:.2}", area(&|i| !s.sea[i], &|i| s.precip[i]), area(&|i| s.sea[i], &|i| s.precip[i]), area(&|i| !s.sea[i], &|i| s.evap[i]));
         let belts = BELTS.map(|_| 0.0f32);
         let belts: Vec<f32> = (0..belts.len()).map(|k| area(&|i| ((s.g.pos[i].y.asin().to_degrees() + 90.0) / 15.0) as usize == k, &|i| s.temp[i])).collect();
         eprintln!("by latitude: {}", belts.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join(" "));
         let belt = (belts.iter().zip(BELTS).map(|(a, b)| (a - b).powi(2)).sum::<f32>() / 12.0).sqrt();
-        assert!(mean < 5.2 && sum[0].abs() < 1.5, "yearly means are typically {mean} C off");
-        assert!(swing < 3.7 && sum[2].abs() < 1.5, "swings are typically {swing} C off");
-        assert!(belt < 5.6 && (13.0..16.0).contains(&globe), "belts are {belt} C off, the planet has {globe} C");
+        assert!(mean < 4.9 && sum[0].abs() < 1.5, "yearly means are typically {mean} C off");
+        assert!(swing < 3.5 && sum[2].abs() < 1.5, "swings are typically {swing} C off");
+        eprintln!("by latitude: typical error {belt:.1} C");
+        assert!(sum[5].sqrt().exp() < 2.6 && (0.65..1.4).contains(&sum[4].exp()), "rain is typically off by a factor of {}, and x{} on the whole", sum[5].sqrt().exp(), sum[4].exp());
+        assert!(belt < 3.8 && (13.0..16.0).contains(&globe), "belts are {belt} C off, the planet has {globe} C");
         // Winds from the sea keep western coasts mild; eastern coasts get their winds from the land.
         for (west, east) in [("London", "Goose Bay"), ("Seattle", "Halifax"), ("Lisbon", "Beijing"), ("Los Angeles", "Shanghai")] {
             assert!(swings[west] < 0.8 * swings[east], "{west} {} {east} {}", swings[west], swings[east]);
         }
         assert!(swings["Yakutsk"] > 20.0 && swings["Southern Ocean"] < 7.0 && swings["Singapore"] < 2.0);
+    }
+
+    /// Rain and snow over the whole Earth against what was measured. The limits are what the model manages, not what it should: they keep it
+    /// from getting worse, so lower them whenever it gets better. With the real winds in place of its own the pattern on land matches by
+    /// 0.67 instead of 0.43, and with real rising air as well by 0.77: the model lacks the standing highs and lows that bring moist air to
+    /// warm eastern coasts.
+    #[test]
+    fn rain_falls_about_where_it_really_does() {
+        // South, north, west, east.
+        const REGIONS: [(&str, f32, f32, f32, f32); 10] = [
+            ("Southeast USA", 25.0, 40.0, -95.0, -75.0), ("East China", 25.0, 35.0, 105.0, 120.0), ("Pampas", -35.0, -25.0, -65.0, -50.0), ("Amazon", -10.0, 5.0, -70.0, -50.0),
+            ("Congo", -5.0, 5.0, 10.0, 30.0), ("Sahara", 15.0, 30.0, -10.0, 30.0), ("India", 10.0, 30.0, 75.0, 90.0), ("Europe", 45.0, 60.0, 0.0, 30.0),
+            ("Siberia", 50.0, 70.0, 60.0, 130.0), ("Australia", -35.0, -15.0, 115.0, 150.0),
+        ];
+        let mut s = earth(5);
+        settle(&mut s, 60);
+        // Area, area of land and rain in each square.
+        let mut squares = vec![[0f32; 3]; 36 * 72];
+        for i in 0..s.g.n {
+            let p = s.g.pos[i];
+            let (lat, lon) = (p.y.clamp(-1.0, 1.0).asin().to_degrees(), p.x.atan2(p.z).to_degrees());
+            let at = ((90.0 - lat) / 5.0).min(35.0) as usize * 72 + ((lon + 180.0) / 5.0).min(71.0) as usize;
+            let a = s.g.area[i];
+            [a, if s.sea[i] { 0.0 } else { a }, a * s.precip[i]].iter().enumerate().for_each(|(k, x)| squares[at][k] += x);
+        }
+        // Latitude and longitude of the middle, area, whether most of it is land, rain here and in reality.
+        let all: Vec<(f32, f32, f32, bool, f32, f32)> = squares
+            .iter()
+            .enumerate()
+            .filter(|(_, q)| q[0] > 0.0)
+            .map(|(k, q)| {
+                let real = RAIN[k / 72].as_bytes()[k % 72] as char;
+                let real = (real.to_digit(36).unwrap() as f32 / 17.0).powi(2);
+                (87.5 - 5.0 * (k / 72) as f32, 5.0 * (k % 72) as f32 - 177.5, q[0], q[1] > 0.5 * q[0], q[2] / q[0], real)
+            })
+            .collect();
+        for (name, south, north, west, east) in REGIONS {
+            let sum = all.iter().filter(|q| q.3 && (south..north).contains(&q.0) && (west..east).contains(&q.1)).fold([0.0; 3], |a, q| [a[0] + q.2, a[1] + q.2 * q.4, a[2] + q.2 * q.5]);
+            eprintln!("{name:16} {:5.2} m a year, really {:5.2}", sum[1] / sum[0], sum[2] / sum[0]);
+        }
+        // Mean here and in reality, typical factor between the two, and how well the patterns match (1 at best, 0 for no likeness).
+        let score = |land: bool| {
+            let on: Vec<_> = all.iter().filter(|q| q.3 == land).collect();
+            let mean = |f: &dyn Fn(f32, f32) -> f32| on.iter().map(|q| q.2 * f(q.4, q.5)).sum::<f32>() / on.iter().map(|q| q.2).sum::<f32>();
+            let (here, real) = (mean(&|a, _| a), mean(&|_, b| b));
+            let factor = mean(&|a, b| ((a + 0.05) / (b + 0.05)).ln().powi(2)).sqrt().exp();
+            // Roots, so that a few very wet places do not decide it alone.
+            let (a, b) = (mean(&|a, _| a.sqrt()), mean(&|_, b| b.sqrt()));
+            let both = mean(&|x, y| (x.sqrt() - a) * (y.sqrt() - b));
+            let match_ = both / (mean(&|x, _| (x.sqrt() - a).powi(2)) * mean(&|_, y| (y.sqrt() - b).powi(2))).sqrt();
+            eprintln!("{}: {here:.2} m a year, really {real:.2}; typical factor {factor:.2}, pattern matches by {match_:.2}", if land { "land" } else { "sea" });
+            (here / real, factor, match_)
+        };
+        let (land, sea) = (score(true), score(false));
+        assert!((0.75..1.25).contains(&land.0) && (0.85..1.15).contains(&sea.0), "land gets {} of its real rain, the sea {}", land.0, sea.0);
+        assert!(land.1 < 2.5 && sea.1 < 2.3, "rain is typically off by a factor of {} on land and {} at sea", land.1, sea.1);
+        assert!(land.2 > 0.38 && sea.2 > 0.35, "the pattern of rain matches by only {} on land and {} at sea", land.2, sea.2);
     }
 }

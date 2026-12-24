@@ -24,9 +24,14 @@ struct Split {
     margin: Vec<u32>,
     score: f32,
     subduction: bool,
+    /// The seafloor sinks beside a continent, not in the open ocean.
+    coastal: bool,
     continental: bool,
     at: V3,
 }
+
+/// Plates that move more slowly than this against each other are one, km/Myr. Africa and Eurasia are two, and close at 5-10.
+const STALLED: f32 = 3.0;
 
 const MIN_PLATE_KM2: f32 = 6.0e5;
 
@@ -230,7 +235,7 @@ impl Sim {
         }
     }
 
-    /// Remove tiny plates and weld together plates that have stopped moving relative to each other.
+    /// Remove tiny plates and weld together all plates that have stopped moving relative to each other.
     fn absorb_and_suture(&mut self) {
         let g = self.g.clone();
         let mut p = 0;
@@ -246,6 +251,12 @@ impl Sim {
                 p += 1;
             }
         }
+        while self.weld_slowest() {}
+    }
+
+    /// Weld the pair of plates that is closest to a standstill, if any has nearly stopped.
+    fn weld_slowest(&mut self) -> bool {
+        let g = self.g.clone();
         // Mean relative speed and contact character of every adjacent pair.
         let np = self.plates.len();
         let mut acc = vec![[0f32; 4]; np * np];
@@ -275,38 +286,36 @@ impl Sim {
                 }
                 let (v, cc) = (e[1] / e[0], e[2] / e[0]);
                 let young = self.t as f32 - self.plates[a].born.max(self.plates[b].born) < 15.0;
-                // Long continental sutures lock at a few mm/yr; other boundaries must nearly stop.
-                let lim = if e[2] > 1200.0 && cc > 0.25 { 9.0 } else { 3.0 };
-                if v < lim && !young && best.map_or(true, |x| v / lim < x.0) {
-                    best = Some((v / lim, a, b, cc > 0.25));
+                if v < STALLED && !young && best.map_or(true, |x| v < x.0) {
+                    best = Some((v, a, b, cc > 0.25));
                 }
             }
         }
-        if let Some((_, a, b, cc)) = best {
-            let (ca, cb) = (self.cells_of(a), self.cells_of(b));
-            let (small, big, cells) = if ca.len() < cb.len() { (a, b, ca) } else { (b, a, cb) };
-            // Remember the suture as a weak zone and note where it is.
-            let (mut at, mut n) = (V3::ZERO, 0);
-            for &c in &cells {
-                let i = c as usize;
-                if self.col[i].cont() && g.nb(i).iter().any(|&j| self.own[j as usize] as usize == big && self.col[j as usize].cont()) {
-                    at += g.pos[i];
-                    n += 1;
-                    let pl = &mut self.plates[small];
-                    let y = g.nearest(pl.m.tmul(g.pos[i]));
-                    let s = pl.idx[y as usize];
-                    if s != NONE {
-                        pl.cols[s as usize].weak = pl.cols[s as usize].weak.max(0.8);
-                    }
+        let Some((_, a, b, cc)) = best else { return false };
+        let (ca, cb) = (self.cells_of(a), self.cells_of(b));
+        let (small, big, cells) = if ca.len() < cb.len() { (a, b, ca) } else { (b, a, cb) };
+        // Remember the suture as a weak zone and note where it is.
+        let (mut at, mut n) = (V3::ZERO, 0);
+        for &c in &cells {
+            let i = c as usize;
+            if self.col[i].cont() && g.nb(i).iter().any(|&j| self.own[j as usize] as usize == big && self.col[j as usize].cont()) {
+                at += g.pos[i];
+                n += 1;
+                let pl = &mut self.plates[small];
+                let y = g.nearest(pl.m.tmul(g.pos[i]));
+                let s = pl.idx[y as usize];
+                if s != NONE {
+                    pl.cols[s as usize].weak = pl.cols[s as usize].weak.max(0.8);
                 }
             }
-            let area = cells.iter().map(|&c| g.area[c as usize]).sum::<f32>();
-            self.transfer(small, big, &cells);
-            self.drop_plate(small);
-            if cc && n as f32 * g.dx > 1500.0 {
-                self.log(EventKind::Collision, format!("Continents welded along {:.0} km ({:.0}M km\u{b2} plate)", n as f32 * g.dx, area / 1e6), Some(at.norm()));
-            }
         }
+        let area = cells.iter().map(|&c| g.area[c as usize]).sum::<f32>();
+        self.transfer(small, big, &cells);
+        self.drop_plate(small);
+        if cc && n as f32 * g.dx > 1500.0 {
+            self.log(EventKind::Collision, format!("Continents welded along {:.0} km ({:.0}M km\u{b2} plate)", n as f32 * g.dx, area / 1e6), Some(at.norm()));
+        }
+        true
     }
 
     /// Lithospheric strength of a cell in tension, TN/m.
@@ -404,7 +413,7 @@ impl Sim {
                 }
             }
             if s.subduction {
-                self.log(EventKind::Subduction, format!("New subduction zone, {:.0} km long", s.margin.len() as f32 * g.dx), Some(s.at));
+                self.log(EventKind::Subduction, format!("New subduction zone {}, {:.0} km long", if s.coastal { "along a quiet coast" } else { "in the open ocean" }, s.margin.len() as f32 * g.dx), Some(s.at));
             } else if s.continental {
                 self.log(EventKind::Rift, format!("Continental rift opens, {:.0} km long", s.crack.len() as f32 * 0.5 * g.dx), Some(s.at));
             }
@@ -454,7 +463,7 @@ impl Sim {
         let (mut t2, mut m2) = ([0f64; 3], [0f64; 9]);
         let (mut crack, mut margin) = (vec![], vec![]);
         let (mut s_sum, mut l_sum, mut cont_len) = (0.0, 0.0, 0.0);
-        let (mut age, mut ages) = (0f64, 0f64);
+        let (mut age, mut ages, mut coast) = (0f64, 0f64, 0f64);
         let mut at = V3::ZERO;
         for &(i, l) in &order {
             let iu = i as usize;
@@ -485,6 +494,7 @@ impl Sim {
                         margin.push(i);
                         age += (self.t as f32 - self.col[j as usize].t_sea) as f64;
                         ages += 1.0;
+                        coast += self.col[iu].cont() as u8 as f64;
                     }
                 }
             }
@@ -513,12 +523,14 @@ impl Sim {
             // Old seafloor wants to sink; compression across the margin helps start it.
             let push = -tension + 5.0 * super::forces::slab_strength(self.mantle.tp) as f64 * self.p.slab_pull as f64;
             let score = push / (0.55 * strength).max(1.0);
-            // Even loaded margins usually survive; Earth's passive margins last ~180 Myr on average
-            // (Bradley 2008). Older seafloor is heavier and founders more readily.
-            let odds = 0.08 * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, 6.0) as f32;
+            // Quiet coasts nearly always survive: none has turned into a trench of its own accord in the last 66 Myr
+            // (Cloetingh et al. 2021), so it happens less than 4.5 times in 100 Myr. In the open ocean more than a dozen trenches
+            // began in the last 100 Myr (Crameri et al. 2020). Older seafloor is heavier and founders more readily.
+            let coast = (coast / ages.max(1.0)) as f32;
+            let odds = lerp(0.08, 0.008, coast) * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, 6.0) as f32;
             let luck = ((a.wrapping_mul(0x9E3779B1) ^ (self.steps as u32).wrapping_mul(0x85EBCA6B)) >> 16) as f32 / 65536.0;
             if score > 1.0 && luck < odds {
-                return Some(Split { plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin, score: score as f32, subduction, continental: false, at });
+                return Some(Split { plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin, score: score as f32, subduction, coastal: coast > 0.5, continental: false, at });
             }
             return None;
         }
@@ -536,7 +548,71 @@ impl Sim {
         }
         Some(Split {
             plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin: vec![],
-            score: score as f32, subduction, continental: cont_len > 1500.0, at,
+            score: score as f32, subduction, coastal: false, continental: cont_len > 1500.0, at,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only one pair of plates could once weld every 5 Myr, and the others had to wait.
+    #[test]
+    fn all_plates_that_have_stopped_weld_at_once() {
+        let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+        (0..3).for_each(|_| s.step());
+        let had = s.plates.len();
+        // Every plate turns about an axis of its own at 600 mm a year.
+        for (k, p) in s.plates.iter_mut().enumerate() {
+            let axis = V3::from_lat_lon(50.0 * (k as f32).sin(), 137.5 * k as f32) * 0.1;
+            (p.w, p.born) = ([axis.x as f64, axis.y as f64, axis.z as f64], -1e4);
+        }
+        assert!(!s.weld_slowest(), "plates in motion were welded");
+        s.plates.iter_mut().for_each(|p| p.w = [0.0; 3]);
+        s.absorb_and_suture();
+        assert!(had > 4 && s.plates.len() == 1, "{} of {had} plates are left although none moves", s.plates.len());
+        assert!(s.own.iter().all(|&p| p == 0), "a cell belongs to a plate that is gone");
+    }
+
+    /// Continents were once welded as soon as they closed at less than 9 mm a year. That would make one plate of Africa and
+    /// Eurasia, and it ended collisions so early that continents stayed thin, low and flooded.
+    #[test]
+    fn continents_that_still_collide_slowly_stay_two_plates() {
+        let left = |speed: f32| {
+            let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+            (0..3).for_each(|_| s.step());
+            s.col.iter_mut().for_each(|c| c.hc = 35.0);
+            s.plates.iter_mut().for_each(|p| (p.w, p.born) = ([0.0; 3], -1e4));
+            // The largest plate moves over the others, which stand still.
+            let big = (0..s.plates.len()).max_by_key(|&p| s.cells_of(p).len()).unwrap();
+            let mid = s.cells_of(big).iter().fold(V3::ZERO, |m, &c| m + s.g.pos[c as usize]).norm();
+            let axis = mid.cross(v3(0.3, 0.5, 0.8)).norm() * (speed / R_EARTH);
+            s.plates[big].w = [axis.x as f64, axis.y as f64, axis.z as f64];
+            s.absorb_and_suture();
+            s.plates.len()
+        };
+        assert_eq!(left(7.0), 2, "two continents that close as fast as Africa and Eurasia");
+        assert_eq!(left(1.0), 1, "two continents that have all but stopped");
+    }
+
+    /// Quiet coasts once turned into trenches 17 to 19 times in 100 Myr, and each one cut a plate in two. Earth has
+    /// not seen it once in 66 Myr.
+    #[test]
+    fn quiet_coasts_seldom_sink_of_their_own_accord() {
+        let all: Vec<[f32; 2]> = [1, 2, 3, 4].into_par_iter().map(|seed| {
+            let mut s = Sim::new(Params { level: 4, seed, impact_flux: 0.0, known_impacts: false, t_start: -700.0, crust0: 1.0, ..Default::default() });
+            while s.t < -500.0 {
+                s.step();
+            }
+            let (from, old) = (s.t, s.events.len());
+            while s.t < 0.0 {
+                s.step();
+            }
+            ["quiet coast", "open ocean"].map(|w| s.events[old..].iter().filter(|e| e.kind == EventKind::Subduction && e.text.contains(w)).count() as f32 / (s.t - from) as f32 * 100.0)
+        }).collect();
+        let [coast, ocean] = [0, 1].map(|k| all.iter().map(|a| a[k]).sum::<f32>() / 4.0);
+        println!("new trenches in 100 Myr, coast and ocean: {all:.1?}, mean {coast:.1} and {ocean:.1}");
+        assert!(coast < 4.5 && ocean > 0.5, "in 100 Myr {coast:.1} coasts sank and {ocean:.1} trenches began in the open ocean");
     }
 }

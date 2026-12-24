@@ -60,14 +60,20 @@ Archean tectonics is sluggish and patchy, and strengthens as the planet cools.
 lithosphere. The program adds up the forces on each half. If tension exceeds strength and the halves
 would really separate, the plate splits.
 
-**New subduction.** Old seafloor beside a continent or weak zone may founder. Most loaded margins
-survive any given test; the odds rise with the square of seafloor age and are **tuned** so that
-margins last on the order of Earth's ~180 Myr (Bradley 2008 †).
+**New subduction.** Old seafloor beside a continent or weak zone may founder. Beside a continent it seldom does: not one quiet coast
+has turned into a trench of its own accord in the last 66 Myr
+([Cloetingh and others 2021](https://doi.org/10.1029/2020GC009482); only an excerpt was read), so it should happen less than about 4.5
+times in 100 Myr. In the open ocean the odds are ten times higher, as [more than a dozen trenches](https://pmc.ncbi.nlm.nih.gov/articles/PMC7385650)
+began there or near older trenches in the last 100 Myr. Both are **tuned** and rise with the square of seafloor age. A test finds 3.9 and 6.9 in 100 Myr.
+Trenches that start where two plates already meet are not counted. Quiet coasts last
+[181 Myr on average](https://www.usgs.gov/publications/lifespan-passive-margins-through-earth-history), but most of them end by drifting into
+a trench that is already there.
 
 **Collision and welding.** Continental crust that slides under another plate lifts the ground above it as it goes,
 as Indian crust does under southern Tibet
-([Zhao, Nelson and others 1993](https://www.nature.com/articles/366557a0); only an excerpt was read). Plates that have almost stopped
-moving against each other are welded: the smaller one is copied onto the grid of the larger. The two grids cut
+([Zhao, Nelson and others 1993](https://www.nature.com/articles/366557a0); only an excerpt was read). Plates that move against
+each other at less than 3 mm a year are welded, all of them at once. Continents get no higher limit: Africa and Eurasia are two plates, and close at
+only 5–10 mm a year (worked out from a [GPS study](https://faculty.kfupm.edu.sa/ES/oncel/McClouskyArabia2003.pdf) of their rotation). The smaller one is copied onto the grid of the larger. The two grids cut
 its rim differently, and only the rim makes good the difference in rock. No whole continent rises at a weld.
 
 ## Interior
@@ -101,11 +107,11 @@ Each column has felsic crust, basalt, sediment, lithosphere thickness, melt depl
 weakness and slab length.
 
 - **Ocean crust** is ~7 km thick today and ~27 km in the hot early mantle (after McKenzie & Bickle 1988 †).
-- **Arcs** make continental crust in proportion to seafloor consumed, near the ~94 km³/Myr per km of
-  trench in [Clift et al. 2009](https://flore.unifi.it/bitstream/2158/375652/1/2009_Clift_Vann_JPM_Rev.pdf), and
-  up to 40% more when slabs were hot enough to melt (**tuned** to how fast the crust grew).
-- **Losses** are subducted sediment, crust scraped off beneath arcs, and dense roots that peel away. The
-  same paper gives 1.65, 1.3 and 1.1 km³/yr.
+- **Losses** are subducted sediment, crust scraped off beneath arcs, dense roots that peel away, and crust that goes down where
+  continents collide. [Clift et al. 2009](https://flore.unifi.it/bitstream/2158/375652/1/2009_Clift_Vann_JPM_Rev.pdf) give
+  1.65, 1.3, 1.1 and 0.4 km³/yr.
+- **Arcs** make continental crust in proportion to seafloor consumed. At today's rate that makes good these losses, about 1.3 km³ for each km²
+  of seafloor, as the crust has held steady for long. It was up to 40% more when slabs were hot enough to melt (**tuned** to how fast the crust grew).
 - **Thick early basalt** melts at its base to make the first felsic crust.
 - **Hot crust flows.** Archean plateaus stay below ~2 km until the lithosphere stiffens
   ([Rey & Coltice 2008](https://www.earthbyte.org/Resources/Pdf/ReyColtice-Geology08.pdf)).
@@ -113,6 +119,7 @@ weakness and slab length.
   then adding mantle support and the weight of water. Sea level is whatever holds the ocean's volume.
   Reading a moving plate between its cells blurs it a little; the bending step makes up the difference, so that
   hollows do not come and go as the plate slides over the grid.
+  A load spreads over the same distance in km on any grid: a test gives 1.000 times as much on the 120 and 60 km grids as on the 240 km grid.
 
 Checks: 60–80% of today's crust by 3 Ga
 ([Dhuime et al. 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6189557/)); continents ~40% of the surface
@@ -130,6 +137,8 @@ little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpa
   A test switches the Sun off: the planet cools to 41 K and levels off towards the 33 K that its own inner heat can keep up.
 - **CO₂** balances volcanic outgassing (8 Tmol/yr today) against weathering on land and seafloor,
   in the form used by [Krissansen-Totton et al. 2018](https://faculty.washington.edu/dcatling/Krissansen-Totton2018_Early_Earth_C_Cycle.pdf).
+  How fast rocks weather is set on a map of today's Earth, not on the model's own planets: at 280 ppm rocks and seafloor must take up what volcanoes
+  give off, or CO₂ would not have held steady before industry. A test finds 1.00 of it.
   CO₂ forcing follows Byrne & Goldblatt (2014 †). Biogenic methane warms the oxygen-free early Earth.
 - **Oxygen and buried carbon** are one account (`carbon.rs`). Each mole of carbon that is buried before it rots leaves a mole of oxygen
   behind. Erosion brings old remains to light and burns them, and volcanic gases, which fade as the mantle cools, use up more. Flows of
@@ -169,15 +178,21 @@ The seasons are one yearly wave around the mean. Its height and delay follow fro
 little again once sea ice cuts the water off from the air.
 
 Four constants (mixing, the depth of moving air, and the stores of sea and land) were **fitted** to today's Earth. For that, a test builds a rough map of the
-real continents and lets the model work out its climate. The figures for the real places are from memory (†).
+real continents and lets the model work out its climate. Temperatures of the real places come from [NASA POWER](https://power.larc.nasa.gov/) (2001–2025) and those by latitude
+from the [NCEP/NCAR reanalysis](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html) (1991–2020). The constants were fitted to figures from memory, which were typically
+1.2 °C off, and have not been fitted again.
 
-| Typical error | One temperature per latitude (before) | Heat balance (now) |
-|---|---|---|
-| Yearly mean at 41 places | 5.3 °C | 4.8 °C |
-| Half the summer–winter difference there | 4.8 °C | 3.0 °C |
-| Mean by latitude | 8.3 °C | 5.0 °C |
+| Typical error | One temperature per latitude (before, against figures from memory) | Heat balance (now) | With the heat the Atlantic really carries |
+|---|---|---|---|
+| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 3.2 °C |
+| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.0 °C |
+| Mean by latitude | 8.3 °C | 3.4 °C | 1.8 °C |
 
-The largest misses are around the North Atlantic, up to 13 °C too cold at Bergen, because no ocean current is modelled. The planet as a whole comes out at 14.4 °C.
+The planet as a whole comes out at 14.7 °C (14.2 in the reanalysis). The largest misses are around the North Atlantic: Bergen is 13 °C too cold and the sea north of Norway 19 °C, because **ocean
+currents are not modelled**. The last column shows what they would do. In that experiment the Atlantic carried [1.2 PW](https://par.nsf.gov/servlets/purl/10557352) of heat north across 26.5° N,
+[0.5 PW](https://par.nsf.gov/servlets/purl/10470783) across about 57° N and [0.3 PW](https://www.nature.com/articles/s41558-020-00941-3) into the seas beyond (search excerpts only), taken evenly from the warm Atlantic. Western Europe
+then came to 8.7 °C, where it has 9.3 and the model alone gives 2.9. Letting the real standing winds carry heat instead brought Seattle and Labrador right, but not Europe.
+[Seager et al. 2002](https://ocp.ldeo.columbia.edu/res/div/ocp/gs/pubs/Seager_etal_QJ_2002.pdf) give the winds a larger part in Europe's mild winters than this simple balance does.
 Left out: the heat that ice takes to melt and gives back as it freezes, and the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
 Rivers report what their lakes evaporate one step late.
 
@@ -206,9 +221,27 @@ their windward side and leave a rain shadow behind them. Rain and evaporation ba
 Vapour hangs low: it thins out with height over [about 2 km](https://www.itu.int/dms_pubrec/itu-r/rec/p/R-REC-P.835-6-201712-S!!PDF-E.pdf),
 and air tends to flow [around high mountains rather than over them](https://www.inscc.utah.edu/~u0028395/classes/CoolSeasonPrecip/lectures/OrographicPrecipitation.pdf).
 So of the vapour on its way to higher ground, a share of e^(−climb/5 km) gets there and the rest stays below. The 5 km is **tuned**, and longer than 2 because
-storms and slope winds lift some of the low air. On a rough map of today's Earth, nine highlands from Tibet to Antarctica then get their real rain (†) within
-a typical factor of 1.5, where they were off by 2.5 before. Lowlands are harder: at 41 places over the world, rain is typically off by a factor of 2.5. The Amazon and warm
-eastern coasts come out too dry, and the Sahara too wet.
+storms and slope winds lift some of the low air. On a rough map of today's Earth, nine highlands from Tibet to Antarctica then get their real rain within
+a typical factor of 1.6, where they were off by 2.5 before. Lowlands are harder. Against [rain measured by satellites and gauges](https://psl.noaa.gov/data/gridded/data.gpcp.html) (GPCP 2.3, 1991–2020), land gets 0.67 m a year where it has 0.83,
+and a square of 5° is typically off by a factor of 2.4. Warm eastern coasts, the Amazon and the Congo come out far too dry, and the Sahara and the eastern Pacific too wet.
+
+Most of that is the wind. The model was given the Earth's real winds, rising air or temperatures in place of its own, one at a time:
+
+| | Pattern on land (1 is perfect) | at sea | Southeast USA, m/yr | East China | Congo |
+|---|---|---|---|---|---|
+| Measured | 1 | 1 | 1.41 | 1.33 | 1.69 |
+| Model | 0.43 | 0.38 | 0.19 | 0.21 | 0.36 |
+| Real belts of wind, the same all round | 0.47 | 0.38 | 0.34 | 0.33 | 0.49 |
+| Real standing highs and lows, own belts | 0.70 | 0.66 | 0.58 | 0.83 | 2.05 |
+| All of the real winds | 0.67 | 0.69 | 0.90 | 1.00 | 1.87 |
+| Real rising air | 0.67 | 0.68 | 0.23 | 0.29 | 1.01 |
+| Real winds and rising air | 0.76 | 0.85 | 1.15 | 1.29 | 2.87 |
+| Real temperatures | 0.43 | 0.40 | 0.37 | 0.53 | 0.75 |
+
+So the model lacks the **standing highs and lows**: the subtropical highs over the oceans, whose western sides bring moist air to eastern coasts, and the bends that mountains and
+continents put in the westerlies and the jet stream. Between 20 and 45° its own standing winds are 0.3–0.7 m/s strong, where the real ones are 1.9, and in the wrong places. The spin of the planet
+(Coriolis) is already in: it turns the trades and monsoons, sets the winds around warm land and narrows the belts. A test holds the rain at its present quality, so that it cannot get worse unnoticed.
+
 Over the poles and off ice sheets the outflowing surface wind is shallow, and air returns above it, so only 30% of
 that wind counts when moving vapour (**tuned**); storms bring in the snow. Polar snowfall is tested against Earth's 10–30 cm a year (†).
 Recycling matters: on Earth [40% of the rain on land](https://infoscience.epfl.ch/record/162492) evaporated from land.
@@ -406,7 +439,12 @@ fails for deep-sea deposits, because mud crosses steep slopes and runs far over 
 A test sends the same mud over the same margin on grids of 480, 240 and 120 km. A wide shelf keeps 66%, 66% and 68%.
 
 Near the open ocean, waves and falls in sea level keep shelves about 180 m deep, and waves cut back
-coasts that rivers do not feed; their strength is **tuned**. Waves lose two thirds of their force for every 500 km of
+coasts that rivers do not feed; their strength is **tuned**. No grid shows all of the shore, because bays have bays of their own. A coast gets
+longer by the power D − 1 of how much finer one looks, with D from 1.02 for South Africa to 1.25 for the west of Britain
+([Mandelbrot 1967](https://gsp.humboldt.edu/olm_2021/Courses/GSP_510/Articles/Mandelbrot1967.pdf)). So every grid looks at the open sea from the same 240 km away, and the shore hidden below that is added
+with D = 1.25, down to bends of 100 m (assumed: about the length of an ocean wave). That makes 7 km of real shore for every km found. If the rock face is 50 m high (assumed), loose ground
+retreats by 19 cm a year and hard rock by 4. Real cliffs retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
+that is 1.4 and 1.9 times as long on the 120 and 60 km grids as on the 240 km grid, waves take 0.98 and 0.96 times as much. Waves lose two thirds of their force for every 500 km of
 shelf they cross (**tuned** so that about a quarter of the continents lies under the sea), so a coast behind a wide shelf stops retreating. For the same reason shelves get shallower
 towards the coast, and rivers can fill seas deep inside a continent. Eroded mountains rebound.
 
@@ -576,57 +614,57 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1331–1352 |
-| Heat loss, TW | 46 | 41–45 |
-| Plate speed, mm/yr | 40 | 39–44 |
-| Continents, % of surface | 41 | 39–45 |
-| Continental crust volume | 1 | 0.97–1.08 |
-| Land, % of surface | 29 | 33–36 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 14–27 |
-| Continent under lakes, % | ~2 † | 1.5–2.4 |
-| Mean land height, m | 800 | 520–800 |
-| Mean ocean depth, m | 3700 | 3810–3900 |
-| Surface temperature, °C | 14 | 13.2–16.2 |
-| CO₂, ppm | 280 | 400–760 |
-| Oxygen, today's air = 1 | 1 | 1.21–1.26 |
-| Ice, % of surface | 10 | 8–14 |
-| Mean seafloor age, Myr | 64 | 75–100 |
-| Rain on land, m/yr | 0.8 | 0.7–0.8 |
-| River water to the sea, thousand km³/yr | 36 | 36–51 |
-| Sediment to the sea, Gt/yr | 17.8 | 18–22 |
-| Forest, % of land | ~40 before farming † | 27–34 |
-| Land draining to closed lakes, % | ~18 † | 8–21 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.2–4.1 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 3.5–5.5 |
+| Mantle temperature, °C | 1350 | 1348–1362 |
+| Heat loss, TW | 46 | 40–43 |
+| Plate speed, mm/yr | 40 | 36–43 |
+| Continents, % of surface | 41 | 37–45 |
+| Continental crust volume | 1 | 0.97–1.14 |
+| Land, % of surface | 29 | 28–37 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 14–38 |
+| Continent under lakes, % | ~2 † | 0.5–1.0 |
+| Mean land height, m | 800 | 600–900 |
+| Mean ocean depth, m | 3700 | 3720–4190 |
+| Surface temperature, °C | 14 | 11.3–13.8 (12.0–15.5 today) |
+| CO₂, ppm | 280 | 270–510 (170–450 today) |
+| Oxygen, today's air = 1 | 1 | 0.95–1.13 |
+| Ice, % of surface | 10 | 13–16 |
+| Mean seafloor age, Myr | 64 | 95–98 |
+| Rain on land, m/yr | 0.8 | 0.6–0.8 |
+| River water to the sea, thousand km³/yr | 36 | 34–38 |
+| Sediment to the sea, Gt/yr | 17.8 | 17–20 |
+| Forest, % of land | ~40 before farming † | 19–24 |
+| Land draining to closed lakes, % | ~18 † | 12–27 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.2–4.0 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 2.4–5.4 |
 | [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.7–0.8 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 23–25 |
-| [Sandstone](https://hyperphysics.gsu.edu/hbase/Geophys/sedime.html) in the ground, and in all sediment, % (today) | 30 and 13 | 28–34 and 17–18 sand |
-| Water in plants, km³ (today) | 484 above ground | 710–810 |
-| Water in soil, thousand km³ (today) | 16.5 † | 13–16 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 24–27 |
+| [Sandstone](https://hyperphysics.gsu.edu/hbase/Geophys/sedime.html) in the ground, and in all sediment, % (today) | 30 and 13 | 32–37 and 17–18 sand |
+| Water in plants, km³ (today) | 484 above ground | 550–640 |
+| Water in soil, thousand km³ (today) | 16.5 † | 10–13 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 68–74% of today's crust exists (published: 60–80%).
-Supercontinents form four or five times. The first whiffs of oxygen come 2.54–2.35 billion years ago and the first large rise 2.34–1.89,
-but on three planets of four volcanic gases use it up again once or twice, and it comes back to stay only 1.9–1.6 billion years ago. On Earth it rose about
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 61–77% of today's crust exists (published: 60–80%).
+Supercontinents form four to six times. The first whiffs of oxygen come 2.74–2.44 billion years ago and the first large rise 2.35–1.87,
+but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.36 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
 
-Three planets (seeds 1–3) on the app's default 120 km grid ended with 0.88–0.97 of today's crust volume, continents on 35–40%
-of the surface, land on 28–30%, a mean land height of 670–850 m and lakes on 1.3–1.6% of the continents.
+Three planets (seeds 1–3) on the app's default 120 km grid averaged 1.00–1.03 of today's crust volume over the same time, continents on 39%
+of the surface, land on 28–31%, erosion of 51–69 m per million years, 12.8–15.4 °C, forest on 27–32% of land and lakes on 0.6–0.7% of the continents.
+Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610–670 m.
 
 **What does not match:**
 
-- **The 120 km grid wears its land down too fast**, 89–94 m per Myr, against 56–65 on the 240 km grid and about 50 on Earth, and keeps about a tenth less continent.
-  Valleys over a kilometre deep cover 24–30% of its land, where 14–19% did before mountains got less rain. So `full_history_on_the_fine_grid_ends_near_earth` **fails** two of its
-  33 limits: erosion (94, limit 90) and deep valleys (29%, limit 25%). Harder rock does not solve it: at 0.7 times the wear, erosion is 43 but land stands 1280 m high and
-  deep valleys cover 36%.
-- **CO₂** is 1.4 to 2.7 times what it was before industry.
-- **Rivers** carry up to 1.4 times the water, up to 1.3 times the sediment, and almost twice the dissolved rock (7–8 Gt a year against 4).
+- **CO₂** ends at 170 to 450 ppm, 305 on average, against 280 before industry. The average is right, but single planets are up to 1.6 times off, because plates make
+  more or fewer volcanoes at any one moment.
+- **Too cold and dry.** Forests cover about half of what they should, ice covers a third more, and lakes cover
+  0.5–1.0% of the continents instead of about 2% (†). Part of this is the average over 250 million years, when the Sun was up to 2% dimmer.
+- **Rivers** carry 1.6 to 1.8 times the dissolved rock (6–7 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Land is too low** on two of the four planets, by about a third, and less of the continents lies under the sea. Rivers and waves were tuned for
+- **Land is too low** on two of the four planets, by about a quarter, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
   sediment and shelves, not for height.
-- **Deserts** are too rare on most planets: 14–23% of land gets under 0.25 m of rain a year, against about a third (†).
-- **Seafloor** forms faster: 3.9–4.8 km² a year against 3.4, yet old patches linger, so its mean age is too high.
-- **Plates** are more numerous, 29–34 against about 15 large ones, because small fragments are counted.
+- **Deserts** are too rare on most planets: 15–31% of land gets under 0.25 m of rain a year, against about a third (†).
+- **Seafloor** gets too old, 95–98 million years on average against 64, because old patches linger. It forms at the right speed, 3.1–4.0 km² a year against 3.4.
+- **Plates** number 20–27. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read.
 
 ## Limits
 

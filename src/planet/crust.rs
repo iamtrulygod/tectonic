@@ -61,10 +61,11 @@ impl Sim {
         let hot = sat((tp - 1350.0) / 250.0);
         self.volc_total = self.area_new * oceanic_thickness(tp);
 
-        // Arcs: wet melting above the slab. ~94 km^3/Myr per km of trench (Clift et al. 2009) at
-        // ~60 km/Myr convergence is ~1.5 km^3 per km^2 subducted; more when hot slabs themselves
-        // melted (tonalites). Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
-        let make = 1.5 * (1.0 + 0.4 * hot);
+        // Arcs: wet melting above the slab. They make good the 4.5 km^3 of crust lost each year (Clift et al. 2009, without
+        // the 0.4 that dissolves, which is not lost here) while 3.4 km^2 of seafloor sink. That takes 1.3 km^3 per km^2. Young slabs
+        // feed no volcanoes yet, so ripe ones make more.
+        // Hot slabs themselves melted (tonalites). Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
+        let make = 1.75 * (1.0 + 0.4 * hot);
         for i in 0..g.n {
             if self.btype[i] != B_TRENCH || !self.overriding[i] {
                 continue;
@@ -258,19 +259,7 @@ impl Sim {
                 z
             })
             .collect();
-        // Elastic plates share loads between neighbours: stiffer where the lithosphere is thick. The view of a moving
-        // plate is blurred by up to a third already, depending on how its cells line up with the grid. Smoothing
-        // by the rest keeps the ground as rough from step to step; hollows, and the lakes in them, once came and went.
-        let blur = &self.blur;
-        self.z.par_iter_mut().with_min_len(512).enumerate().for_each(|(i, z)| {
-            let mut s = 0.0;
-            for &j in g.nb(i) {
-                s += raw[j as usize];
-            }
-            let s = s / g.nn[i] as f32;
-            let k = 0.11 * (col[i].lith / 110.0).min(1.2) * (240.0 / g.dx).powi(2);
-            *z = raw[i] + (s - raw[i]) * ((k.min(0.4) + 1.0 / 6.0).max(1.0 / 3.0) - blur[i]).max(0.0);
-        });
+        self.z = bend(&g, raw, |i| col[i].lith, &self.blur);
         self.flood();
     }
 
@@ -312,6 +301,25 @@ impl Sim {
     }
 }
 
+/// Elastic plates share loads with their surroundings: stiffer where the lithosphere is thick. They do so over the same distance
+/// in km on any grid, so finer grids take more rounds of sharing between neighbours. The view of a moving
+/// plate is blurred by up to a third of a cell already, depending on how its cells line up with the grid. Smoothing
+/// by the rest keeps the ground as rough from step to step; hollows, and the lakes in them, once came and went.
+fn bend(g: &Grid, mut z: Vec<f32>, lith: impl Fn(usize) -> f32 + Sync, blur: &[f32]) -> Vec<f32> {
+    let cells = (240.0 / g.dx).powi(2);
+    let rounds = cells.round().max(1.0);
+    let share: Vec<f32> = (0..g.n).map(|i| ((0.11 * (lith(i) / 110.0).min(1.2) * cells / rounds + 1.0 / 6.0).max(1.0 / 3.0) - blur[i] / rounds).max(0.0)).collect();
+    let mut from = vec![0f32; g.n];
+    for _ in 0..rounds as usize {
+        std::mem::swap(&mut z, &mut from);
+        z.par_iter_mut().with_min_len(512).enumerate().for_each(|(i, z)| {
+            let around = g.nb(i).iter().map(|&j| from[j as usize]).sum::<f32>() / g.nn[i] as f32;
+            *z = from[i] + (around - from[i]) * share[i];
+        });
+    }
+    z
+}
+
 /// Low ground a cell wide does not cut a sea off if it rises less than this above the water, km: straits like
 /// the Bosporus and Gibraltar are far narrower than a cell.
 pub(super) const STRAIT: f32 = 0.03;
@@ -332,4 +340,35 @@ pub(super) fn reached(g: &Grid, z: &[f32], sl: f32) -> Vec<bool> {
         }
     }
     (0..g.n).map(|i| seen[i] && z[i] <= sl).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plates once shared loads between neighbouring cells, so on finer grids over a shorter distance. Mountains stood
+    /// sharper there and their valleys were deeper.
+    #[test]
+    fn plates_bend_over_the_same_distance_on_any_grid() {
+        // A range of mountains around the equator, and how much wider bending makes it, km^2.
+        let wider = |level: u32, lith: f32| {
+            let g = Grid::new(level);
+            let far = |i: usize| g.pos[i].y.clamp(-1.0, 1.0).asin() * R_EARTH;
+            let spread = |z: &[f32]| {
+                let (s, m) = (0..g.n).fold((0f64, 0f64), |t, i| (t.0 + (z[i] * g.area[i]) as f64 * (far(i) as f64).powi(2), t.1 + (z[i] * g.area[i]) as f64));
+                s / m
+            };
+            let raw: Vec<f32> = (0..g.n).map(|i| 4.0 * (-(far(i) / 400.0).powi(2)).exp()).collect();
+            (spread(&bend(&g, raw.clone(), |_| lith, &vec![0.0; g.n])) - spread(&raw)) as f32
+        };
+        for lith in [60.0, 250.0] {
+            let coarse = wider(5, lith);
+            assert!(coarse > 5000.0, "only {coarse:.0} km2 wider");
+            for level in 6..=7 {
+                let fine = wider(level, lith);
+                println!("plate {lith} km thick, level {level} against 5: {:.3} times as much wider", fine / coarse);
+                assert!((fine / coarse - 1.0).abs() < 0.1, "a plate {lith} km thick spreads its load {:.2} times as much on level {level}", fine / coarse);
+            }
+        }
+    }
 }

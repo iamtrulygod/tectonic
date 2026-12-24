@@ -9,6 +9,8 @@ different Earth-like planet, not a replay of our map.
 
 [Interesting bugs: what went wrong, why, and which test guards against it](docs/interesting-bugs.md)
 
+[Results: how each version did in the tests](docs/results.md)
+
 ## Run it
 
 You need [Rust](https://rustup.rs) and a graphics card that supports Vulkan, DirectX 12 or Metal.
@@ -63,5 +65,4 @@ the map flickers in each.
 | `src/app.rs`, `src/charts.rs`, `src/section.rs` | The window |
 
 `cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on
-the 240 and 120 km grids, which takes much longer. The one on the 120 km grid currently fails two of its
-33 limits, because rivers wear that grid down too fast; see "What does not match" in `docs/MODEL.md`.
+the 240 and 120 km grids, which takes much longer: 9 and 40 minutes on two cores.

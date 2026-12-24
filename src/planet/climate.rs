@@ -9,6 +9,10 @@ use super::*;
 const NB: usize = 48;
 /// Present outgassing, Tmol C/yr (6-10 in Krissansen-Totton et al. 2018).
 const F_OUT: f32 = 8.0;
+/// Share of it that seafloor takes up today. Rocks on land take the rest, or CO2 would not have held steady before industry.
+const SEAFLOOR: f32 = 0.22;
+/// What `wland` adds up to on a map of today's Earth with 280 ppm, km2 of ground that weathers at the standard rate.
+const ROCKS: f32 = 1.151e8;
 /// Carbon in the present ocean + atmosphere, Tmol.
 const M0: f32 = 3.2e6;
 
@@ -384,7 +388,7 @@ impl Sim {
             .collect::<Vec<_>>()
             .iter()
             .sum::<f32>()
-            / 0.85e8;
+            / ROCKS;
         // Life. Food for the sea is weathered off the land, and little grows under ice.
         let last = self.stats.last();
         let drive = Drive {
@@ -408,14 +412,14 @@ impl Sim {
         let deep = ((c.gmst.max(-2.0) - 15.0) / 14.0).exp().min(8.0);
         let co2dep = |r: f32| r.powf(0.30);
         let sens = 5.32 / COOLING; // K per e-fold of CO2 before ice feedback
-        let sea0 = 0.22 * c.outgas.max(0.2).powf(0.8) * deep * r.powf(-0.0);
+        let sea0 = SEAFLOOR * c.outgas.max(0.2).powf(0.8) * deep * r.powf(-0.0);
         // Implicit step: find carbon M with (M - M_old)/dt = sources - sinks(M).
         let old = c.carbon;
         let frozen = c.snowball;
         let f = |m: f32| -> f32 {
             let rn = (m / M0).powi(2);
             let dl = (rn / r).ln().clamp(-3.0, 3.0);
-            let w = 0.43 * wland * co2dep(rn) * (sens * dl / 17.0).exp() + sea0 * rn.powf(0.12) * (sens * dl / 14.0).exp() * if frozen { 0.15 } else { 1.0 };
+            let w = (1.0 - SEAFLOOR) * wland * co2dep(rn) * (sens * dl / 17.0).exp() + sea0 * rn.powf(0.12) * (sens * dl / 14.0).exp() * if frozen { 0.15 } else { 1.0 };
             old + (dt * 1e6 * F_OUT * (c.outgas - w)) + lip - laid - m
         };
         let (mut lo, mut hi) = (M0 * 0.45, M0 * 60.0);
@@ -757,8 +761,8 @@ mod tests {
     /// Carbon that life buries is taken from the air, and old remains that burn give it back.
     #[test]
     fn burying_carbon_lowers_co2_and_cools() {
-        let end = |fossil: f64| {
-            let mut s = Sim::new(crate::params::Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, known_impacts: false, dt_max: 1.0, ..Default::default() });
+        let end = |seed: u64, fossil: f64| {
+            let mut s = Sim::new(crate::params::Params { level: 4, seed, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, known_impacts: false, dt_max: 1.0, ..Default::default() });
             for k in 0..30 {
                 (s.clim.fossil, s.clim.log_o2) = (fossil, 0.0);
                 let had = s.clim.carbon;
@@ -768,10 +772,10 @@ mod tests {
                 assert!((c.carbon - had - gained).abs() < 0.01 * had, "step {k}: {} Tmol came, {} stayed", gained, c.carbon - had);
                 s.step();
             }
-            assert!(s.stats.last().unwrap().sed_flux > 1.0, "nothing erodes, so nothing old can burn");
-            (s.clim.co2, s.clim.gmst, s.clim.net_burial)
+            (s.clim.co2, s.clim.gmst, s.clim.net_burial, s.stats.last().unwrap().sed_flux)
         };
-        let (buries, burns) = (end(0.0), end(5.0 * carbon::ROCK));
+        // Where nothing erodes, nothing old can burn.
+        let (buries, burns) = (1..=10).map(|k| (end(k, 0.0), end(k, 5.0 * carbon::ROCK))).find(|(a, b)| a.3.min(b.3) > 1.0).expect("a planet with land to erode");
         eprintln!("CO2, temperature, net burial: {buries:?} {burns:?}");
         assert!(buries.2 > burns.2 + 0.5, "{buries:?} {burns:?}");
         assert!(buries.0 < 0.95 * burns.0 && buries.1 < burns.1, "{buries:?} {burns:?}");

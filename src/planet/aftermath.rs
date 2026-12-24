@@ -207,14 +207,17 @@ mod tests {
     /// new CO2, no more and no less, and forget them again.
     #[test]
     fn a_step_gets_the_average_of_what_a_strike_did() {
-        let mut calm = Sim::new(Params { level: 4, seed: 2, impact_flux: 0.0, known_impacts: false, t_start: -160.0, crust0: 0.8, water0: 0.25, dt_max: 1.0, ..Default::default() });
-        for _ in 0..25 {
-            calm.clim.log_o2 = 0.0;
-            calm.step();
-        }
-        calm.clim.log_o2 = 0.0;
+        let planet = |seed: u64| {
+            let mut s = Sim::new(Params { level: 4, seed, impact_flux: 0.0, known_impacts: false, t_start: -160.0, crust0: 0.8, water0: 0.25, dt_max: 1.0, ..Default::default() });
+            for _ in 0..25 {
+                s.clim.log_o2 = 0.0;
+                s.step();
+            }
+            s.clim.log_o2 = 0.0;
+            s
+        };
         let forest = |s: &Sim| (0..s.g.n).filter(|&i| !s.sea[i]).map(|i| s.cover[i].wood * s.g.area[i]).sum::<f32>();
-        assert!(forest(&calm) > 5e6, "there is hardly any forest to lose: {:.1e} km2", forest(&calm));
+        let mut calm = (1..=10).map(planet).find(|s| forest(s) > 5e6).expect("a planet with forest to lose");
         let mut hit = calm.clone();
         let land = (0..calm.g.n).filter(|&i| !calm.sea[i] && calm.col[i].cont()).max_by(|&a, &b| calm.z[a].total_cmp(&calm.z[b])).unwrap();
         hit.pending_impacts.push((calm.g.pos[land], REF));

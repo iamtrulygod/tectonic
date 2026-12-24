@@ -55,6 +55,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** below about −30 °C it follows the fourth power of temperature. The limit now follows from the law instead of a clamp.
 - **Tests:** `heat_loss_ends_at_absolute_zero`, `a_place_drained_of_heat_nears_absolute_zero_but_never_gets_there`, `a_planet_without_a_sun_stays_above_absolute_zero`
 
+### Rocks too slow for the real Earth
+- **Seen:** every planet ended with 400–760 ppm of CO₂, where it was 280 before industry.
+- **Cause:** the speed of weathering had been set without checking it on the Earth. On a map of the real one, at 280 ppm, rocks and seafloor took up only 0.8 of what volcanoes give off. By this rule the Earth itself would hold about 480 ppm.
+- **Test:** `earths_rocks_take_up_what_its_volcanoes_give_off`
+- **Lesson:** seafloor that formed too fast was the first suspect, because it means more volcanoes. It was a real fault, but mending it left CO₂ where it was. Try a rule on the real Earth before looking for the fault in the model's planets.
+- **Lesson:** the first repair overshot to 219 ppm. On the test map ground wore away by height alone. But rock weathers fastest where wear and water meet, and on real ground they do meet. A map that keeps them apart takes up a fifth too little.
+
 ## Water
 
 ### Lakes that stood above the water beside them
@@ -132,6 +139,19 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ## Rock and mud
 
+### Mountains that got sharper on finer grids
+- **Seen:** on the 120 km grid, valleys more than a kilometre deep covered 29% of the land, against 20–24% on the 240 km grid.
+- **Cause:** a stiff plate spreads the weight of a mountain over its surroundings. The rule did that between neighbouring cells, once per step, and its limit was set per cell. With cells half as wide, less than half of the spreading was left.
+- **Fix:** the same spreading in km² on every grid, in as many rounds as that takes.
+- **Test:** `plates_bend_over_the_same_distance_on_any_grid`
+
+### Waves that counted every bay
+- **Seen:** the 120 km grid wore its land down at 94 m per million years, the 240 km grid at 60–65. Earth does about 50.
+- **Cause:** waves got their full force on every km of shore that the grid shows, and finer grids show more. A coast is a fractal: with cells half as wide the same planet had 1.5 times as much shore and lost 1.7 times as much to waves.
+- **Fix:** no grid is right, since real shores have bends down to a few metres. Every grid now looks at the open sea from the same 240 km away, and the shore hidden below that follows Mandelbrot's law with the raggedness of Britain's west coast.
+- **Test:** `waves_take_as_much_from_a_ragged_coast_on_any_grid`. Its first version used a coast so smooth that the old rule would have passed too.
+- **Lesson:** the coarse grid had been taken for the truth because the constants were tuned on it. And planets started late to save time had only 2% land, so the first measurements were of islands.
+
 ### Canyon floors a kilometre below the sea
 - **Seen:** a list of the deepest canyons in a finished history. One river ran 0.95 km below the sea it flowed into.
 - **Cause:** when a high plateau sinks, its canyon keeps its depth. Rivers can lower their beds but only mud raises them, and little arrived. Only valleys wholly under the sea silted up.
@@ -190,6 +210,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** plates froze into a single motionless lid in every run.
 - **Cause:** a plate could only break if the push on it was stronger than any push the model allowed.
 - **Test:** `young_planet_keeps_its_plates_moving`
+
+### Coasts that sank on their own
+- **Seen:** seafloor formed 40% faster than on Earth, though plates moved at the right speed. There were twice as many plates as there should be for their size, and each had its own ridges.
+- **Cause:** quiet coasts turned into trenches 18 times in 100 million years, and each new trench cut a plate in two. The rule was tuned so that a coast lasts 180 million years, as they do on Earth. But on Earth nearly all of them end by drifting into a trench that is already there. None has sunk of its own accord in the last 66 million years.
+- **Tests:** `quiet_coasts_seldom_sink_of_their_own_accord`, `continents_that_still_collide_slowly_stay_two_plates`, `all_plates_that_have_stopped_weld_at_once`
+- **Lesson:** two limits hid the cause. Only one pair of plates could weld every 5 million years, and there could be no more than 40 plates. A number that sits just under a limit in the program is set by the limit.
+- **Lesson:** the first fix made the right numbers for the wrong reason. Welding every stalled pair at once brought seafloor and plate sizes close to Earth's, but a second rule welded continents that were still closing at up to 9 mm a year. That is as fast as Africa and Eurasia. Collisions ended early, continents stayed thin, and up to 63% of them flooded. Only full histories showed it.
 
 ### A supercontinent that lasted 2.2 billion years
 - **Cause:** thin land bridges joined scattered continents into "one".
