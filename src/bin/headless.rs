@@ -61,10 +61,12 @@ fn main() {
     pool.install(|| run(p, to, every, png, events, flicker));
 }
 
-/// Compute a planet as the app does, with its whole history, and save it for the app to open.
+/// Compute a planet as the app does, with its whole history, and save it for the app to open. It tells how far it is every `every` million years
+/// and at least twice a minute, and its last line says that it is done.
 fn keep(p: Params, to: f32, every: f32, file: std::path::PathBuf) {
     let start = std::time::Instant::now();
-    let mut next = p.t_start;
+    let from = p.t_start;
+    let (mut next, mut told) = (from, start);
     let w = Worker::new(p, to, || ());
     w.send(Cmd::Run(true));
     let mut asked = false;
@@ -73,18 +75,20 @@ fn keep(p: Params, to: f32, every: f32, file: std::path::PathBuf) {
         assert!(w.alive(), "the simulation stopped");
         let mut sh = w.lock();
         if let Some(s) = sh.news.take() {
-            println!("{s} ({:.0} s)", start.elapsed().as_secs_f32());
-            return;
+            let done = sh.safe.is_some();
+            println!("{}: {s} ({:.0} s)", if done { "Done" } else { "Failed" }, start.elapsed().as_secs_f32());
+            std::process::exit(!done as i32);
         }
         let Some(t) = sh.live.as_ref().map(|f| f.t) else { continue };
         drop(sh);
         w.request_frame();
-        if t >= next {
-            println!("{t:6.0} after {:.0} s", start.elapsed().as_secs_f32());
-            next = t + every;
+        if !asked && (t >= next || told.elapsed().as_secs() >= 30) {
+            println!("{t:6.0} Myr, {:.0}% of the history, after {:.0} s", 100.0 * (t - from) / (to - from), start.elapsed().as_secs_f32());
+            (next, told) = (next.max(t + every), std::time::Instant::now());
         }
         if t >= to && !asked {
             asked = true;
+            println!("The history is complete. Saving it");
             w.send(Cmd::Save(file.clone()));
         }
     }
