@@ -1,21 +1,29 @@
-//! Prevailing winds: three circulation cells per hemisphere that follow the planet's spin, warmth and
-//! seasons, and monsoons driven by land heating and cooling faster than sea.
+//! Prevailing winds. The mean along each parallel comes from three circulation cells per hemisphere that follow the planet's spin, warmth and
+//! seasons. All that differs along a parallel, monsoons included, comes from one balance of forces driven by the temperature map.
 //!
 //! The standing highs and lows of the tropics are left out. Worked out from the heat that the air has to spare (Neelin & Held 1987, Gill
 //! 1980), they made neither rain nor temperature any better on a map of the Earth, and its winds slightly worse.
+use super::heat::{self, Edges, Ties};
 use super::*;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// Half-year mean of a sine wave of unit height.
 pub(super) const HALF_YEAR: f32 = 0.64;
-/// Pressure fall over warm ground, Pa per degree, felt through the depth of air that holds vapour.
-/// About 80 at the surface; aloft the flow returns, so less counts.
-const PULL: f32 = 50.0;
-/// Surface friction, 1/s, and Coriolis parameter at the pole for a 24 h day.
-const DRAG: f32 = 1.5e-5;
+/// Push of the pressure under warm air, m^2/s^2 per degree: the weight that a layer 2.6 km deep loses, felt by half of it on average. Lindzen & Nigam
+/// (1987) take a layer 3 km deep.
+const PULL: f32 = 45.0;
+/// Days in which friction and mixing would stop the low air. Off an ice sheet the flow is shallow and drags harder.
+const DRAG: f32 = 2.5;
+const ICE_DRAG: f32 = 0.77;
+/// Speed at which pressure evens out where air piles up, m/s.
+const WAVES: f32 = 40.0;
+/// Coriolis parameter at the pole for a 24 h day, 1/s.
 const CORIOLIS: f32 = 1.458e-4;
-/// Share of the vapour in a shallow outflow of cold air that is not brought back by air returning above.
-const SHALLOW: f32 = 0.3;
+/// How much colder the air low over an ice sheet is than its surroundings, C.
+const CHILL: f32 = 10.0;
+const DAY: f32 = 86400.0;
+/// Share of the vapour in a shallow outflow of cold air that air returning above brings back.
+pub(super) const RETURNS: f32 = 0.7;
 
 /// Length of the day, hours. The Moon's tides slow the spin; it stalled near 19.5 h between 2 and 1
 /// billion years ago (Mitchell & Kirscher 2023). The Archean values are extrapolated.
@@ -91,7 +99,7 @@ impl Belts {
         let lat = x.y.clamp(-1.0, 1.0).asin().to_degrees();
         let (h, c) = self.cell(lat);
         let merid = if c < 2.0 { 0.0 } else { -0.7 * ((c - 2.0) * PI).sin() };
-        x.east_north().1 * (merid * h * (1.0 - SHALLOW))
+        x.east_north().1 * (merid * h * RETURNS)
     }
 }
 
@@ -111,25 +119,56 @@ pub(super) fn landness(cg: &Grid, land: &[f32]) -> Vec<f32> {
     a
 }
 
-/// Wind between air masses of unequal warmth, m/s, on the coarse grid: towards continents in summer,
-/// away from them in winter, and always off ice sheets (`icy`, share covered). `warm` is how much warmer each
-/// place is this season than others at its latitude, C, beyond how it differs all year. The flow balances
-/// `PULL` against drag and spin. The second value is the part undone above, as in `Belts::undone`.
+/// Wind that the push `force`, m/s^2, keeps up against friction, `drag` per second, while the spin turns it aside.
+fn turned(force: V3, up: V3, drag: f32, spin: f32) -> V3 {
+    let f = CORIOLIS * spin * up.y;
+    (force * drag + force.cross(up) * f) * (1.0 / (drag * drag + f * f))
+}
+
+/// Wind between places of unequal warmth, m/s, on the coarse grid: monsoons, the pull of rainy continents, and the flow onto warm water. `warm` is how
+/// much warmer each place is in this season than the rest of its latitude, C.
 ///
-/// Not over the equator itself, where the spin does not turn the flow.
-pub(super) fn thermal(cg: &Grid, warm: &[f32], icy: &[f32], spin: f32) -> Vec<(V3, V3)> {
+/// Three forces are in balance: pressure, friction and the turning of the planet, e v + f k x v = -grad p. Pressure is low under warm air and high
+/// where air piles up, p = -PULL warm - K div v (Lindzen & Nigam 1987; the same equations as Gill 1980). Putting the wind of the first into the second
+/// leaves one equation for `press`, p over `PULL`, C, which starts from the last state.
+pub(super) fn driven(g: &Grid, e: &Edges, warm: &[f32], spin: f32, press: &mut Vec<f32>) -> Vec<V3> {
+    let drag = 1.0 / (DRAG * DAY);
+    let radius = R_EARTH * 1000.0;
+    // 1 / K, times the planet's radius squared, 1/s.
+    let back = drag * (radius / WAVES).powi(2);
+    let slip = |y: f32| 1.0 / (drag * drag + (CORIOLIS * spin * y).powi(2));
+    let mut ties = Ties::spreading(g, e, 0.0);
+    for i in 0..g.n {
+        let m = g.nn[i] as usize;
+        let mut here = 0.0;
+        for k in 0..m {
+            let y = 0.5 * (g.pos[i].y + g.pos[g.ring[i][k] as usize].y);
+            // Air crosses an edge down the slope of the pressure, and along it where the pressure differs between the edge's two ends. Each end is
+            // the mean of the three cells that meet there. Both cells reckon the same, so what one loses the other gains.
+            let down = drag * slip(y) * e.tie(i, k);
+            let aside = CORIOLIS * spin * y * slip(y) * R_EARTH * R_EARTH / g.area[i] / 3.0;
+            ties.add(i, k, down);
+            ties.add(i, (k + 1) % m, aside);
+            ties.add(i, (k + m - 1) % m, -aside);
+            here += down;
+        }
+        ties.set_here(i, here);
+    }
+    if press.len() != g.n {
+        *press = vec![0.0; g.n];
+    }
+    let rhs: Vec<f32> = warm.iter().map(|t| -back * t).collect();
+    // A row that is hardly off can hide a broad pattern that is far off: at 0.01 C the wind came out half as strong as it should.
+    heat::solve(g, &ties, &vec![back; g.n], &rhs, press, 1e-4);
+    (0..g.n).map(|i| turned(g.grad(i, |j| press[j]) * (-PULL / 1000.0), g.pos[i], drag, spin)).collect()
+}
+
+/// Cold air that flows off ice sheets (`icy`, share covered), m/s, on the coarse grid.
+pub(super) fn off_ice(cg: &Grid, icy: &[f32], spin: f32) -> Vec<V3> {
     (0..cg.n)
         .map(|i| {
-            let outside = smooth(4.0, 18.0, cg.pos[i].y.clamp(-1.0, 1.0).asin().to_degrees().abs());
-            let f = CORIOLIS * spin * cg.pos[i].y;
-            let flow = |warmer: V3| {
-                let push = warmer * (PULL / 1.1 / 1000.0);
-                (push * DRAG + push.cross(cg.pos[i]) * f) * (1.0 / (DRAG * DRAG + f * f))
-            };
-            let off_ice = flow(cg.grad(i, |j| icy[j]) * -10.0);
-            let v = flow(cg.grad(i, |j| warm[j]) * outside) + off_ice;
-            let gust = 8.0 / v.len().max(8.0);
-            (v * gust, off_ice * (gust * (1.0 - SHALLOW)))
+            let v = turned(cg.grad(i, |j| icy[j]) * (-CHILL * PULL / 1000.0), cg.pos[i], 1.0 / (ICE_DRAG * DAY), spin);
+            v * (8.0 / v.len().max(8.0))
         })
         .collect()
 }
@@ -137,9 +176,12 @@ pub(super) fn thermal(cg: &Grid, warm: &[f32], icy: &[f32], spin: f32) -> Vec<(V
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn thermal(cg: &Grid, land: &[f32], icy: &[f32], season: f32, spin: f32) -> Vec<(V3, V3)> {
-        let warm = |i: usize| season * cg.pos[i].y.signum() * HALF_YEAR * (swing(cg.pos[i].y, land[i]) - swing(cg.pos[i].y, 0.0));
-        super::thermal(cg, &(0..cg.n).map(warm).collect::<Vec<_>>(), icy, spin)
+    fn blown(cg: &Grid, warm: impl Fn(usize) -> f32, spin: f32) -> Vec<V3> {
+        driven(cg, &Edges::new(cg), &(0..cg.n).map(warm).collect::<Vec<_>>(), spin, &mut vec![])
+    }
+    /// Wind that `land` causes when it warms and cools more than the sea.
+    fn monsoon(cg: &Grid, land: &[f32], season: f32) -> Vec<V3> {
+        blown(cg, |i| season * cg.pos[i].y.signum() * HALF_YEAR * (swing(cg.pos[i].y, land[i]) - swing(cg.pos[i].y, 0.0)), 1.0)
     }
     fn east(w: V3, p: V3) -> f32 {
         w.dot(p.east_north().0)
@@ -173,6 +215,52 @@ mod tests {
         assert!(Belts::new(24.0, 14.0, 1.0).meet > 3.0 && Belts::new(24.0, 14.0, -1.0).meet < -3.0);
     }
 
+    /// Without spin, warmth in proportion to the sine of latitude has an exact answer: p = -warm / (1 + 2 K / (e R^2)), and the wind is -grad p / e.
+    #[test]
+    fn balance_of_forces_matches_an_exact_solution() {
+        let cg = Grid::new(4);
+        let edges = Edges::new(&cg);
+        let mut press = vec![];
+        let v = driven(&cg, &edges, &cg.pos.iter().map(|p| 10.0 * p.y).collect::<Vec<_>>(), 0.0, &mut press);
+        let (e, r) = (1.0 / (DRAG * DAY), R_EARTH * 1000.0);
+        let p = 10.0 / (1.0 + 2.0 * (WAVES / (e * r)).powi(2));
+        let most = PULL * p / (e * r);
+        for i in 0..cg.n {
+            let y = cg.pos[i].y;
+            assert!((press[i] + p * y).abs() < 0.01 * p, "pressure {} instead of {}", press[i], -p * y);
+            // The slope of a map read from six neighbours is good to some 6%.
+            let off = (north(v[i], cg.pos[i]) - most * (1.0 - y * y).max(0.0).sqrt()).hypot(east(v[i], cg.pos[i]));
+            assert!(off < 0.07 * most, "wind is {off} m/s off, the strongest is {most}");
+        }
+        // The spin alone does no work: what the pressure gives, friction takes. So the wind blows towards low pressure everywhere on a turning planet too,
+        // and as much air streams together as apart.
+        let warm: Vec<f32> = cg.pos.iter().map(|p| 10.0 * (3.0 * p.x).sin() * p.z).collect();
+        let v = driven(&cg, &edges, &warm, 1.0, &mut press);
+        assert!((0..cg.n).all(|i| v[i].dot(cg.grad(i, |j| press[j])) <= 1e-9));
+        let (sum, size) = (0..cg.n).fold((0f64, 0f64), |(s, a), i| {
+            let x = ((press[i] + warm[i]) * cg.area[i]) as f64;
+            (s + x, a + x.abs())
+        });
+        assert!(sum.abs() < 0.01 * size, "air is made or lost: {sum} of {size}");
+    }
+
+    /// Warm ground on the equator draws in easterlies from a long way off and westerlies from a shorter way. Beside it the air drifts towards the poles,
+    /// and on its western side a low turns on either half of the planet (Gill 1980).
+    #[test]
+    fn warm_equator_draws_wind_in_from_both_sides() {
+        let cg = Grid::new(4);
+        let v = blown(&cg, |i| 5.0 * (-(cg.pos[i] - V3::from_lat_lon(0.0, 0.0)).len().powi(2) / 0.06).exp(), 1.0);
+        let at = |lat: f32, lon: f32| {
+            let i = cg.nearest(V3::from_lat_lon(lat, lon)) as usize;
+            (east(v[i], cg.pos[i]), north(v[i], cg.pos[i]))
+        };
+        assert!(at(0.0, 25.0).0 < -0.5 && at(0.0, -25.0).0 > 0.5, "{:?} {:?}", at(0.0, 25.0), at(0.0, -25.0));
+        assert!(-at(0.0, 60.0).0 > 1.5 * at(0.0, -60.0).0, "{:?} {:?}", at(0.0, 60.0), at(0.0, -60.0));
+        for s in [1.0, -1.0] {
+            assert!(s * at(12.0 * s, 5.0).1 > 0.1 && s * at(12.0 * s, -40.0).1 < -0.1, "{:?} {:?}", at(12.0 * s, 5.0), at(12.0 * s, -40.0));
+        }
+    }
+
     #[test]
     fn summer_monsoon_blows_onto_a_warm_continent() {
         let cg = Grid::new(4);
@@ -181,9 +269,8 @@ mod tests {
         let l = landness(&cg, &land);
         let p = V3::from_lat_lon(17.0, 95.0);
         let i = cg.nearest(p) as usize;
-        let none = vec![0.0; cg.n];
         // The winds as the simulation adds them.
-        let wind = |season: f32| Belts::new(24.0, 14.0, season).wind(cg.pos[i]) + thermal(&cg, &l, &none, season, 1.0)[i].0;
+        let wind = |season: f32| Belts::new(24.0, 14.0, season).wind(cg.pos[i]) + monsoon(&cg, &l, season)[i];
         let (summer, winter) = (wind(1.0), wind(-1.0));
         let turn = summer - winter;
         assert!(north(turn, cg.pos[i]) > 0.5, "summer should turn the wind towards the land: {} E {} N", east(turn, cg.pos[i]), north(turn, cg.pos[i]));
@@ -191,19 +278,19 @@ mod tests {
         // The Pacific keeps its trade winds all year.
         let far = V3::from_lat_lon(17.0, -120.0);
         assert!(east(Belts::new(24.0, 14.0, 1.0).wind(far), far) < -2.0);
-        assert!(thermal(&cg, &none, &none, 1.0, 1.0).iter().all(|v| v.0.len() < 1e-3), "no land, no pull");
-        let lat = |i: usize| cg.pos[i].y.asin().to_degrees();
-        // Air flows onto the continent in summer and off it in winter.
+        assert!(monsoon(&cg, &vec![0.0; cg.n], 1.0).iter().all(|v| v.len() < 1e-3), "no land, no pull");
+        // Air flows onto the continent in summer and off it in winter, all along its edge.
         let inward = |season: f32| -> f32 {
-            let v = thermal(&cg, &l, &none, season, 1.0);
-            (0..cg.n).filter(|&i| lat(i) > 42.0 && (0.2..0.8).contains(&l[i])).map(|i| v[i].0.dot(cg.grad(i, |j| l[j]).norm())).sum()
+            let v = monsoon(&cg, &l, season);
+            let over = |i: usize, k: usize| cg.elen[i][k] * ((v[i] + v[cg.nb(i)[k] as usize]) * 0.5).dot((cg.pos[cg.nb(i)[k] as usize] - cg.pos[i]).norm());
+            (0..cg.n).filter(|&i| land[i] > 0.5).map(|i| (0..cg.nb(i).len()).map(|k| -over(i, k)).sum::<f32>()).sum()
         };
-        assert!(inward(1.0) > 1.0 && inward(-1.0) < -1.0, "summer {}, winter {}", inward(1.0), inward(-1.0));
+        assert!(inward(1.0) > 0.0 && inward(-1.0) < 0.0, "summer {}, winter {}", inward(1.0), inward(-1.0));
         // Air sinks over an ice sheet and flows out on all sides.
         let p = V3::from_lat_lon(72.0, 0.0);
         let ice = landness(&cg, &cg.pos.iter().map(|x| (x.dot(p) > 0.985) as u8 as f32).collect::<Vec<_>>());
-        let out = thermal(&cg, &none, &ice, 1.0, 1.0);
-        let rim: f32 = (0..cg.n).filter(|&i| (0.96..0.985).contains(&cg.pos[i].dot(p))).map(|i| out[i].0.dot((cg.pos[i] - p).tangent(cg.pos[i]).norm())).sum();
+        let out = off_ice(&cg, &ice, 1.0);
+        let rim: f32 = (0..cg.n).filter(|&i| (0.96..0.985).contains(&cg.pos[i].dot(p))).map(|i| out[i].dot((cg.pos[i] - p).tangent(cg.pos[i]).norm())).sum();
         assert!(rim > 0.0, "cold air should flow off the ice");
     }
 }

@@ -410,6 +410,8 @@ pub struct Sim {
     /// Temperature by the sea on the coarse grid, and how heat moves between its cells.
     air: heat::Warmth,
     edges: Arc<heat::Edges>,
+    /// Pressure of each season on the coarse grid, see `winds::driven`.
+    press: [Vec<f32>; 2],
     /// How much warmer dry ground and still air make the surface than the air above would, as a share of kelvin.
     pub warmth: Vec<f32>,
     /// Tests can plant the same cover on all open land.
@@ -518,7 +520,7 @@ impl Sim {
             d: vec![Delta::default(); n], fcell: vec![V3::ZERO; n], drag: vec![0.0; n],
             mantle, clim, sea_level: 0.0, water: OCEAN_KM3 * p.water0 as f64, deep_water: OCEAN_KM3 * DEEP_WATER0, from_space: 0.0, to_space: 0.0,
             temp: vec![15.0; n], precip: vec![0.5; n], evap: vec![0.5; n], lake_evap: vec![0.0; n], spare: vec![0.0; n], damp: vec![0.7; n], banks: vec![0.0; n], plain: vec![0.0; n], rain_closure: 1.0,
-            seasons: std::array::from_fn(|_| Season { vapour: vec![0.02; n], ..Default::default() }), swing: vec![0.0; n], air: heat::Warmth::new(&cg), edges: Arc::new(heat::Edges::new(&cg)), cg, warmth: vec![0.0; n], #[cfg(test)] planted: None, snow: vec![0.0; n], melt: vec![0.0; n], ice_gain: 0.0, ice_melt: 0.0, calved: 0.0, wind: vec![V3::ZERO; n], cover: vec![Cover::default(); n], felled: vec![],
+            seasons: std::array::from_fn(|_| Season { vapour: vec![0.02; n], ..Default::default() }), swing: vec![0.0; n], air: heat::Warmth::new(&cg), edges: Arc::new(heat::Edges::new(&cg)), press: Default::default(), cg, warmth: vec![0.0; n], #[cfg(test)] planted: None, snow: vec![0.0; n], melt: vec![0.0; n], ice_gain: 0.0, ice_melt: 0.0, calved: 0.0, wind: vec![V3::ZERO; n], cover: vec![Cover::default(); n], felled: vec![],
             life_stage: life::STAGES.iter().filter(|s| s.0 < p.t_start).count(), ice: vec![0.0; n],
             discharge: vec![0.0; n], lake: vec![0.0; n], gorge: vec![0.0; n], valley: vec![Valley::default(); n], fjord: vec![0.0; n], swamp: vec![0.0; n], delta: vec![0.0; n], coal: 0.0, sand_flux: 0.0, ice_wear: 0.0, ice_age: vec![0.0; n], blur: vec![0.0; n], lake_water: 0.0, plant_water: 0.0, soil_water: 0.0, sea: vec![true; n], shelter: vec![0.0; n], summer_flow: vec![0.5; n], runoff: 0.0, sed_flux: 0.0, sol_flux: 0.0, inland: 0.0, flow: vec![6; n], erosion: vec![0.0; n], heat: vec![0.0; n], veg: vec![0.0; n],
             craters: vec![], known_done: 0, pending_impacts: vec![], impacts_total: 0,

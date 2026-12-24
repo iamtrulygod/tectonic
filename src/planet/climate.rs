@@ -12,7 +12,7 @@ const F_OUT: f32 = 8.0;
 /// Share of it that seafloor takes up today. Rocks on land take the rest, or CO2 would not have held steady before industry.
 const SEAFLOOR: f32 = 0.22;
 /// What `wland` adds up to on a map of today's Earth with 280 ppm, km2 of ground that weathers at the standard rate.
-const ROCKS: f32 = 9.42e7;
+const ROCKS: f32 = 1.326e8;
 /// Carbon in the present ocean + atmosphere, Tmol.
 const M0: f32 = 3.2e6;
 
@@ -512,7 +512,9 @@ impl Sim {
             }
             let sign = [1.0, -1.0][s];
             let belts = Belts::new(day_length(t), gmst, sign);
-            let push = winds::thermal(cg, &self.air.beyond_latitude(cg, sign), &icy, belts.spin);
+            let cold = winds::off_ice(cg, &icy, belts.spin);
+            let driven = winds::driven(cg, &self.edges, &self.air.beyond_latitude(cg, sign), belts.spin, &mut self.press[s]);
+            let push: Vec<(V3, V3)> = driven.iter().zip(&cold).map(|(v, c)| (*v + *c, *c * winds::RETURNS)).collect();
             let o = &self.seasons[1 - s];
             let ground: Vec<water::Ground> = (0..g.n)
                 .into_par_iter()

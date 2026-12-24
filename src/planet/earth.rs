@@ -225,7 +225,7 @@ mod tests {
         }
         let heat = heat.sqrt();
         eprintln!("ocean heat: RMS error {heat:.2} PW");
-        assert!(heat < 0.5, "the sea carries heat {heat} PW off what was measured");
+        assert!(heat < 0.45, "the sea carries heat {heat} PW off what was measured");
         let area = |f: &dyn Fn(usize) -> bool, v: &dyn Fn(usize) -> f32| {
             let on = || (0..s.g.n).filter(|&i| f(i));
             on().map(|i| v(i) * s.g.area[i]).sum::<f32>() / on().map(|i| s.g.area[i]).sum::<f32>()
@@ -265,9 +265,10 @@ mod tests {
     }
 
     /// Rain and snow over the whole Earth against what was measured. The limits are what the model manages, not what it should: they keep it
-    /// from getting worse, so lower them whenever it gets better. Errors are root mean squares. With the real winds in place of its own the
-    /// pattern at sea matches by 0.76 instead of 0.41, so what is left is mostly the winds: the model's seas lack the low cloud over cold water that
-    /// keeps the eastern Pacific dry and sends its rain elsewhere.
+    /// from getting worse, so tighten them whenever it gets better. Errors are root mean squares. Those alone would reward rain that is the same everywhere,
+    /// which once cost the planet its deserts without a test noticing. So the contrast between wet and dry places counts too, and whether the dry land is
+    /// where it should be. With the real winds in place of its own the pattern at sea matched by 0.76, so what is left is mostly the winds: the
+    /// model's seas lack the low cloud over cold water that keeps the eastern Pacific dry and sends its rain elsewhere.
     #[test]
     fn rain_falls_about_where_it_really_does() {
         // South, north, west, east.
@@ -313,13 +314,31 @@ mod tests {
             let (a, b) = (mean(&|a, _| a.sqrt()), mean(&|_, b| b.sqrt()));
             let both = mean(&|x, y| (x.sqrt() - a) * (y.sqrt() - b));
             let match_ = both / (mean(&|x, _| (x.sqrt() - a).powi(2)) * mean(&|_, y| (y.sqrt() - b).powi(2))).sqrt();
+            // How much rain varies over how much it really does, and Taylor's (2001) skill: 1 for the right pattern with the right contrast.
+            let (va, vb) = (mean(&|x, _| (x - here).powi(2)), mean(&|_, y| (y - real).powi(2)));
+            let (contrast, r) = ((va / vb).sqrt(), mean(&|x, y| (x - here) * (y - real)) / (va * vb).sqrt());
+            let skill = 2.0 * (1.0 + r) / (contrast + 1.0 / contrast).powi(2);
+            // Share of the driest quarter that really is among the driest quarter.
+            let driest = |f: &dyn Fn(usize) -> f32| {
+                let mut order: Vec<usize> = (0..on.len()).collect();
+                order.sort_by(|&a, &b| f(a).total_cmp(&f(b)));
+                let (mut sum, all) = (0.0, on.iter().map(|q| q.2).sum::<f32>());
+                order.into_iter().take_while(|&i| { sum += on[i].2; sum <= 0.25 * all }).collect::<std::collections::HashSet<_>>()
+            };
+            let (dry, really) = (driest(&|i| on[i].4), driest(&|i| on[i].5));
+            let found = dry.intersection(&really).map(|&i| on[i].2).sum::<f32>() / really.iter().map(|&i| on[i].2).sum::<f32>();
+            let desert = mean(&|x, y| if y < 0.25 { x } else { 0.0 }) / mean(&|_, y| (y < 0.25) as u8 as f32);
             eprintln!("{}: {here:.2} m a year, really {real:.2}; RMS error {rms:.2} m or a factor of {factor:.2}, pattern matches by {match_:.3}", if land { "land" } else { "sea" });
-            (here / real, factor, match_, rms)
+            eprintln!("    contrast {contrast:.2}, skill {skill:.3}; {:.0}% of the driest quarter in the right place, {desert:.2} m where it is really under 0.25, {:.0}% under 0.25 m", 100.0 * found, 100.0 * mean(&|x, _| (x < 0.25) as u8 as f32));
+            (here / real, factor, match_, rms, contrast, skill, found, desert)
         };
         let (land, sea) = (score(true), score(false));
-        assert!((0.75..1.25).contains(&land.0) && (0.85..1.15).contains(&sea.0), "land gets {} of its real rain, the sea {}", land.0, sea.0);
-        assert!(land.3 < 0.57 && sea.3 < 0.63, "rain is {} m a year off on land and {} at sea (RMS)", land.3, sea.3);
-        assert!(land.1 < 2.13 && sea.1 < 2.11, "rain is off by a factor of {} on land and {} at sea (RMS)", land.1, sea.1);
-        assert!(land.2 > 0.615 && sea.2 > 0.4, "the pattern of rain matches by only {} on land and {} at sea", land.2, sea.2);
+        assert!((0.85..1.15).contains(&land.0) && (0.85..1.15).contains(&sea.0), "land gets {} of its real rain, the sea {}", land.0, sea.0);
+        assert!(land.3 < 0.55 && sea.3 < 0.6, "rain is {} m a year off on land and {} at sea (RMS)", land.3, sea.3);
+        assert!(land.1 < 2.05 && sea.1 < 2.05, "rain is off by a factor of {} on land and {} at sea (RMS)", land.1, sea.1);
+        assert!(land.2 > 0.65 && sea.2 > 0.48, "the pattern of rain matches by only {} on land and {} at sea", land.2, sea.2);
+        assert!((0.75..1.25).contains(&land.4) && (0.53..1.25).contains(&sea.4), "wet and dry places differ {} times as much as they should on land, {} at sea", land.4, sea.4);
+        assert!(land.5 > 0.78 && sea.5 > 0.54, "Taylor's skill is {} on land and {} at sea", land.5, sea.5);
+        assert!(land.6 > 0.6 && land.7 < 0.42, "{} of the driest land is in the right place, and deserts get {} m a year", land.6, land.7);
     }
 }

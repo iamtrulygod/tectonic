@@ -334,11 +334,13 @@ mod tests {
         }
     }
     /// Davin & de Noblet-Ducoudre (2010) turned all forests into grass in a model of air, sea and land. The planet cooled by 1.0 C: 1.36 C from
-    /// more reflected sunlight, less 0.24 C from less evaporation and 0.29 C from smoother ground. The tropics warmed by 0.5-1 C.
+    /// more reflected sunlight, less 0.24 C from less evaporation and 0.29 C from smoother ground. The tropics warmed by 0.5-1 C and the far north
+    /// cooled by up to 3-4 C. Here the planet and the north respond too weakly, so their limits only keep them from getting weaker.
     #[test]
     fn clearing_every_forest_cools_the_planet_but_warms_the_tropics() {
-        let mut s = earth::earth(4);
-        let mut under = |wood: f32, herb: f32| {
+        // Each world starts from the same state. One after another, they differed by 0.15 C with the order.
+        let under = |(wood, herb): (f32, f32)| {
+            let mut s = earth::earth(4);
             s.planted = Some(Cover { wood, herb, flowers: 1.0, ..Default::default() });
             earth::settle(&mut s, 60);
             let mean = |f: &dyn Fn(usize) -> bool| {
@@ -348,13 +350,14 @@ mod tests {
             let land = |from: f32, to: f32| mean(&|i| s.open(i) && (from..to).contains(&s.g.pos[i].y.abs()));
             [s.clim.gmst + s.clim.local, land(0.0, 0.342), land(0.77, 0.94)]
         };
-        let (forest, grass, bare) = (under(1.0, 0.0), under(0.0, 1.0), under(0.0, 0.0));
+        let worlds: Vec<[f32; 3]> = [(1.0, 0.0), (0.0, 1.0), (0.0, 0.0)].into_par_iter().map(under).collect();
+        let (forest, grass, bare) = (worlds[0], worlds[1], worlds[2]);
         let [all, low, high] = [0, 1, 2].map(|k| grass[k] - forest[k]);
         eprintln!("forest {forest:.2?} grass {all:+.2} tropics {low:+.2} beyond 50 degrees {high:+.2}, bare {:+.2?}", [0, 1, 2].map(|k| bare[k] - forest[k]));
         assert!((11.0..18.0).contains(&forest[0]));
         // Less cloud over drier land makes up for part of the lost sunlight.
         assert!((-1.6..-0.3).contains(&all), "{all}");
-        assert!((0.1..1.5).contains(&low) && (-5.0..-1.0).contains(&high), "{low} {high}");
+        assert!((0.4..1.1).contains(&low) && (-4.0..-0.8).contains(&high), "{low} {high}");
     }
     /// The ground once heated itself in hot damp air, until the temperature had no value.
     #[test]

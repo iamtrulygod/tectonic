@@ -40,6 +40,10 @@ pub struct Edges {
     tie: Vec<[f32; 6]>,
 }
 impl Edges {
+    /// Length of the edge to neighbour `k` of cell `i` over its distance and the cell's area, times the radius of the planet squared.
+    pub(super) fn tie(&self, i: usize, k: usize) -> f32 {
+        self.tie[i][k]
+    }
     /// Sine of the latitude of the corners before and after neighbour `k` of cell `i`, counter-clockwise.
     pub(super) fn sines(&self, i: usize, k: usize) -> (f32, f32) {
         let y = |x: f32| ((x - 0.5) * std::f32::consts::PI).sin();
@@ -380,10 +384,10 @@ impl Warmth {
         }
         self.books = [(books[0] / all) as f32, inner, (books[2] / all) as f32];
     }
-    /// How much warmer each place is this season than others at its latitude, beyond how it differs all year, C. `season` is +1 in the
-    /// half-year around northern midsummer and -1 in the other.
+    /// How much warmer each place is this season than the rest of its latitude, C. `season` is +1 in the half-year around northern midsummer and
+    /// -1 in the other.
     pub(super) fn beyond_latitude(&self, g: &Grid, season: f32) -> Vec<f32> {
-        let now = Warmth { mean: self.cycle.iter().map(|c| season * winds::HALF_YEAR * c[0]).collect(), ..Default::default() };
+        let now = Warmth { mean: self.mean.iter().zip(&self.cycle).map(|(m, c)| m + season * winds::HALF_YEAR * c[0]).collect(), ..Default::default() };
         let (_, band) = now.bands::<{ climate::BANDS }>(g);
         now.mean.iter().zip(&g.pos).map(|(t, p)| t - climate::along(&band, p.y)).collect()
     }

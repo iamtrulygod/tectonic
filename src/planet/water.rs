@@ -11,9 +11,9 @@ use super::*;
 /// 1 m/s in km/yr.
 const MS: f32 = 31557.0;
 /// Mixing by weather where there is no contrast between warm and cold air to feed storms, m^2/s.
-const EDDY: f32 = 2.0e6;
+const EDDY: f32 = 1.0e6;
 /// How far storms carry air before it mixes, km: about their own size.
-const STIR: f32 = 680.0;
+const STIR: f32 = 800.0;
 /// Mixing by storms, m^2/s, where warmth changes by `slope` C/km. Storms feed on that contrast: they grow at 0.31 g / (N T) times the slope
 /// (Eady 1949), about once a day and a half at 50 degrees, and mix as far as they reach. They are N H / f wide, some 1000 km halfway to the poles and more
 /// where the spin is felt less, and cannot feed on contrasts that are no wider than themselves. `y` is the sine of latitude.
@@ -24,11 +24,11 @@ pub(super) fn storms(slope: f32, y: f32, spin: f32) -> f32 {
     EDDY + growth * (STIR * 1e3).powi(2) / (1.0 + (size / WIDE).powi(2))
 }
 /// Share of the vapour that rains out in a year from air at 70% saturation: as such, for every 1/day by which low winds run together (the air
-/// must rise) and for every 10^6 m^2/s of mixing by storms (their fronts lift it). With them, real vapour, winds and temperatures give 0.63 of the
-/// pattern of the Earth's real rain, without the winds 0.45.
-const RAINOUT: f32 = 32.0;
-const LIFT: f32 = 174.0;
-const FRONTS: f32 = 8.3;
+/// must rise) and for every 10^6 m^2/s of mixing by storms (their fronts lift it). The rain grows with the third power of the vapour. All that was fitted
+/// to the mean rain of places on Earth whose air is equally moist: fitted place by place, errors in the vapour make the law far too flat.
+const RAINOUT: f32 = 30.6;
+const LIFT: f32 = 186.0;
+const FRONTS: f32 = 7.1;
 const FULL: f32 = 0.7;
 /// Evaporation from the sea: share of the missing vapour that a wind of 1 m/s supplies in a year. Gusts blow even where the mean wind is nil, m/s, and
 /// more with storms, m/s for every 10^6 m^2/s. Fitted to the Earth's seas, as are the three above, but `SWEEP` came out at 6.6 there and stands
@@ -176,8 +176,8 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
     // Rain from `w` of vapour, m/yr, and how fast it grows with it. Air cannot hold more than it can hold, so near saturation it rains all the harder.
     let pours = |(_, full, rate): (f32, f32, f32), w: f32| {
         // On a frozen world the air holds next to nothing, and this would grow past all numbers.
-        let q = (w / full).min(10.0).powi(6);
-        (rate * w * w * (1.0 + q), rate * w * (2.0 + 8.0 * q))
+        let (k, q) = (w / (FULL * full), (w / full).min(10.0).powi(6));
+        (rate * w * w * (k + q), rate * w * (3.0 * k + 8.0 * q))
     };
     let mut next = vapour.clone();
     for _ in 0..sweeps {
@@ -207,8 +207,8 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
         }
         ((up / down.max(1e-9)).clamp(0.2, 5.0) as f32, rain, share, open)
     };
-    // The total in the air settles slowest, so set it right directly. Rain grows with its square or faster.
-    let off = budget(vapour).0.powf(0.33);
+    // The total in the air settles slowest, so set it right directly. Rain grows with its cube or faster.
+    let off = budget(vapour).0.powf(0.25);
     vapour.iter_mut().for_each(|w| *w *= off);
     let (closure, mut rain, share, open) = budget(vapour);
     rain.iter_mut().for_each(|r| *r *= closure);

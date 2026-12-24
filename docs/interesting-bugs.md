@@ -13,7 +13,7 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **The first explanation is often wrong.** Several bugs below had two plausible causes that were real but small. Measure before believing.
 - **A right total can hide wrong places.** Rain on land averaged a perfect 0.8 m while mountains drowned and lowlands dried out. Check places too.
 - **A test that has never failed proves nothing.** Put the bug back and see whether the test notices.
-- **An average hides errors that cancel.** Judge by the root mean square, and keep the average only to notice a drift.
+- **An average hides errors that cancel.** Judge by the root mean square, and keep the average only to notice a drift. The root mean square in turn rewards a bland answer, so check the contrast too.
 
 ## Heat
 
@@ -85,6 +85,27 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Lesson:** the first repair overshot to 219 ppm. On the test map ground wore away by height alone. But rock weathers fastest where wear and water meet, and on real ground they do meet. A map that keeps them apart takes up a fifth too little.
 
 ## Water
+
+### The deserts went, and every test approved
+- **Seen:** the results of two versions side by side: 24% of the land was dry before, 3% after, while every score of the rain had improved.
+- **Cause:** the scores were the error and the likeness of the pattern. Where the model puts rain in some wrong places, the smallest error belongs to rain that varies *less* than it should, so each constant fitted to
+  the error flattened the rain a little more. The law of how rain grows with humidity had been fitted place by place, where errors in the measured humidity also make a law too flat.
+- **Fix:** the law is read off the average rain of places that are equally moist, and the tests also score contrast and whether the driest land is in the right place. That showed that the old deserts had not been
+  right either: only 42% of the land they covered is really dry.
+- **Test:** `rain_falls_about_where_it_really_does`
+
+### The monsoon went out with the bath water
+- **Seen:** the Sahel got its rain spread over both halves of the year, 1.06 and 0.36 m instead of 1.45 and 0.11.
+- **Cause:** the fix for the westerlies below took away the rule that let the trades meet over heated land. That rule was wrong on every ocean, but it was also what made the monsoon.
+- **Fix:** not a third rule, but one balance of pressure, friction and spin, driven by the temperature map. Monsoons follow from it, over warm land only, without a word about land.
+- **Test:** `summer_monsoon_blows_onto_a_warm_continent`, `warm_equator_draws_wind_in_from_both_sides`
+
+### A solver that stopped at half the answer
+- **Seen:** the test against an exact solution: the wind was half as strong as it should be.
+- **Cause:** the solver stops once no cell is out of balance by more than a set amount. A broad pattern of pressure can be far off while each cell is almost in balance with its neighbours. The first round of tuning ran on
+  such half-solved winds and had to be done again.
+- **Fix:** a hundred times finer limit, for one millisecond a step.
+- **Test:** `balance_of_forces_matches_an_exact_solution`
 
 ### Rain that ran away onto a few spots
 - **Seen:** when rain was made to draw in moist air, some places got ever more of it and everything around dried out.
@@ -328,3 +349,8 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ### Tests that could not fail
 - The first test for sand moved by strikes struck ground without any mud, so it passed with the bug put back. The first grid test was too short to notice the rule it was written for. Both noticed once changed.
+
+### A limit that chance alone could break
+- **Seen:** a test of how often quiet coasts sink failed after a change to the winds: 4.7 times in 100 Myr, where 4.5 was allowed.
+- **Cause:** none in the model. Single planets have between 2.4 and 5.8, so even the mean of four is only good to 0.5. Twelve other planets gave 3.6 with the change and 4.3 without it.
+- **Fix:** the test works out its own error and fails only when the mean is too high by more than twice that.
