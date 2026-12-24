@@ -52,7 +52,42 @@ pub fn float(c: &Col) -> f32 {
     0.1303 * c.hc + mafic * c.ho.min(45.0) + 0.303 * c.sed - 0.0238 * c.lith * (1.0 - 0.8 * c.depl) - 2.47
 }
 
+/// Volcanoes stand where the slab has come to a depth of about 100 km. That is 166 km behind the trench on average, 60 more or less (Gill 1981 †).
+const BEHIND: f32 = 166.0;
+const STRAYS: f32 = 60.0;
+
 impl Sim {
+    /// How much of the magma of the trenches near it each cell gets, compared with others. Volcanoes stand well behind the trench, and in groups
+    /// some hundred km long with quiet stretches between, not in an even wall. The magma was once thickest in the trench itself, so every such coast had a smooth, steep rim, and island arcs were
+    /// ribbons of constant width.
+    fn arcs(&self) -> Vec<f32> {
+        /// How far apart groups of volcanoes lie, half a wave, km, and how unequal they are, as a power of e.
+        const GROUPS: f32 = 250.0;
+        const UNEQUAL: f32 = 0.9;
+        let g = &*self.g;
+        let mut far = vec![f32::MAX; g.n];
+        for i in (0..g.n).filter(|&i| self.btype[i] == B_TRENCH && self.overriding[i]) {
+            for (j, d) in g.disc(g.pos[i], 330f32.max(1.2 * g.dx)) {
+                if self.own[j as usize] == self.own[i] {
+                    far[j as usize] = far[j as usize].min(d);
+                }
+            }
+        }
+        // Coarse cells blur the arc.
+        let wide = STRAYS.hypot(0.25 * g.dx);
+        far.par_iter()
+            .with_min_len(1024)
+            .enumerate()
+            .map(|(i, &d)| {
+                if d == f32::MAX {
+                    return 0.0;
+                }
+                // The groups ride on the plate.
+                let x = self.plates[self.own[i] as usize].m.tmul(g.pos[i]) * (R_EARTH / GROUPS);
+                (-0.5 * ((d - BEHIND) / wide).powi(2) + UNEQUAL * fbm(x, self.p.seed as u32 ^ 77, 1) / 0.18).exp()
+            })
+            .collect()
+    }
     /// Felsic crust production at arcs, plume volcanism, melting of thick basalt.
     pub(crate) fn magmatism(&mut self) {
         let g = self.g.clone();
@@ -66,6 +101,7 @@ impl Sim {
         // feed no volcanoes yet, so ripe ones make more.
         // Hot slabs themselves melted (tonalites). Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
         let make = 1.75 * (1.0 + 0.4 * hot);
+        let share = self.arcs();
         for i in 0..g.n {
             if self.btype[i] != B_TRENCH || !self.overriding[i] {
                 continue;
@@ -81,9 +117,9 @@ impl Sim {
                 self.volc_total += v;
                 self.books.flow(Flow::Arcs, v);
                 self.spread(i, 330.0, v, |s, j| {
-                    if s.own[j] != own || s.btype[j] == B_TRENCH && j != i { 0.0 }
+                    if s.own[j] != own { 0.0 }
                     // Thick crust fills its own melt trap; magma stalls and spreads.
-                    else { sat((60.0 - s.col[j].hc) / 25.0) + 0.05 }
+                    else { share[j] * (sat((60.0 - s.col[j].hc) / 25.0) + 0.05) }
                 }, |d, h| {
                     d.hc += h;
                     d.juv += h;
@@ -348,6 +384,33 @@ pub(super) fn reached(g: &Grid, z: &[f32], sl: f32) -> Vec<bool> {
 mod tests {
     use super::*;
 
+    /// Magma was once thickest at the trench, and a smooth rim stood on every coast beside one.
+    #[test]
+    fn volcanoes_stand_behind_the_trench_in_groups() {
+        for level in [5, 6] {
+            let mut s = Sim::new(Params { level, impact_flux: 0.0, ..Default::default() });
+            while s.t < -3900.0 {
+                s.step();
+            }
+            let g = s.g.clone();
+            // Where the magma of one step goes, against the distance from the trench.
+            s.d.iter_mut().for_each(|d| *d = Delta::default());
+            s.mantle.plumes.clear();
+            let had = s.books.flows[Flow::Arcs as usize];
+            s.magmatism();
+            let made = (s.books.flows[Flow::Arcs as usize] - had) as f32;
+            let trench: Vec<usize> = (0..g.n).filter(|&i| s.btype[i] == B_TRENCH && s.overriding[i]).collect();
+            let far = |i: usize| trench.iter().filter(|&&j| s.own[j] == s.own[i]).map(|&j| (g.pos[i] - g.pos[j]).len() * R_EARTH).fold(f32::MAX, f32::min);
+            let (mut sum, mut all) = (0.0, 0.0);
+            for i in (0..g.n).filter(|&i| s.d[i].thin > 0.0) {
+                let v = s.d[i].thin / 0.05 * g.area[i];
+                (sum, all) = (sum + far(i) * v, all + v);
+            }
+            let mean = sum / all;
+            assert!(made > 0.0 && (all / made - 1.0).abs() < 0.01, "{all} km3 of {made} came up");
+            assert!((120.0..230.0).contains(&mean), "level {level}: volcanoes stand {mean:.0} km behind the trench");
+        }
+    }
     /// Plates once shared loads between neighbouring cells, so on finer grids over a shorter distance. Mountains stood
     /// sharper there and their valleys were deeper.
     #[test]

@@ -82,6 +82,8 @@ impl Sim {
             }
         }
 
+        self.sway_all(old.dx);
+
         // The map.
         let half = |v: &mut Vec<f32>| {
             if v.len() == old.n {

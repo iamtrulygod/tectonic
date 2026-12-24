@@ -379,7 +379,7 @@ mod tests {
         // An older program that did not know the temperature and had the height last.
         let mut old = f.f.clone();
         let mut names = history::quantities();
-        assert_eq!((names[F::Z as usize].as_str(), names[F::Summer as usize].as_str(), names.len()), ("Z", "Summer", history::NFIELD));
+        assert_eq!((names[F::Z as usize].as_str(), names[F::SwayZ as usize].as_str(), names.len()), ("Z", "SwayZ", history::NFIELD));
         old.remove(F::Temp as usize);
         names.remove(F::Temp as usize);
         let z = old.remove(0);

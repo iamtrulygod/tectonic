@@ -163,7 +163,7 @@ fn sight(f: &Frame, a: &Atlas, part: usize) -> Sight {
             }
             let mid = a.water[at(part / 2, part / 2)];
             let water = if wet * 2 > part * part { if mid == Water::Land { Water::Sea } else { mid } } else { Water::Land };
-            (s / (part * part) as f32, hi - lo, f.grid.nearest(c.dir(i)), water)
+            (s / (part * part) as f32, hi - lo, f.grid.nearest(f.under(c.dir(i))), water)
         })
         .collect();
     Sight { c, high: v.iter().map(|v| v.0).collect(), rough: v.iter().map(|v| v.1).collect(), cell: v.iter().map(|v| v.2).collect(), water: v.iter().map(|v| v.3).collect() }

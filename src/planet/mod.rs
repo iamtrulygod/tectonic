@@ -10,6 +10,7 @@ mod aftermath;
 pub mod books;
 mod carbon;
 mod climate;
+mod coasts;
 mod crust;
 mod dig;
 pub mod finer;
@@ -94,12 +95,14 @@ pub struct Col {
     pub scour: f32,
     /// Share of the sediment that is sand.
     pub sand: f32,
+    /// Displacement of the ground on the maps in the frame of its plate, km, see `coasts`.
+    pub sway: V3,
 }
 crate::fields!(Col {
     hc, ho, sed, lith, depl, t_sea, t_crust, t_therm, weak, slab, volc, imp, strain, dent, known, under_sea, under_lake, lake_sum, cut, gape, scour,
-    sand,
+    sand, sway,
 });
-const NF: usize = 22;
+const NF: usize = 25;
 /// Sums over many cells are made in parallel in portions of this size, which are then added in order. Left to share the work as they like, the threads
 /// add in another order each time, the last digit differs, and after some hundred million years so does the planet.
 const PORTION: usize = 4096;
@@ -645,6 +648,7 @@ impl Sim {
             self.own[i] = k as u16;
             self.col[i] = c;
         }
+        self.sway_all(f32::MAX);
         self.open_books();
         self.rebuild_polarity();
         self.refresh_feet();

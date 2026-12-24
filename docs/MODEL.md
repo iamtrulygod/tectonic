@@ -51,6 +51,12 @@ so each kind of rock is multiplied by a factor very close to 1 to keep its mass 
 
 The archive keeps the last moment on the old grid and the first on the new one. No picture blends the two.
 
+### Coasts
+
+Real coasts bend at every scale, down to a pebble, and a grid holds only bends wider than its cells. Narrower ones have to come from noise. In the model plates carry their loads too evenly for bends of a few cells
+to form, so these come from noise too: each column of crust lies off from where the grid has it, as a rule by some 50 km each way (`src/planet/coasts.rs`). These bends are 600 km wide at most and four cells at least, and maps draw the narrower ones. So a coast
+is as ragged on 240 km cells as on 30 km ones, only blurrier. The displacement belongs to the ground and travels with its plate. It is for the eye alone: maps, cross-sections and clicks use it, and nothing in the physics does.
+
 ## What moves the plates
 
 Plates have no inertia, so the torques on each must cancel. All forces are linear in the unknown
@@ -124,6 +130,7 @@ weakness and slab length.
   1.65, 1.3, 1.1 and 0.4 km³/yr.
 - **Arcs** make continental crust in proportion to seafloor consumed. At today's rate that makes good these losses, about 1.3 km³ for each km²
   of seafloor, as the crust has held steady for long. It was up to 40% more when slabs were hot enough to melt (**tuned** to how fast the crust grew).
+  Volcanoes stand 166 ± 60 km behind the trench (Gill 1981 †), where the slab is about 100 km deep, in groups some hundred km long with quieter stretches between.
 - **Thick early basalt** melts at its base to make the first felsic crust.
 - **Hot crust flows.** Archean plateaus stay below ~2 km until the lithosphere stiffens
   ([Rey & Coltice 2008](https://www.earthbyte.org/Resources/Pdf/ReyColtice-Geology08.pdf)).

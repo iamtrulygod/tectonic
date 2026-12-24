@@ -172,6 +172,7 @@ impl Sim {
         }
         gone.into_iter().for_each(|l| pa.remove(l));
         for (y, mut c) in add {
+            c.sway = mb.tmul(ma.mul(c.sway));
             // Plate b may already reach under this area.
             if let Some(low) = self.plates[b].get(y).copied() {
                 self.underplate(&mut c, &low, 1.0, g.area[y as usize]);

@@ -230,7 +230,7 @@ impl<'a> Ground<'a> {
         let cell = self.g.dx / R_EARTH;
         let x = q * (0.45 / cell);
         let bend = v3(fractal(x, seed + 1, 4), fractal(x, seed + 2, 4), fractal(x, seed + 3, 4));
-        let (id, w) = self.g.bary((q + bend * (cell * 0.75)).norm());
+        let (id, w) = self.g.bary((self.f.under(q) + bend * (cell * 0.75)).norm());
         let w = w.map(|w| w * w * (3.0 - 2.0 * w));
         let sum: f32 = w.iter().sum();
         Spot { id, w: w.map(|x| x / sum) }
@@ -331,7 +331,7 @@ impl Atlas {
                     let p = a + (b - a) * (k as f32 / steps as f32);
                     let x = p * (1.1 * R_EARTH / g.dx);
                     let p = p + v3(fractal(x, seed + 51, 4), fractal(x, seed + 52, 4), fractal(x, seed + 53, 4)) * (0.5 * g.dx / R_EARTH);
-                    let j = cube.at(p.norm());
+                    let j = cube.at(f.shown(p.norm()));
                     if water[j] == Water::Land {
                         height[j] = (height[j] * 0.6).max(0.003);
                     }
@@ -339,8 +339,8 @@ impl Atlas {
             }
         }
         // Water in dry basins goes nowhere.
-        let sinks: Vec<u32> = (0..g.n).filter(|&i| ground.land[i] && (f.marks[i] >> 4) > 5).map(|i| cube.at(g.pos[i]) as u32).collect();
-        let nearest: Vec<u32> = (0..cube.len()).into_par_iter().map(|i| g.nearest(cube.dir(i))).collect();
+        let sinks: Vec<u32> = (0..g.n).filter(|&i| ground.land[i] && (f.marks[i] >> 4) > 5).map(|i| cube.at(f.shown(g.pos[i])) as u32).collect();
+        let nearest: Vec<u32> = (0..cube.len()).into_par_iter().map(|i| g.nearest(f.under(cube.dir(i)))).collect();
         let mean = |h: &[f32], water: &[Water]| {
             let mut m = vec![(0f64, 0f64); g.n];
             for i in (0..h.len()).filter(|&i| water[i] == Water::Land) {

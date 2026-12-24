@@ -26,6 +26,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Rivers dig a volume of ground, and old sand rots | 165 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Planets can be saved, and a seed always gives the same one | 175 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Climate without triangles or dotted lines | 177 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
+| Coasts as ragged on fine cells as on coarse ones, and volcanoes behind the trench | 180 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 
 ## Whole histories
 
@@ -45,6 +46,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Rivers dig a volume of ground, and old sand rots | 14.2 | 447 | 7 | 30 | 1.09 | 0.82 | 8 | 31 | 64 | 91 |
 | Planets can be saved, and a seed always gives the same one | – | – | – | – | – | – | – | – | – | – |
 | Climate without triangles or dotted lines | – | – | – | – | – | – | – | – | – | – |
+| Coasts as ragged on fine cells as on coarse ones, and volcanoes behind the trench | 14.2 | 446 | 7 | 28 | 1.03 | 0.83 | 10 | 28 | 70 | 92 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -86,6 +88,9 @@ for 300 million years by both rules. In the last 200 million of them, land blink
 0.059 ± 0.014 more, on 0.22. An average step takes as long as before, within the noise of a busy computer.
 
 With the finer finish the same four planets end with 19–22% sand in what rivers bring to the sea, 32–36% in the ground, 20–21% in all sediment, and 26–32% of the sand is not quartz.
+
+**Volcanoes behind the trench** is the only change to the physics here; coasts are for the eye. Most averages hardly moved. The land stands 639 m high on average, where it was 485 (800 on Earth). Some of that may be chance:
+single planets range from 467 to 798 m, and earlier sets of four with nearly the same rules lay 80 m apart. Erosion, 55 to 85 m per million years on single planets, is a tenth higher and no closer to the Earth.
 
 ## Slow tests
 

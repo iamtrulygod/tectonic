@@ -72,8 +72,12 @@ pub enum F {
     Swing,
     /// Share of the year's rain that falls in the warmer half.
     Summer,
+    /// Displacement of the ground on the maps, km, see `planet::coasts`.
+    SwayX,
+    SwayY,
+    SwayZ,
 }
-pub const NFIELD: usize = 45;
+pub const NFIELD: usize = 48;
 /// Water shallower than this, km, is not drawn as a lake.
 const LAKE: f32 = 0.004;
 /// Set in `marks` where dry land or a lake lies below sea level.
@@ -162,6 +166,13 @@ impl Frame {
                 _ => g(&|i| s.melt[i]),
             }
         };
+        let sway = s.swayed();
+        let get = |k: usize| match k {
+            x if x == F::SwayX as usize => sway.iter().map(|v| v.x).collect(),
+            x if x == F::SwayY as usize => sway.iter().map(|v| v.y).collect(),
+            x if x == F::SwayZ as usize => sway.iter().map(|v| v.z).collect(),
+            _ => get(k),
+        };
         let t = s.t as f32;
         let mut craters: Vec<Crater> = s.craters.clone();
         craters.sort_by(|a, b| (b.d * b.fresh).total_cmp(&(a.d * a.fresh)));
@@ -191,6 +202,22 @@ impl Frame {
     }
     pub fn vel(&self, i: usize) -> V3 {
         v3(self.get(F::Vx, i), self.get(F::Vy, i), self.get(F::Vz, i))
+    }
+    /// How far the maps displace what lies in cell `i`, on the unit sphere.
+    pub fn sway(&self, i: usize) -> V3 {
+        v3(self.get(F::SwayX, i), self.get(F::SwayY, i), self.get(F::SwayZ, i)) * (1.0 / R_EARTH)
+    }
+    fn off(&self, q: V3) -> V3 {
+        let (id, w) = self.grid.bary(q);
+        (0..3).fold(V3::ZERO, |s, k| s + self.sway(id[k] as usize) * w[k])
+    }
+    /// The place on the grid whose ground a map shows at `q`.
+    pub fn under(&self, q: V3) -> V3 {
+        (q + self.off(q)).norm()
+    }
+    /// Where a map shows the ground that lies at `p` on the grid.
+    pub fn shown(&self, p: V3) -> V3 {
+        (0..5).fold(p, |q, _| (p - self.off(q)).norm())
     }
     pub fn cont(&self, i: usize) -> bool {
         self.get(F::Hc, i) > CONT

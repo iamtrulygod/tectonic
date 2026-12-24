@@ -5,6 +5,7 @@ struct Cell {
     val: f32, ice: f32, veg: f32, temp: f32,
     precip: f32, river: f32, volc: f32, strain: f32,
     cont: f32, marks: u32, damage: f32, lake: f32,
+    sway: vec3f, fill: f32,
 };
 struct Plate { r0: vec4f, r1: vec4f, r2: vec4f, color: vec4f };
 @group(0) @binding(1) var<storage, read> pos: array<vec4f>;
@@ -44,6 +45,12 @@ fn walk(q: vec3f, start: u32) -> u32 {
     return c;
 }
 
+// Where the grid has the ground that lies at `q`, by the displacements of the cells around it, see coasts.rs.
+fn under(q: vec3f, t: Tri) -> vec3f {
+    let a = pos[t.id.x].xyz; let b = pos[t.id.y].xyz; let c = pos[t.id.z].xyz;
+    let w = vec3f(dot(q, cross(b, c)), dot(q, cross(c, a)), dot(q, cross(a, b)));
+    return q + (cells[t.id.x].sway * w.x + cells[t.id.y].sway * w.y + cells[t.id.z].sway * w.z) / (w.x + w.y + w.z);
+}
 struct Tri { id: vec3u, w: vec3f };
 fn bary(q: vec3f, c: u32) -> Tri {
     let pc = pos[c].xyz;
@@ -110,16 +117,23 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
     let px = 1.0 / u.rect.z;
     let mode = u32(u.right.w);
     let kind = u32(u.up.w);
-    let at = place(frag.xy);
-    if !at.on {
+    let seen = place(frag.xy);
+    if !seen.on {
         if mode != 0u { discard; }
-        let glow = select(0.10, 0.35, kind == 0u) * exp(-(at.r - 1.0) * 38.0) * smoothstep(1.0, 1.0 + 2.0 * px, at.r);
+        let glow = select(0.10, 0.35, kind == 0u) * exp(-(seen.r - 1.0) * 38.0) * smoothstep(1.0, 1.0 + 2.0 * px, seen.r);
         return vec4f(vec3f(0.42, 0.62, 0.95) * glow, 0.0);
     }
-    let q = at.q; let lx = at.lx; let ly = at.ly; let alpha = at.alpha;
-    let limb = 0.62 + 0.38 * smoothstep(0.0, 0.55, at.z);
+    let lx = seen.lx; let ly = seen.ly; let alpha = seen.alpha;
+    let limb = 0.62 + 0.38 * smoothstep(0.0, 0.55, seen.z);
 
-    let c0 = nearest(q);
+    // Displace the ground, and with it the way to the next pixel, which sets the width of lines.
+    var at = seen;
+    let here = bary(seen.q, nearest(seen.q));
+    let to = under(seen.q, here);
+    at.px = under(seen.q + seen.px, here) - to;
+    at.py = under(seen.q + seen.py, here) - to;
+    let q = normalize(to);
+    let c0 = walk(q, here.id.x);
     let detail = u.map.w;
     let p0 = plate_of(cells[c0].marks);
     // Cosmetic: bend straight cell edges with noise that rides on the plate.
@@ -287,7 +301,7 @@ fn natural(h: f32, base: f32, t: Tri, n: f32) -> vec3f {
             col = over(col, bc, clamp(wide + 0.5 - dpx, 0.0, 1.0));
         }
     }
-    if u.show.z > 0.5 { col = over(col, vec3f(0.85, 0.88, 0.92), graticule(at) * 0.28); }
+    if u.show.z > 0.5 { col = over(col, vec3f(0.85, 0.88, 0.92), graticule(seen) * 0.28); }
     col = over(col, vec3f(1.0), picked(frag.xy));
     col *= limb;
     return vec4f(col * alpha, alpha);

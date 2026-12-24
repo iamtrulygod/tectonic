@@ -34,12 +34,12 @@ pub fn show(ui: &mut Ui, f: &Frame, mid: V3, az: f32, len: f32) {
     p.rect_filled(Rect::from_min_max(plot.min, pos2(plot.right(), cut)), 0.0, Color32::from_rgb(20, 26, 36));
     let g = &f.grid;
     let n = (plot.width() / 2.0) as usize;
-    let mut c = g.nearest(point(mid, az, -len / 2.0));
+    let mut c = g.nearest(f.under(point(mid, az, -len / 2.0)));
     let color = |k: usize| LAYERS_SHOWN[k].1;
     let mut at_mouse = None;
     for k in 0..n {
         let x0 = plot.left() + k as f32 * 2.0;
-        let q = point(mid, az, ((k as f32 + 0.5) / n as f32 - 0.5) * len);
+        let q = f.under(point(mid, az, ((k as f32 + 0.5) / n as f32 - 0.5) * len));
         c = g.walk(q, c);
         let (id, w) = g.bary_from(q, c);
         let v = |x: F| (0..3).map(|k| f.get(x, id[k] as usize) * w[k]).sum::<f32>();

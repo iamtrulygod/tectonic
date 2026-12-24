@@ -641,7 +641,7 @@ impl App {
             ui.label("Click the planet to read every quantity at that point.");
             return;
         };
-        let i = f.grid.nearest(q) as usize;
+        let i = f.grid.nearest(f.under(q)) as usize;
         let (la, lo) = q.lat_lon();
         let g = |x: F| f.get(x, i);
         ui.label(RichText::new(section::place(la, lo)).size(16.0).strong());
@@ -971,7 +971,7 @@ impl App {
 
         // Readout under the pointer.
         if let Some(q) = mouse {
-            let i = f.grid.nearest(q) as usize;
+            let i = f.grid.nearest(f.under(q)) as usize;
             let (la, lo) = q.lat_lon();
             let l = &LAYERS[self.layer];
             let v = (l.get)(&f, i);
@@ -983,7 +983,7 @@ impl App {
             if l.kind == Kind::Scalar && l.name != "Elevation" {
                 s += &if v.is_nan() { format!("   {}: not applicable here", l.name) } else { format!("   {}: {v:.*} {}", l.name, if v.abs() < 10.0 { 2 } else { 0 }, l.unit) };
             }
-            if let Some(c) = f.craters.iter().filter(|c| self.craters && (c.pos - q).len() * 6371.0 < (c.d * 0.5).max(12.0 * 6371.0 / self.view.scale(area))).max_by(|a, b| a.d.total_cmp(&b.d)) {
+            if let Some(c) = f.craters.iter().filter(|c| self.craters && (f.shown(c.pos) - q).len() * 6371.0 < (c.d * 0.5).max(12.0 * 6371.0 / self.view.scale(area))).max_by(|a, b| a.d.total_cmp(&b.d)) {
                 s += &format!("   {} crater, {:.0} km, {}", c.name.unwrap_or("Unnamed"), c.d, when(c.t));
             }
             let font = FontId::proportional(12.0);
@@ -1119,12 +1119,13 @@ impl App {
                 if r < 4.0 && c.name.is_none() && since > 15.0 {
                     continue;
                 }
-                let Some(q) = v.project(area, c.pos) else { continue };
+                let mid = f.shown(c.pos);
+                let Some(q) = v.project(area, mid) else { continue };
                 let a = (0.35 + 0.65 * c.fresh.min(1.0)) * if since < 15.0 { 1.0 } else { 0.8 };
                 let col = if since < 15.0 { Color32::from_rgb(255, 214, 130) } else { Color32::from_gray(225) };
                 let st = Stroke::new(if since < 15.0 { 2.2 } else { 1.2 }, col.gamma_multiply(a));
                 if r > 6.0 {
-                    let pts: Vec<_> = (0..=32).map(|k| v.project(area, section::point(c.pos, k as f32 * 11.25, c.d * 0.5))).collect();
+                    let pts: Vec<_> = (0..=32).map(|k| v.project(area, section::point(mid, k as f32 * 11.25, c.d * 0.5))).collect();
                     for w in pts.windows(2) {
                         if let [Some(a), Some(b)] = w {
                             if a.distance(*b) < r {
@@ -1143,7 +1144,7 @@ impl App {
         }
         if self.plumes {
             for &(x, erupting) in &f.plumes {
-                let Some(q) = v.project(area, x) else { continue };
+                let Some(q) = v.project(area, f.shown(x)) else { continue };
                 let r = if erupting { 9.0 } else { 5.5 };
                 let tri = vec![q + vec2(0.0, -r), q + vec2(r * 0.87, r * 0.5), q + vec2(-r * 0.87, r * 0.5)];
                 p.add(Shape::convex_polygon(tri, if erupting { Color32::from_rgb(0xe7, 0x66, 0x24) } else { Color32::from_rgb(0x60, 0x2a, 0x10) }, Stroke::new(1.3, Color32::WHITE)));
@@ -1179,7 +1180,7 @@ impl App {
                     let Some(f) = &self.frame else { continue };
                     let l = &LAYERS[self.layer];
                     let at = |i: usize| Some((l.get)(f, i)).filter(|x| x.is_finite()).unwrap_or(f32::MIN);
-                    self.pick = (0..f.grid.n).max_by(|&a, &b| at(a).total_cmp(&at(b))).map(|i| f.grid.pos[i]);
+                    self.pick = (0..f.grid.n).max_by(|&a, &b| at(a).total_cmp(&at(b))).map(|i| f.shown(f.grid.pos[i]));
                 }
                 "pick" => self.pick = v.split_once(',').map(|(a, b)| V3::from_lat_lon(num(a), num(b))),
                 "play" => (self.time.playing, self.time.rate) = (true, num(v)),

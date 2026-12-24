@@ -171,6 +171,9 @@ impl Sim {
             return;
         }
         let area = g.area[y as usize];
+        if gap != Gap::Hole {
+            c.sway = self.sway_beside(p, y);
+        }
         match gap {
             Gap::Hole => {
                 // The plate has stretched a little: its neighbouring columns share what they have.
@@ -686,7 +689,7 @@ impl Sim {
 }
 static EMPTY: Col = Col {
     hc: 0., ho: 0., sed: 0., lith: 0., depl: 0., t_sea: 0., t_crust: 0., t_therm: 0.,
-    weak: 0., slab: 0., volc: 0., imp: 0., strain: 0., dent: 0., known: 0., under_sea: 0., under_lake: 0., lake_sum: 0., cut: 0., gape: 0., scour: 0., sand: 0.,
+    weak: 0., slab: 0., volc: 0., imp: 0., strain: 0., dent: 0., known: 0., under_sea: 0., under_lake: 0., lake_sum: 0., cut: 0., gape: 0., scour: 0., sand: 0., sway: V3::ZERO,
 };
 
 #[cfg(test)]

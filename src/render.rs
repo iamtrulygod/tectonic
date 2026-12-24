@@ -123,6 +123,8 @@ struct Cell {
     marks: u32,
     damage: f32,
     lake: f32,
+    sway: [f32; 3],
+    fill: f32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable, Default)]
@@ -202,6 +204,8 @@ impl Painter {
                     marks: (f.marks[i] & 0xF0 | f.boundary(i)) as u32 | (f.plate[i] as u32) << 8,
                     damage: f.get(F::Imp, i),
                     lake: f.get(F::Lake, i),
+                    sway: { let s = f.sway(i); [s.x, s.y, s.z] },
+                    fill: 0.0,
                 }
             })
             .collect();

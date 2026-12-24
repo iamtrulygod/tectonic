@@ -17,6 +17,19 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ## The finer finish
 
+### The finer the cells, the smoother the coast
+- **Seen:** by the user, on planets of 60 km cells finished on 30 km ones: long smooth shores, ribbons of constant width and square corners, "even less natural than the ones you normally do".
+- **Cause:** a real coast bends at every scale. Plates carry their loads too evenly for narrow bends to form in the model, so the map draws them from noise. It drew bends of about one cell and less, on any grid.
+  With cells half as wide the widest drawn bends were half as wide too, and nothing at all bent between them and the shapes of the plates.
+- **Fix:** ground now lies a little off from where the grid has it, by the same bends from 600 km down on every grid. Each column keeps its displacement for good and carries it along with its plate, so coasts hold still in a replay.
+- **Test:** `a_finer_grid_adds_narrow_bends_and_keeps_the_wide_ones`, `ground_keeps_its_place_when_plates_weld`
+
+### Coasts with a kerb
+- **Seen:** while looking for the cause of the above. Beside every trench ran a smooth, steep rim, and island arcs were ribbons of one width.
+- **Cause:** magma came up thickest in the trench itself and thinned out from there, equally along its whole length. Real volcanoes stand some 170 km behind it, in groups.
+- **Fix:** they do so here too. As much rock comes up as before.
+- **Test:** `volcanoes_stand_behind_the_trench_in_groups`
+
 ### Three quarters of all rock vanished, and the books put it back
 - **Seen:** by the first run of a new test. Halving the cells left 4.8 of 19.3 billion Gt of continental rock.
 - **Cause:** the rock was weighed just after the new grid was in place. Old columns were counted with the areas of cells a quarter the size, and that sum became the goal.
