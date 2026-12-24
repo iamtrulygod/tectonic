@@ -161,6 +161,9 @@ impl Sim {
                 d.volc += ttg * 0.5;
                 ttg * g.area[i]
             })
+            .fold_chunks(PORTION, || 0f32, |s, x| s + x)
+            .collect::<Vec<_>>()
+            .iter()
             .sum();
         self.volc_total += add;
         self.books.flow(Flow::Basalt, add);
@@ -206,7 +209,7 @@ impl Sim {
                 d.hc += m * books::LITHIFY;
             }
             root * g.area[i]
-        }).sum();
+        }).fold_chunks(PORTION, || 0f32, |s, x| s + x).collect::<Vec<_>>().iter().sum();
         self.books.flow(Flow::Roots, -roots);
         fn t_soft(c: &Col) -> bool {
             c.lith < 90.0
@@ -265,12 +268,12 @@ impl Sim {
     /// Find the sea level that holds the ocean's volume, then add the water load.
     fn flood(&mut self) {
         let g = self.g.clone();
-        let ice: f64 = (0..g.n).into_par_iter().map(|i| if self.col[i].cont() { (self.ice[i] * g.area[i]) as f64 * 0.92 } else { 0.0 }).sum();
+        let ice: f64 = (0..g.n).map(|i| if self.col[i].cont() { (self.ice[i] * g.area[i]) as f64 * 0.92 } else { 0.0 }).sum();
         let vol = (self.water - (ice + self.lake_water + self.plant_water + self.soil_water).min(self.water * 0.5)).max(0.0);
         let z = &self.z;
         let level = |sea: &[bool]| {
             let volume = |sl: f32| -> f64 {
-                z.par_iter().with_min_len(4096).zip(&g.area).zip(sea).map(|((&z, &a), &s)| if s { ((sl - z).max(0.0) * LOAD * a) as f64 } else { 0.0 }).sum()
+                z.par_iter().zip(&g.area).zip(sea).fold_chunks(PORTION, || 0f64, |v, ((&z, &a), &s)| v + if s { ((sl - z).max(0.0) * LOAD * a) as f64 } else { 0.0 }).collect::<Vec<_>>().iter().sum()
             };
             let (mut lo, mut hi) = (-12.0f32, 14.0f32);
             for _ in 0..22 {

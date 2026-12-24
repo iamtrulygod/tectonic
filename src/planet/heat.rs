@@ -81,6 +81,7 @@ pub struct Warmth {
     /// Sunlight kept, heat from inside and heat radiated to space by the whole planet, W/m^2.
     pub books: [f32; 3],
 }
+crate::fields!(Warmth { mean, cycle, storms, sea, books });
 /// What lies under the air in each cell of the coarse grid.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Under {

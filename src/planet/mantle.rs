@@ -6,7 +6,7 @@
 //! it, so it does not count as a loss: the heat left through the sea floor while the plate cooled.
 use super::*;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Plume {
     pub pos: V3,
     /// Magma flux when under thin lithosphere, km^3/Myr.
@@ -19,6 +19,7 @@ pub struct Plume {
     pub size: f32,
     pub head_r: f32,
 }
+crate::fields!(Plume { pos, flux, born, life, head, size, head_r });
 
 #[derive(Clone)]
 pub struct Mantle {
@@ -46,6 +47,7 @@ pub struct Mantle {
     /// What the temperatures in 32 bits leave out, degC.
     small: [f64; 2],
 }
+crate::fields!(Mantle { tp, up, lo, u, phi, slab_in, plumes, q_total, q_mantle, h_mantle, q_core, pipe, core, heat, small });
 /// The account of the planet's inside since the start, TW Myr.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Heat {
@@ -56,6 +58,7 @@ pub struct Heat {
     pub due: f64,
     pub lost: f64,
 }
+crate::fields!(Heat { made, hits, due, lost });
 
 /// Heat that warms the mantle and the core by a degree, TW Myr. Rock and iron grow warmer with depth as they are squeezed, so a degree
 /// at the top is 1.27 on average in the mantle and 1.17 in the core. Together 8.2e27 J, close to the 7.2e27 of van Hunen & Moyen (2012).
@@ -146,7 +149,10 @@ impl Sim {
                 let crustal = if col[i].cont() { (0.9 * col[i].hc * rad * g.area[i]) as f64 } else { 0.0 };
                 (a * 1e-9, crustal * 1e-9)
             })
-            .reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
+            .fold_chunks(PORTION, || (0f64, 0f64), |a, b| (a.0 + b.0, a.1 + b.1))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold((0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
         let m = &mut self.mantle;
         // Extra heat carried by melt when the mantle is far above its solidus (heat pipes and
         // intrusions). Set so a hot lid sheds its radiogenic heat near Tp ~1525 C at 4 Ga and

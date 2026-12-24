@@ -56,6 +56,7 @@ pub struct Currents {
     /// Temperature of the water that returns below the last two, C.
     pub(super) below: [f32; 2],
 }
+crate::fields!(Currents { stream, pull, sinks, round, skim, deep, below });
 impl Currents {
     /// Follow the `push` of the wind on the sea (N/m^2) and the `warm`th above it (C). `land` is its share in each cell.
     pub(super) fn follow(&mut self, g: &Grid, e: &Edges, push: &[V3], warm: &[f32], land: &[f32], spin: f32) {

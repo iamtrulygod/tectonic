@@ -50,6 +50,10 @@ pub struct Climate {
     oxic: bool,
     rose: bool,
 }
+crate::fields!(Climate {
+    band, gmst, local, co2, carbon, log_o2, fossil, net_burial, pulse_co2, missed, forcing, solar, inner, kept, lost, outgas, weathering, snowball,
+    whiff, oxic, rose,
+});
 
 impl Climate {
     pub fn new(t: f32) -> Climate {

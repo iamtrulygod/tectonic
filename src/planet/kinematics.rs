@@ -560,7 +560,7 @@ impl Sim {
             let toll = toll.get(k);
             assert_eq!(feet[k].len(), p.loc.len(), "columns came or went since `refresh_feet`");
             let k = k as u16;
-            p.loc.par_iter().zip(p.cols.par_iter_mut()).zip(&feet[k as usize]).enumerate().with_min_len(512).map(|(slot, ((&l, c), foot))| {
+            p.loc.par_iter().zip(p.cols.par_iter_mut()).zip(&feet[k as usize]).enumerate().map(|(slot, ((&l, c), foot))| {
                 let pays = toll.map_or([0.0; 3], |t| t[slot]);
                 let mut sums = [0.0, (c.sed * c.sand * g.area[l as usize]) as f64];
                 let mut owed = [0f32; 4];
@@ -633,13 +633,13 @@ impl Sim {
                 }
                 crust::evolve(c, dt, lith_max);
                 (sums, l, owed)
-            }).fold(Default::default, |mut a: ([f64; 2], Vec<_>), (sums, l, owed)| {
+            }).fold_chunks(PORTION, Default::default, |mut a: ([f64; 2], Vec<_>), (sums, l, owed)| {
                 a.0.iter_mut().zip(sums).for_each(|(a, b)| *a += b);
                 if owed.iter().any(|h| h.abs() > 1e-7) {
                     a.1.push((l, owed));
                 }
                 a
-            }).reduce(Default::default, |mut a, b| {
+            }).collect::<Vec<_>>().into_iter().fold(Default::default(), |mut a: ([f64; 2], Vec<_>), b| {
                 a.0.iter_mut().zip(b.0).for_each(|(a, b)| *a += b);
                 a.1.extend(b.1);
                 a
@@ -670,7 +670,7 @@ impl Sim {
             self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand *= f));
         } else {
             // More sand takes the place of mud, so ground that is all sand already gets none.
-            let all: f64 = self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.sed * g.area[l as usize]) as f64).sum::<f64>()).sum();
+            let all: f64 = self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.sed * g.area[l as usize]) as f64).sum::<f64>()).collect::<Vec<_>>().iter().sum();
             let f = ((due - have) / (all - have).max(1.0)).min(0.5) as f32;
             self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand += (1.0 - c.sand) * f));
         }
@@ -681,7 +681,7 @@ impl Sim {
     }
     /// All sand, km^3.
     pub(crate) fn sand(&self) -> f64 {
-        self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.sand * c.sed * self.g.area[l as usize]) as f64).sum::<f64>()).sum()
+        self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.sand * c.sed * self.g.area[l as usize]) as f64).sum::<f64>()).collect::<Vec<_>>().iter().sum()
     }
 }
 static EMPTY: Col = Col {

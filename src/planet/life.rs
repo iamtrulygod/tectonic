@@ -121,6 +121,7 @@ pub struct Cover {
     /// Share of its water that the ground lacks because it is sandy; negative for clay.
     pub(super) dries: f32,
 }
+crate::fields!(Cover { mats, moss, herb, wood, flowers, dries });
 impl Cover {
     /// This cover with a share `t` of the ground under `o` instead.
     fn mix(&self, o: &Cover, t: f32) -> Cover {

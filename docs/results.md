@@ -24,6 +24,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | A finer finish: the last 100 million years on cells half as wide | 145 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Biomes, the satellite view and the fantasy map | 163 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Rivers dig a volume of ground, and old sand rots | 165 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
+| Planets can be saved, and a seed always gives the same one | 175 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 
 ## Whole histories
 
@@ -41,6 +42,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | A finer finish: the last 100 million years on cells half as wide | – | – | – | – | – | – | – | – | – | – |
 | Biomes, the satellite view and the fantasy map | – | – | – | – | – | – | – | – | – | – |
 | Rivers dig a volume of ground, and old sand rots | 14.2 | 447 | 7 | 30 | 1.09 | 0.82 | 8 | 31 | 64 | 91 |
+| Planets can be saved, and a seed always gives the same one | – | – | – | – | – | – | – | – | – | – |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -94,3 +96,6 @@ Run by hand, because each takes from a minute to hours.
 | | What each kind of land does | Pass |
 | Rivers dig a volume of ground, and old sand rots | Whole history on 240 km cells ends near the Earth | Pass: all 33 quantities in range |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 33 quantities in range |
+
+**Planets can be saved** changes no physics. An opened planet goes on bit for bit as if it had never been closed. A planet on 240 km cells with a finer finish (802 pictures
+and 40 full states) makes a file of 429 MB that opens in 5.6 s.

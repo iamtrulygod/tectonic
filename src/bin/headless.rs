@@ -1,11 +1,13 @@
 //! Runs the planet without a window, prints diagnostics and writes map PNGs.
-//!   headless [--level 5] [--coarse] [--seed 1] [--from -4000] [--to 0] [--every 500] [--png dir] [--events] [--flicker] [--set name=value]
+//!   headless [--level 5] [--coarse] [--seed 1] [--from -4000] [--to 0] [--every 500] [--png dir] [--events] [--flicker] [--set name=value] [--save file.planet]
 use tectonic::params::Params;
 use tectonic::planet::*;
+use tectonic::worker::{Cmd, Worker};
 
 fn main() {
     let mut p = Params { level: 5, ..Default::default() };
     let (mut to, mut every, mut png, mut events, mut flicker, mut threads) = (0.0f64, 250.0f64, None, false, false, 0usize);
+    let mut save = None;
     let a: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
     while i < a.len() {
@@ -18,6 +20,7 @@ fn main() {
             "--every" => every = v.parse().unwrap(),
             "--threads" => threads = v.parse().unwrap(),
             "--png" => png = Some(v),
+            "--save" => save = Some(v),
             // Without the finer finish.
             "--coarse" => {
                 p.finish = false;
@@ -50,9 +53,41 @@ fn main() {
         }
         i += 2;
     }
+    if let Some(file) = save {
+        return keep(p, to as f32, every as f32, file.into());
+    }
     // Run inside the pool: calling into it from outside costs a thread wake-up per parallel loop.
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     pool.install(|| run(p, to, every, png, events, flicker));
+}
+
+/// Compute a planet as the app does, with its whole history, and save it for the app to open.
+fn keep(p: Params, to: f32, every: f32, file: std::path::PathBuf) {
+    let start = std::time::Instant::now();
+    let mut next = p.t_start;
+    let w = Worker::new(p, to, || ());
+    w.send(Cmd::Run(true));
+    let mut asked = false;
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(w.alive(), "the simulation stopped");
+        let mut sh = w.lock();
+        if let Some(s) = sh.news.take() {
+            println!("{s} ({:.0} s)", start.elapsed().as_secs_f32());
+            return;
+        }
+        let Some(t) = sh.live.as_ref().map(|f| f.t) else { continue };
+        drop(sh);
+        w.request_frame();
+        if t >= next {
+            println!("{t:6.0} after {:.0} s", start.elapsed().as_secs_f32());
+            next = t + every;
+        }
+        if t >= to && !asked {
+            asked = true;
+            w.send(Cmd::Save(file.clone()));
+        }
+    }
 }
 
 fn run(p: Params, to: f64, every: f64, png: Option<String>, events: bool, flicker: bool) {

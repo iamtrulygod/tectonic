@@ -318,12 +318,14 @@ impl Frame {
     }
 }
 
+#[derive(Clone, Default)]
 struct Packed {
     lo: f32,
     step: f32,
     wide: Vec<u16>,
     thin: Vec<u8>,
 }
+crate::fields!(Packed { lo, step, wide, thin });
 
 /// A frame quantised to roughly a third of its size.
 pub struct Snap {
@@ -338,8 +340,32 @@ pub struct Snap {
     plumes: Vec<(V3, bool)>,
     o2: f32,
 }
+crate::fields!(Snap { t, f, plate, marks, plates, craters, plumes, o2 } leave { grid });
+
+/// Names of the quantities in a frame, in their order.
+pub fn quantities() -> Vec<String> {
+    // F is repr(usize) and counts up from 0 to NFIELD - 1.
+    (0..NFIELD).map(|k| format!("{:?}", unsafe { std::mem::transmute::<usize, F>(k) })).collect()
+}
 
 impl Snap {
+    /// One to be filled from a file.
+    pub(crate) fn blank(grid: Arc<Grid>) -> Snap {
+        Snap { t: 0.0, grid, f: vec![], plate: vec![], marks: vec![], plates: vec![], craters: vec![], plumes: vec![], o2: 0.0 }
+    }
+    /// Put the quantities of a file, which has them in the order of `names`, in today's order. Those it lacks are 0 everywhere.
+    pub(crate) fn arranged(mut self, names: &[String]) -> Option<Snap> {
+        let n = self.grid.n;
+        if self.f.len() != names.len() || self.plate.len() != n || self.marks.len() != n || self.plate.iter().any(|&k| k as usize >= self.plates.len()) {
+            return None;
+        }
+        let mut have: Vec<Option<Packed>> = self.f.into_iter().map(Some).collect();
+        self.f = quantities().iter().map(|q| {
+            let old = names.iter().position(|x| x == q).and_then(|k| have[k].take());
+            old.unwrap_or(Packed { lo: 0.0, step: 0.0, wide: vec![], thin: vec![0; n] })
+        }).collect();
+        self.f.iter().all(|p| p.wide.len() + p.thin.len() == n).then_some(self)
+    }
     pub fn pack(fr: &Frame) -> Snap {
         let f = fr
             .f

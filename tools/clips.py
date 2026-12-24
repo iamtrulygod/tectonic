@@ -1,6 +1,6 @@
 """Record one-second clips of the app's replay, spread over the planet's history, and measure flicker.
 
-usage: python tools/clips.py OUT_DIR [--exe path] [--level 6] [--seed 1] [--layer Natural] [--frames 20] [--finish 1]
+usage: python tools/clips.py OUT_DIR [--planet file.planet] [--exe path] [--level 6] [--seed 1] [--layer Natural] [--frames 20] [--finish 1]
 A clip covers 40 million years, what the app replays in a second. For each clip this writes a sheet of
 all frames and an animated GIF. Flicker is the share of the map that turns from land to sea or lake, or the
 other way, and is back two frames later. Rivers do not count: they are expected to move. Needs `cargo build --release` first.
@@ -14,11 +14,12 @@ ROOT = Path(__file__).resolve().parent.parent
 read = argparse.ArgumentParser()
 read.add_argument("out", type=Path)
 read.add_argument("--exe", default=str(ROOT / "target/release/tectonic.exe"))
+read.add_argument("--planet", help="a saved planet, which spares computing a new one")
 for key, usual in dict(level="6", seed="1", layer="Natural", frames="20", finish="1").items():
     read.add_argument("--" + key, default=usual)
 opt = vars(read.parse_args())
 out = opt["out"]
-print(f"{opt['exe']}, level {opt['level']}, seed {opt['seed']}", flush=True)
+print(f"{opt['exe']}, " + (opt["planet"] or f"level {opt['level']}, seed {opt['seed']}"), flush=True)
 starts = [-3600, -3100, -2600, -2100, -1600, -1100, -600, -40]
 n = int(opt["frames"])
 times = [[s + 40 * k / (n - 1) for k in range(n)] for s in starts]
@@ -33,8 +34,8 @@ if not all((out / name(c, k)).exists() for c in range(len(starts)) for k in rang
             jobs += ["--shot", name(c, k), "--at", f"{t:.2f}"]
             if len(jobs) == 4:
                 jobs += ["--layer", opt["layer"], "--proj", "mollweide", "--lat", "0", "--lon", "0", "--zoom", "1", "--lines", "off"]
-    subprocess.run([opt["exe"], "--to", "0", "--level", opt["level"], "--seed", opt["seed"], "--size", "1200x760",
-                    *([] if opt["finish"] == "1" else ["--coarse"]), *jobs],
+    which = ["--open", str(Path(opt["planet"]).resolve())] if opt["planet"] else ["--level", opt["level"], "--seed", opt["seed"], *([] if opt["finish"] == "1" else ["--coarse"])]
+    subprocess.run([opt["exe"], "--to", "0", "--size", "1200x760", *which, *jobs],
                    cwd=out, check=True, stdout=subprocess.DEVNULL)
 
 

@@ -351,6 +351,11 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** the shader and the click handler disagreed on where longitude starts.
 - **Test:** `shader_draws_each_place_where_clicks_land`
 
+### An asteroid that was forgotten
+- **Seen:** while writing the files for saved planets. An asteroid dropped just before a full state was kept never struck once history was taken up again from there.
+- **Cause:** what falls in one step strikes in the next, and the state was copied in between without what was on its way.
+- **Test:** `going_back_keeps_earlier_asteroids`
+
 ### The play button was an empty box
 - **Cause:** the font has no such symbol. The test existed and failed, but only the library's tests were being run.
 - **Test:** `every_symbol_in_the_interface_has_a_glyph`
@@ -416,6 +421,12 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `the_grid_menu_tells_the_true_size`
 
 ## Tools and tests
+
+### The same seed gave another planet
+- **Seen:** a planet was to be told from its saved copy bit by bit. Two runs with the same seed already differed, a little at first and in all their continents after some hundred million years.
+- **Cause:** sums over all cells were shared among threads, which add in another order each time. The last digit differs, and plates that weld or split at a limit make it a different history.
+- **Fix:** sums are made in portions of a fixed size and those added in order. One thread and five now give the same planet to the last bit.
+- **Test:** `the_number_of_threads_changes_nothing`
 
 ### The test run that never ended
 - **Seen:** once, the whole quick suite stood still for ten minutes, using no processor time.

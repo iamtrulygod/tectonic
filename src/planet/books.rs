@@ -56,6 +56,7 @@ pub struct Books {
     /// Continental rock gained (negative: lost) in each way since the start, km^3 of felsic crust.
     pub flows: [f64; 7],
 }
+crate::fields!(Books { due, mantle, start, worst, fixed, fixed_abs, seen, flows });
 
 impl Books {
     pub(super) fn flow(&mut self, f: Flow, km3: f32) {
@@ -81,7 +82,9 @@ impl Sim {
                     [s[0] + c.hc as f64 * a, s[1] + c.ho as f64 * a, s[2] + c.sed as f64 * a]
                 })
             })
-            .reduce(|| [0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold([0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
         std::array::from_fn(|k| v[k] * RHO[k])
     }
     pub(crate) fn open_books(&mut self) {
@@ -94,9 +97,10 @@ impl Sim {
             .d
             .par_iter()
             .zip(&self.g.area)
-            .with_min_len(2048)
-            .map(|(d, &a)| [d.hc as f64 * a as f64, d.ho as f64 * a as f64, d.sed as f64 * a as f64])
-            .reduce(|| [0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+            .fold_chunks(PORTION, || [0f64; 3], |s, (d, &a)| [s[0] + d.hc as f64 * a as f64, s[1] + d.ho as f64 * a as f64, s[2] + d.sed as f64 * a as f64])
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold([0.0; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
         std::array::from_fn(|k| v[k] * RHO[k])
     }
     /// Enter the deltas written since the last call. `moved` is the mass shifted by a process that
@@ -168,7 +172,7 @@ impl Sim {
         let have = self.mass();
         let g = self.g.clone();
         // Thin felsic slivers on the seafloor are left alone; continents take up the difference.
-        let cont: f64 = self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).filter(|e| e.1.cont()).map(|(&l, c)| (c.hc * g.area[l as usize]) as f64).sum::<f64>()).sum::<f64>() * RHO[FELSIC];
+        let cont: f64 = self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).filter(|e| e.1.cont()).map(|(&l, c)| (c.hc * g.area[l as usize]) as f64).sum::<f64>()).collect::<Vec<_>>().iter().sum::<f64>() * RHO[FELSIC];
         let base = [cont, have[1], have[2]];
         let mut f = [1f32; 3];
         for k in 0..3 {

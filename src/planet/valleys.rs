@@ -53,6 +53,7 @@ pub struct Valley {
     /// How far ice has dug below the river, km.
     pub scour: f32,
 }
+crate::fields!(Valley { cut, gape, scour });
 impl Valley {
     pub fn of(c: &Col) -> Valley {
         Valley { cut: c.cut.max(0.0), gape: c.gape.clamp(0.0, 1.0), scour: c.scour.max(0.0) }

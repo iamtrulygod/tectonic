@@ -5,7 +5,7 @@
 use super::*;
 use std::f32::consts::PI;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Crater {
     pub name: Option<&'static str>,
     /// Final rim diameter, km.
@@ -19,6 +19,7 @@ pub struct Crater {
     /// Fraction of the original relief not yet eroded or buried.
     pub fresh: f32,
 }
+crate::fields!(Crater { name, d, t, plate, loc, pos, fresh });
 
 /// What one strike did to the rock, for working out what it does next.
 #[derive(Clone, Copy, Debug)]

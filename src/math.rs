@@ -7,6 +7,7 @@ pub struct V3 {
     pub y: f32,
     pub z: f32,
 }
+crate::fields!(V3 { x, y, z });
 pub const fn v3(x: f32, y: f32, z: f32) -> V3 {
     V3 { x, y, z }
 }
@@ -94,6 +95,12 @@ impl Neg for V3 {
 /// Row-major rotation matrix.
 #[derive(Clone, Copy, Debug)]
 pub struct M3(pub [V3; 3]);
+crate::wraps!(M3);
+impl Default for M3 {
+    fn default() -> M3 {
+        M3::ID
+    }
+}
 impl M3 {
     pub const ID: M3 = M3([v3(1., 0., 0.), v3(0., 1., 0.), v3(0., 0., 1.)]);
     #[inline(always)]
@@ -117,6 +124,7 @@ impl M3 {
 /// Unit quaternion (w, x, y, z) in double precision, so 4 Gyr of small rotations stay exact.
 #[derive(Clone, Copy, Debug)]
 pub struct Quat(pub [f64; 4]);
+crate::wraps!(Quat);
 impl Quat {
     pub const ID: Quat = Quat([1., 0., 0., 0.]);
     pub fn from_rotvec(w: [f64; 3]) -> Quat {
@@ -152,6 +160,7 @@ impl Quat {
 /// xoshiro256++ seeded through splitmix64.
 #[derive(Clone, Debug)]
 pub struct Rng([u64; 4]);
+crate::wraps!(Rng);
 impl Rng {
     pub fn new(seed: u64) -> Rng {
         let mut s = seed.wrapping_add(0x9E3779B97F4A7C15);

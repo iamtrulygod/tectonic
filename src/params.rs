@@ -40,6 +40,10 @@ pub struct Params {
     /// How fully life covers the land, 0 (never) to 1.
     pub life: f32,
 }
+crate::fields!(Params {
+    seed, level, finish, t_start, dt_max, tp0, radiogenic, water0, crust0, slab_pull, viscosity, strength, erosion, impact_flux, known_impacts, plumes,
+    outgassing, solar, life,
+});
 
 impl Default for Params {
     fn default() -> Self {

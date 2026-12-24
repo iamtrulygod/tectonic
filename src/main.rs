@@ -2,6 +2,7 @@
 //! Desktop application. Run without arguments, or see `Shot` for scripted screenshots.
 mod app;
 mod charts;
+mod files;
 mod pen;
 mod section;
 

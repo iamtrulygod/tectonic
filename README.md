@@ -40,11 +40,14 @@ leave that out, clear **Finer finish** on the **Planet** tab. The size of the ce
 | See trends | **Charts** tab. Orange dots mark the real Earth today |
 | Find events | **Events** tab, or hover the marks above the timeline. Click one to go there |
 | Drop an asteroid | Choose **Drop asteroid**, set its width, click the planet. History is recomputed from that moment, then the **Events** tab tells what followed |
+| Keep a planet | **Save planet** at the top of the **Planet** tab writes one file with its whole history. Click it in the list below to open it again, look at any moment and carry on |
 | Change the planet | **Planet** tab: heat, water, slab pull, erosion, sunlight, life, impacts, seed, grid size, finer finish |
 
 Changes to an ongoing process can apply to a whole new planet or only from the moment on screen onward.
 
-Pictures and spreadsheets are saved in `Pictures\Tectonic`.
+Pictures and spreadsheets are saved in `Pictures\Tectonic` with the date and time in their names. Planets go to `Saved Games\Tectonic`; one on 240 km cells
+with a finer finish takes 0.4 GB, and each halving of the cells about four times as much. They are only saved when you say so, unless you tick
+**Save automatically while computing**. The same seed and inputs always give the same planet, however many processor cores compute it.
 
 ## Without a window
 
@@ -53,7 +56,7 @@ cargo run --release --bin headless -- --level 5 --seed 1 --every 250 --png out -
 ```
 
 prints a table of the planet's state and writes maps. `--set name=value` changes any input, for example
-`--set erosion=2`. `python tools/calibrate.py` runs four seeds side by side and compares them with Earth.
+`--set erosion=2`. `--save planet.planet` keeps the planet in a file that the app opens too. `python tools/calibrate.py` runs four seeds side by side and compares them with Earth.
 `python tools/clips.py out/clips` records eight one-second clips spread over the history and measures how much
 the map flickers in each.
 
@@ -64,6 +67,7 @@ the map flickers in each.
 | `src/planet/` | The physics, one file per process |
 | `src/grid.rs`, `src/math.rs` | The spherical grid and vector maths |
 | `src/worker.rs`, `src/history.rs` | Background computation, the archive, and rewinding |
+| `src/store.rs`, `src/saved.rs`, `src/files.rs` | Planets in files, and where files go |
 | `src/render.rs`, `src/layers.rs`, `src/sphere.wgsl`, `src/shader.wgsl` | Drawing the layers |
 | `src/biome.rs` | The kinds of country |
 | `src/atlas.rs`, `src/symbols.rs`, `src/pen.rs`, `src/views.wgsl` | The satellite view and the fantasy map |

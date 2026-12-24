@@ -86,6 +86,7 @@ pub struct Air {
     /// Wind with its gusts, m/s.
     gust: Vec<f32>,
 }
+crate::fields!(Air { wind, into, out, wring, gust });
 impl Air {
     /// `storms` is how strongly they mix, m^2/s. `extra` is added to the wind of the belts, m/s, with the part of it that air returning above undoes. `top` is the height of ground
     /// and ice above the sea, km.

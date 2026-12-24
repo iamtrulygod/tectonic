@@ -95,7 +95,14 @@ pub struct Col {
     /// Share of the sediment that is sand.
     pub sand: f32,
 }
+crate::fields!(Col {
+    hc, ho, sed, lith, depl, t_sea, t_crust, t_therm, weak, slab, volc, imp, strain, dent, known, under_sea, under_lake, lake_sum, cut, gape, scour,
+    sand,
+});
 const NF: usize = 22;
+/// Sums over many cells are made in parallel in portions of this size, which are then added in order. Left to share the work as they like, the threads
+/// add in another order each time, the last digit differs, and after some hundred million years so does the planet.
+const PORTION: usize = 4096;
 impl Col {
     #[inline(always)]
     pub fn arr(&self) -> &[f32; NF] {
@@ -196,6 +203,12 @@ pub struct Plate {
     pub loc: Vec<u32>,
     pub cols: Vec<Col>,
 }
+crate::fields!(Plate { id, q, m, w, born, loc, cols } leave { idx });
+impl Default for Plate {
+    fn default() -> Plate {
+        Plate::new(0, 0, 0.0)
+    }
+}
 impl Plate {
     fn new(id: u32, n: usize, t: f32) -> Plate {
         Plate { id, q: Quat::ID, m: M3::ID, w: [0.0; 3], born: t, idx: vec![NONE; n], loc: vec![], cols: vec![] }
@@ -243,8 +256,9 @@ impl Plate {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum EventKind {
+    #[default]
     Impact,
     Lip,
     Rift,
@@ -254,7 +268,24 @@ pub enum EventKind {
     Life,
     Supercontinent,
 }
-#[derive(Clone, Debug)]
+impl EventKind {
+    pub const ALL: [EventKind; 8] = {
+        use EventKind::*;
+        [Impact, Lip, Rift, Subduction, Collision, Climate, Life, Supercontinent]
+    };
+}
+/// Stored as its place in the list above.
+impl crate::store::Store for EventKind {
+    fn put<S>(v: &[S], f: impl Fn(&S) -> &Self + Copy, o: &mut Vec<u8>) {
+        o.extend(v.iter().map(|s| *f(s) as u8));
+    }
+    fn fill<S>(v: &mut [S], f: impl Fn(&mut S) -> &mut Self + Copy, i: &mut crate::store::In) -> Option<()> {
+        let mut own = vec![0u8; v.len()];
+        crate::store::Store::fill(&mut own, |x| x, i)?;
+        v.iter_mut().zip(own).try_for_each(|(s, k)| Some(*f(s) = *EventKind::ALL.get(k as usize)?))
+    }
+}
+#[derive(Clone, Debug, Default)]
 pub struct Event {
     pub t: f32,
     pub kind: EventKind,
@@ -263,6 +294,7 @@ pub struct Event {
     pub after: String,
     pub pos: Option<V3>,
 }
+crate::fields!(Event { t, kind, text, after, pos });
 
 /// Global diagnostics, one record per step.
 #[derive(Clone, Copy, Debug, Default)]
@@ -319,6 +351,11 @@ pub struct Stat {
     /// Share of the continents under lakes.
     pub lakes: f32,
 }
+crate::fields!(Stat {
+    t, tp, q_total, made, q_core, plates, v_rms, cont_area, crust_vol, land, sea_level, water, from_space, to_space, temp, co2, o2, fossil, net_burial,
+    ice, seafloor_age, ridge_rate, subduct_rate, volcanism, erosion, supercont, impact_energy, land_elev, ocean_depth, rain, forest, green, runoff,
+    ice_gain, calved, sed_flux, sol_flux, inland, flooded, lakes,
+});
 
 pub const B_NONE: u8 = 0;
 pub const B_RIDGE: u8 = 1;
@@ -344,6 +381,7 @@ pub struct Season {
     /// Push of the wind on the sea on the coarse grid, N/m^2.
     push: Vec<V3>,
 }
+crate::fields!(Season { air, vapour, rain, evap, need, spare, damp, push });
 
 #[derive(Clone)]
 pub struct Sim {
@@ -504,6 +542,14 @@ pub struct Sim {
     /// Seconds spent in each phase, for profiling.
     pub prof: [f64; 10],
 }
+crate::fields!(Sim {
+    p, t, dt, steps, rng, plates, next_id, polarity, over, own, col, z, btype, conv, overriding, vel, fcell, drag, mantle, clim, sea_level, water,
+    deep_water, from_space, to_space, temp, precip, evap, spare, damp, banks, plain, lake_evap, rain_closure, seasons, swing, air, press, warmth, snow,
+    melt, ice_gain, ice_melt, calved, wind, cover, felled, life_stage, ice, discharge, lake, gorge, valley, fjord, swamp, delta, coal, ice_age,
+    soft_sand, sand_flux, ice_wear, blur, lake_water, plant_water, soil_water, sea, shelter, summer_flow, runoff, sed_flux, sol_flux, inland, flow,
+    erosion, heat, veg, craters, known_done, pending_impacts, impacts_total, events, stats, books, area_new, area_sub, volc_total, impact_energy,
+    super_state, super_avg, last_reorg,
+} leave { g, cg, c2f, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
 
 pub const PROF: [&str; 10] =
     ["forces", "remap", "boundary", "mantle", "magma", "isostasy", "climate", "surface", "apply", "reorg"];
@@ -539,6 +585,24 @@ impl Sim {
         };
         s.init_world();
         s
+    }
+
+    /// A planet read from a file, with what the file leaves out worked out anew. `None` if its parts do not fit together.
+    pub(crate) fn restored(mut self) -> Option<Sim> {
+        let n = self.g.n;
+        for p in &mut self.plates {
+            p.idx = vec![NONE; n];
+            for (s, &l) in p.loc.iter().enumerate() {
+                *p.idx.get_mut(l as usize)? = s as u32;
+            }
+        }
+        let whole = self.plates.iter().all(|p| p.loc.len() == p.cols.len()) && self.own.iter().all(|&k| (k as usize) < self.plates.len());
+        let sizes = [self.own.len(), self.col.len(), self.z.len(), self.temp.len(), self.sea.len(), self.flow.len()];
+        if !whole || sizes.iter().any(|&l| l != n) {
+            return None;
+        }
+        self.refresh_feet();
+        Some(self)
     }
 
     /// Hadean starting point: a mostly mafic lid with scattered felsic nuclei, broken into plates.
@@ -596,6 +660,8 @@ impl Sim {
         self.plates
             .par_iter()
             .map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.hc * g.area[l as usize]) as f64).sum::<f64>())
+            .collect::<Vec<_>>()
+            .iter()
             .sum()
     }
 
@@ -658,7 +724,7 @@ impl Sim {
         let (col, z, sl, t) = (&self.col, &self.z, self.sea_level, self.t as f32);
         let a = (0..g.n)
             .into_par_iter()
-            .fold(A::default, |mut a, i| {
+            .fold_chunks(PORTION, A::default, |mut a, i| {
                 let w = g.area[i] as f64;
                 if col[i].cont() {
                     a.cont += w;
@@ -684,7 +750,9 @@ impl Sim {
                 a.v2 += w * (self.vel[i].dot(self.vel[i]) as f64);
                 a
             })
-            .reduce(A::default, |a, b| A {
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold(A::default(), |a, b| A {
                 cont: a.cont + b.cont, land: a.land + b.land, ice: a.ice + b.ice, v2: a.v2 + b.v2,
                 ocean: a.ocean + b.ocean, age: a.age + b.age, ero: a.ero + b.ero, hl: a.hl + b.hl, dep: a.dep + b.dep, rain: a.rain + b.rain, wood: a.wood + b.wood, green: a.green + b.green, wet: a.wet + b.wet, lake: a.lake + b.lake,
             });

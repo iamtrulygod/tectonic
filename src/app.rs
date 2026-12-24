@@ -1,5 +1,5 @@
 //! The window: globe or map in the middle, layers on the left, data on the right, time below.
-use crate::{charts, pen, section};
+use crate::{charts, files, pen, section};
 use eframe::egui::*;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use tectonic::planet::valleys::is_canyon;
 use tectonic::planet::{crater_km, energy, finer, Event, EventKind};
 use tectonic::history::Frame;
 use tectonic::playback::Playback;
+use tectonic::saved;
 use tectonic::render::{self, Overlays, Painter, Pictures, Projection, Scene, View};
 use tectonic::symbols::{symbols, Symbol};
 use tectonic::worker::*;
@@ -93,11 +94,19 @@ pub struct App {
     note: Option<(String, Instant)>,
     shot: Option<Shot>,
     saved: Arc<Mutex<Option<String>>>,
+    /// Save the planet now and then while it is computed. Off unless asked for: planets on fine grids take gigabytes.
+    auto: bool,
+    /// Planets in files, and when that was last looked up.
+    shelf: Vec<saved::Entry>,
+    looked: Option<Instant>,
+    /// The file that was clicked once although the planet on screen is not saved.
+    sure: Option<std::path::PathBuf>,
 }
 
 /// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5] [--coarse]
 /// [--seed 1] [--layer Plates] [--proj globe|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
-/// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]`
+/// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]
+/// [--open file.planet] [--autosave]`
 /// Several pictures can be taken from one run by separating their settings with `--next`. Without `--shot` the window stays open, for use as usual.
 #[derive(Clone)]
 pub struct Shot {
@@ -108,6 +117,8 @@ pub struct Shot {
     wait: u32,
     k: usize,
     hit: f32,
+    /// A planet from a file, instead of a new one.
+    open: Option<std::path::PathBuf>,
     timing: (Option<Instant>, u32),
 }
 #[derive(Clone, Default)]
@@ -122,7 +133,7 @@ impl Shot {
             return None;
         }
         let mut s = Shot {
-            size: [1500.0, 920.0], params: Params { level: 5, ..Default::default() }, to: 0.0, jobs: vec![Job::default()], wait: 0, k: 0, hit: 0.0,
+            size: [1500.0, 920.0], params: Params { level: 5, ..Default::default() }, to: 0.0, jobs: vec![Job::default()], wait: 0, k: 0, hit: 0.0, open: None,
             timing: (None, 0),
         };
         let mut i = 0;
@@ -139,6 +150,7 @@ impl Shot {
                 "level" => s.params.level = v.parse().unwrap_or(5),
                 "seed" => s.params.seed = v.parse().unwrap_or(1),
                 "coarse" => s.params.finish = false,
+                "open" => s.open = Some(v.into()),
                 "hit" => s.hit = v.parse().unwrap_or(0.0),
                 "size" => {
                     if let Some((w, h)) = v.split_once('x') {
@@ -174,6 +186,10 @@ impl App {
         let used = shot.as_ref().map_or(Params::default(), |s| s.params.clone());
         let until = shot.as_ref().map_or(0.0, |s| s.to);
         let w = Worker::new(used.clone(), until, move || ctx.request_repaint());
+        if let Some(path) = shot.as_ref().and_then(|s| s.open.clone()) {
+            w.send(Cmd::Run(false));
+            w.send(Cmd::Open(path));
+        }
         let (shot, open) = match shot { Some(s) if s.jobs[0].path.is_empty() => (None, s.jobs[0].set.clone()), s => (s, vec![]) };
         let mut app = App {
             w, work: None, pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
@@ -183,6 +199,7 @@ impl App {
             show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, clouds: true },
             arrows: false, winds: false, craters: true, plumes: false, tool: Tool::Inspect, impactor: 12.0, pick: None, section: false, azimuth: 90.0, length: 12000.0,
             tab: Tab::Charts, kinds: [true; 8], story: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
+            auto: false, shelf: vec![], looked: None, sure: None,
         };
         app.set(&open);
         app
@@ -294,12 +311,35 @@ impl App {
         self.frame = None;
         // Until history has been rebuilt to this moment, `advance` shows it catching up.
     }
+    /// Ask for automatic saves of the planet in use, or for none.
+    fn save_on_the_way(&mut self) {
+        let file = self.auto.then(|| files::planet(&files::planets(), &self.used, None));
+        self.w.send(Cmd::Auto(file));
+    }
+    /// Take over a planet that has just been read from a file.
+    fn opened(&mut self) {
+        let Some(i) = self.w.lock().opened.take() else { return };
+        self.time = Playback { t: i.t, rate: self.time.rate, playing: false, running: false, ..Playback::new(i.p.t_start, i.until) };
+        (self.edit, self.used) = (i.p.clone(), i.p);
+        self.near.clear();
+        (self.frame, self.pick, self.work, self.sure) = (None, None, None, None);
+        (self.story, self.struck) = (None, None);
+        if self.auto {
+            self.save_on_the_way();
+        }
+        if let Some(s) = &mut self.shot {
+            (s.to, s.open) = (s.to.min(self.time.t), None);
+        }
+    }
     fn restart(&mut self) {
         self.used = self.edit.clone();
         self.time = Playback { rate: self.time.rate, ..Playback::new(self.used.t_start, self.time.until.min(0.0)) };
         *self.w.lock() = Shared::default();
         self.w.send(Cmd::Until(self.time.until));
         self.w.send(Cmd::Reset(self.used.clone()));
+        if self.auto {
+            self.save_on_the_way();
+        }
         self.w.send(Cmd::Run(true));
         self.near.clear();
         self.frame = None;
@@ -443,11 +483,14 @@ impl App {
             }
             ui.add(Slider::new(&mut self.time.rate, 2.0..=400.0).logarithmic(true).suffix(" Myr/s").text("Replay speed").max_decimals(0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (rate, ms) = {
+                let (rate, ms, busy) = {
                     let s = self.w.lock();
-                    (s.myr_per_s, s.ms_per_step)
+                    (s.myr_per_s, s.ms_per_step, s.busy)
                 };
-                if !self.w.alive() {
+                if let Some((what, x)) = busy.filter(|_| self.w.alive()) {
+                    ui.add(ProgressBar::new(x).desired_width(150.0).show_percentage());
+                    ui.label(what);
+                } else if !self.w.alive() {
                     ui.colored_label(Color32::from_rgb(0xeb, 0x62, 0x63), "The simulation stopped unexpectedly. Start a new planet to continue.");
                 } else if head >= self.time.until {
                     if ui.button("Continue 250 Myr into the future").clicked() {
@@ -578,7 +621,7 @@ impl App {
                     self.go(t);
                 }
                 if let Some(text) = text {
-                    let path = out_path(&format!("history-seed{}.csv", self.used.seed));
+                    let path = files::picture(&format!("history-seed{}", self.used.seed), "csv");
                     let r = std::fs::write(&path, text);
                     self.say(match r {
                         Ok(_) => format!("Saved {}", path.display()),
@@ -746,8 +789,68 @@ impl App {
         }
     }
 
+    /// Planets in files: this one, and those saved before.
+    fn shelf(&mut self, ui: &mut Ui) {
+        let (busy, safe, head) = {
+            let sh = self.w.lock();
+            (sh.busy.is_some(), sh.safe, sh.live.as_ref().map_or(self.used.t_start, |f| f.t))
+        };
+        if !busy && self.looked.is_none_or(|t| t.elapsed().as_secs() >= 3) {
+            (self.shelf, self.looked) = (saved::list(&files::planets()), Some(Instant::now()));
+        }
+        ui.label(RichText::new("Saved planets").strong());
+        ui.horizontal(|ui| {
+            let b = ui.add_enabled(!busy && head > self.used.t_start, Button::new("Save planet")).on_hover_text("Its whole history goes into one file, so it can be replayed, changed and carried on later. Computing waits meanwhile.");
+            if b.clicked() {
+                self.w.send(Cmd::Save(files::planet(&files::planets(), &self.used, Some(head))));
+                self.looked = None;
+            }
+            if ui.button("Show folder").clicked() {
+                files::show(&files::planets());
+            }
+        });
+        let tip = "Every ten minutes or more, and once at the end, to one file that is written anew each time. A planet on a fine grid can take several gigabytes.";
+        if ui.checkbox(&mut self.auto, "Save automatically while computing").on_hover_text(tip).changed() {
+            self.save_on_the_way();
+        }
+        let mut open = None;
+        ScrollArea::vertical().id_salt("shelf").max_height(170.0).show(ui, |ui| {
+            for e in &self.shelf {
+                let name = e.path.file_stem().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+                ui.horizontal(|ui| {
+                    // A planet that took all night should not be lost to a slip of the mouse.
+                    let lost = safe != Some(head) && head - self.used.t_start > 500.0;
+                    let ask = self.sure.as_ref() == Some(&e.path);
+                    let b = if ask { Button::new("Really?").fill(COLLIDE.gamma_multiply(0.5)) } else { Button::new("Open") };
+                    let b = ui.add_enabled(!busy, b).on_hover_text(if ask { "The planet on screen is not saved and will be lost." } else { "It takes the place of the planet on screen." });
+                    if b.clicked() {
+                        if lost && !ask {
+                            self.sure = Some(e.path.clone());
+                        } else {
+                            open = Some(e.path.clone());
+                        }
+                    }
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.add(Label::new(RichText::new(name).small()).truncate());
+                        ui.label(RichText::new(format!("up to {}, {}, {}", when(e.info.t), saved::size(e.size), files::ago(e.when))).small().weak());
+                    });
+                });
+            }
+            if self.shelf.is_empty() {
+                ui.label(RichText::new("None yet.").small().weak());
+            }
+        });
+        if let Some(path) = open {
+            self.sure = None;
+            self.w.send(Cmd::Open(path));
+        }
+        ui.separator();
+    }
+
     fn planet(&mut self, ui: &mut Ui) {
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            self.shelf(ui);
             let d = Params::default();
             let e = &mut self.edit;
             ui.label(RichText::new("Starting conditions").strong());
@@ -902,7 +1005,7 @@ impl App {
             p.text(pos2(rect.center().x, rect.top() + 72.0), Align2::CENTER_TOP, s, FontId::proportional(15.0), COLLIDE);
         }
         if let Some((s, at)) = &self.note {
-            if at.elapsed().as_secs_f32() < 5.0 {
+            if at.elapsed().as_secs_f32() < 6.0 {
                 p.text(pos2(rect.center().x, rect.bottom() - 46.0), Align2::CENTER_BOTTOM, s, FontId::proportional(14.0), ui.visuals().strong_text_color());
                 ui.ctx().request_repaint_after_secs(0.5);
             }
@@ -937,7 +1040,7 @@ impl App {
             ui.selectable_value(&mut self.tool, Tool::Impact, "Drop asteroid").on_hover_text("Click the planet to strike it at the time shown");
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Save picture").clicked() {
-                    let path = out_path(&format!("tectonic-{}.png", when(self.time.t).replace([' ', '.'], "-")));
+                    let path = files::picture(&format!("tectonic-{}", when(self.time.t).replace([' ', '.'], "-")), "png");
                     capture(ui.ctx(), path.display().to_string(), self.saved.clone());
                 }
             });
@@ -1080,6 +1183,10 @@ impl App {
                 }
                 "pick" => self.pick = v.split_once(',').map(|(a, b)| V3::from_lat_lon(num(a), num(b))),
                 "play" => (self.time.playing, self.time.rate) = (true, num(v)),
+                "autosave" => {
+                    self.auto = v != "off";
+                    self.save_on_the_way();
+                }
                 o => eprintln!("unknown option {o}"),
             }
         }
@@ -1088,7 +1195,7 @@ impl App {
     fn script(&mut self, ctx: &Context) {
         let head = self.head();
         let Some(s) = &mut self.shot else { return };
-        if head < s.to || self.frame.is_none() {
+        if head < s.to || s.open.is_some() || self.frame.is_none() {
             s.wait = 0;
             return;
         }
@@ -1140,12 +1247,18 @@ type Painter2 = eframe::egui::Painter;
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.opened();
         self.advance();
         self.tell();
         self.finish(&ctx);
         self.script(&ctx);
         if let Some(s) = self.saved.lock().unwrap().take_if(|_| self.shot.is_none()) {
             self.note = Some((s, Instant::now()));
+        }
+        let news = self.w.lock().news.take();
+        if let Some(s) = news {
+            eprintln!("{s}");
+            (self.note, self.looked) = (Some((s, Instant::now())), None);
         }
         if !ctx.egui_wants_keyboard_input() {
             let (sp, l, r) = ctx.input(|i| (i.key_pressed(Key::Space), i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
@@ -1259,13 +1372,6 @@ fn glyph(p: &Painter2, c: Pos2, k: EventKind, r: f32, col: Color32) {
     }
 }
 
-/// Pictures and tables go to the user's Pictures folder, or beside the program without one.
-fn out_path(name: &str) -> std::path::PathBuf {
-    let home = std::env::var_os("USERPROFILE").or(std::env::var_os("HOME")).map(std::path::PathBuf::from);
-    let dir = home.map(|h| h.join("Pictures")).filter(|d| d.is_dir()).unwrap_or(".".into()).join("Tectonic");
-    let _ = std::fs::create_dir_all(&dir);
-    dir.join(name)
-}
 fn capture(ctx: &Context, path: String, saved: Arc<Mutex<Option<String>>>) {
     let c = ctx.clone();
     ctx.request_screenshot(move |img| {
