@@ -17,7 +17,7 @@ Numbers marked **tuned** were adjusted so the finished planet resembles today's 
 | 3 | Cool and stir the mantle; launch plumes | `mantle.rs` |
 | 4 | Make and rework crust; float it; pour in the ocean | `crust.rs` |
 | 5 | Sunlight on the ground; temperature; carbon, oxygen; winds; currents; water cycle; life | `shine.rs`, `heat.rs`, `currents.rs`, `climate.rs`, `carbon.rs`, `winds.rs`, `water.rs`, `life.rs` |
-| 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `hollows.rs`, `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs` |
+| 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `hollows.rs`, `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs`, `dig.rs` |
 | 7 | Impacts and what follows them | `impacts.rs`, `aftermath.rs`, `tsunami.rs` |
 | 8 | Every 5 Myr: rifting, new trenches, welding of stalled plates | `reorg.rs` |
 
@@ -556,8 +556,12 @@ Peat turns to coal only where the ground sinks and [mud buries it](https://repos
 Sediment is worn rock of every grain size, but only sand behaves differently at the scale of a cell (`sand.rs`). Each cell keeps the share of its
 sediment that is sand. The rest is mud: silt and clay travel and settle together.
 
-- **Where it comes from.** Continental rock yields 25% sand where it is cold or dry and 14% where it is warm and wet, because feldspar rots to clay.
+- **Where it comes from.** Continental rock yields 25% sand where it is cold or dry and half of that where it is warm and wet, because feldspar rots to clay and only quartz stays.
   Both are **tuned** to the sand in real rivers, [3.7 of 18.5 Gt a year](https://par.nsf.gov/biblio/10373247-spatial-trends-drivers-bedload-suspended-sediment-fluxes-global-rivers). Basalt yields none.
+- **What rots later.** The feldspar in old sediment turns to clay as well, whenever a warm and wet land wears it down again. On the plains of the
+  [Orinoco](https://www.usgs.gov/publications/controls-composition-fluvial-sands-a-tropical-weathering-environment-sands-orinoco) this leaves pure quartz sand.
+  One number for the whole planet (`soft_sand`) keeps account of how much can still rot: fresh rock adds to it, rot takes from it. In the end 27–32% of all sand is not quartz; in real sandstones
+  [about a third](https://www.sfu.ca/earth-sciences/courses/ugrad/webpages/302OLD/TheoryLecture3-SstPetrology.pdf) is not. When old sand never rotted, rivers carried 26–28% sand and the ground held 40–44%.
 - **Where it goes.** Rivers drop it twice as readily as mud and the sea three times (assumed), so it stays on land and shelves while mud goes on
   to the deep sea. Strikes and tsunamis carry it along with the mud they move. Tests check that none
   appears or goes missing on any of these ways.
@@ -594,6 +598,14 @@ divided by how often the rotated columns read it, so every tonne arrives exactly
 rock than it holds borrows from its neighbours, and so does one that cannot hold what it is given. What remains is
 rounding error, about one part in 100 million per step. It is measured and removed. Sand has its own account within the sediment. Ground that is given more
 sand than it has room for passes it to its neighbours and gets mud for it.
+
+**Wear is paid for by the columns themselves** (`dig.rs`). How much a cell loses to rivers, slopes, waves and ice is worked out on the map, but the ground
+belongs to the columns, which never line up with the cells. So the cell asks for a volume, and all its columns on dry land are lowered by the same depth to
+supply it. One that runs out of sediment lies bare and the others make up for it. If too little is left, rock goes instead. The river is told what mix of
+sand and mud it got before it sets out. Nor does sediment cross the coast on its way back: what settles on land goes to columns on land, and what settles in the
+sea goes to the sea floor. Without that, 1–2% of what settled on land ended up under the sea. The averages of whole planets do not notice.
+
+Left out: each column's sediment is one well-mixed pile, while real rivers dig the youngest layer first.
 
 ## Impacts
 
@@ -734,7 +746,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 5.9–6.4 |
 | [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.8–1.1 |
 | Sand in what rivers bring to the sea, % (today) | 20 | 21–23 |
-| [Sandstone](https://hyperphysics.gsu.edu/hbase/Geophys/sedime.html) in the ground, and in all sediment, % (today) | 30 and 13 | 31–34 and 18–19 sand |
+| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 32–36 and 19–21 sand |
 | Water in plants, km³ (today) | 484 above ground | 760–940 |
 | Water in soil, thousand km³ (today) | 16.5 † | 14–18 |
 

@@ -209,8 +209,8 @@ fn run(p: Params, to: f64, every: f64, png: Option<String>, events: bool, flicke
         100.0 * on.iter().map(|&i| s.col[i].sand * w(i)).sum::<f32>() / on.iter().map(|&i| w(i)).sum::<f32>().max(1.0)
     };
     let (thick, below) = (|i: usize| s.col[i].sed * s.g.area[i], |i: usize| s.sea_level - s.z[i]);
-    println!("sand: {:.0}% of what rivers bring to the sea, {:.0}% of the ground, {:.0}% of all sediment; {:.0}% on land, {:.0}% on shelves, {:.0}% below 3 km of water", s.sand_flux * 100.0,
-        sandy(&land, &|i| s.g.area[i]), sandy(&|_| true, &thick), sandy(&land, &thick), sandy(&|i| s.sea[i] && below(i) < 0.4, &thick), sandy(&|i| s.sea[i] && below(i) > 3.0, &thick));
+    println!("sand: {:.0}% of what rivers bring to the sea, {:.0}% of the ground, {:.0}% of all sediment; {:.0}% on land, {:.0}% on shelves, {:.0}% below 3 km of water; {:.0}% of it is not quartz", s.sand_flux * 100.0,
+        sandy(&land, &|i| s.g.area[i]), sandy(&|_| true, &thick), sandy(&land, &thick), sandy(&|i| s.sea[i] && below(i) < 0.4, &thick), sandy(&|i| s.sea[i] && below(i) > 3.0, &thick), s.soft_sand * 100.0);
     println!("crust budget, km3/yr: {}", books::FLOWS.join(", "));
     budget.iter().for_each(|b| println!("{b}"));
     let tot: f64 = s.prof.iter().sum();

@@ -310,6 +310,29 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Lesson:** the first repair spread the correction over all muddy ground, which conserved every tonne and passed the test. Someone asked whether that was the best fix. It was not: sand from one coast would have turned up on the other side of the planet.
   A right total can hide wrong places here too.
 
+### Rivers that dug up the sea floor
+- **Seen:** nobody saw it. Someone asked why a river takes sand and mud by the map's label when the ground it digs in has another mix, and then whether a
+  repair that balanced the books was also realistic.
+- **Cause:** the map splits what a cell loses among the columns around it by how near they are. Near a coast some of them are under the sea, and some have no sediment. So 1–3% of
+  what rivers dug up came from the sea floor, and ground without sediment lost rock instead, another 2–3%, for mud that a river had taken.
+- **Wrong turn 1:** taking the same percentage of each column's sediment made every sum come out right and passed every test of sand and rock. But the thickest sediment lies under
+  the sea, so 7–10% then came from there.
+- **Wrong turn 2:** the right rule went in together with two others: sand that rots, and sediment that stays on its side of the coast. Planets came out as before, so those two
+  were taken out again as useless. The planets then had a quarter more sand. The rot had been making up for it.
+- **Wrong turn 3:** land also seemed to come and go more often within a single step, 0.8% of the planet instead of 0.5% on four planets each. But that number follows how much land a
+  planet has (correlation −0.8 over 28 planets), and four planets differ by chance. Twelve planets, each copied and
+  taken on for 300 million years under both rules, showed no difference on the map once the coasts had settled.
+- **Fix:** the river asks for a volume, and all dry ground in the cell is lowered by the same depth to supply it. Both other rules are back.
+- **Tests:** `rivers_dig_dry_ground_and_only_what_is_there`, `whoever_runs_out_leaves_the_rest_to_the_others`, `sand_is_only_moved_and_the_deep_sea_gets_little`
+- **Lesson:** a rule can conserve everything and still describe a world that does not exist. And "no difference" for three changes together does not mean that each makes none:
+  they can cancel. Switch them on and off one at a time, on copies of the same planet where that is possible. The quick tests saw none of this.
+
+### A target that nobody had measured
+- **Seen:** planets seemed to hold half as much sand again as the Earth: 19–20% of all sediment instead of 13%.
+- **Cause:** the page that the notes gave as their source has no such number. An encyclopedia has it, as the result of a calculation. Geologists put sandstone at about 25%.
+- **Fix:** the notes give both figures and where they come from.
+- **Lesson:** open the source before mending the model.
+
 ## Pictures and replay
 
 ### Lakes pulsed four times a second

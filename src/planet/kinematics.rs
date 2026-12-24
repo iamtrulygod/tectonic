@@ -160,12 +160,6 @@ impl Sim {
         self.refresh_feet();
     }
 
-    /// Work out where the plates' columns stand on the map. Needed whenever plates have moved or columns have come or gone.
-    pub(crate) fn refresh_feet(&mut self) {
-        let (g, plates) = (&self.g, &self.plates);
-        self.feet = plates.par_iter().map(|p| p.loc.par_iter().with_min_len(1024).map(|&l| g.bary(p.m.mul(g.pos[l as usize]))).collect()).collect();
-    }
-
     /// Put a new column under uncovered cell `i` and account for where its rock came from.
     fn place(&mut self, i: usize, p: usize, mut c: Col, gap: Gap, claim: &[u16]) {
         let g = self.g.clone();
@@ -470,31 +464,44 @@ impl Sim {
     /// Each column reads a weighted mean of the cells around it, see `apply`. Added up, a cell may be
     /// read a little more or less than its own area, much more at plate edges, where hidden columns
     /// read it too. Dividing its rock by the total of those readings makes the transfer exact.
-    fn share_out(&mut self) {
+    ///
+    /// Sediment does not cross the coast: what settles on land goes to columns on land, what settles in the sea to the sea floor.
+    /// Returns the cells for which that is not possible, because hardly any column on their side reads them.
+    fn share_out(&mut self) -> Vec<bool> {
         let g = self.g.clone();
-        let (own, feet) = (&self.own, &self.feet);
-        let read = self
-            .plates
-            .par_iter()
-            .enumerate()
-            .map(|(k, p)| {
-                let mut sum = vec![0f64; g.n];
-                for (&l, (id, w)) in p.loc.iter().zip(&feet[k]) {
-                    let mine = |q: usize| own[id[q] as usize] == k as u16;
-                    let s: f32 = (0..3).filter(|&q| mine(q)).map(|q| w[q]).sum();
-                    if s > 1e-3 {
-                        (0..3).filter(|&q| mine(q)).for_each(|q| sum[id[q] as usize] += (w[q] / s * g.area[l as usize]) as f64);
+        let (own, sea, plates, feet) = (&self.own, &self.sea, &self.plates, &self.feet);
+        // Areas for which each cell is read, given the weight that a column with this home puts on it.
+        let readings = |of: &(dyn Fn(usize, &dig::Foot, usize) -> [[f32; 3]; 2] + Sync)| -> Vec<[f64; 2]> {
+            let parts: Vec<Vec<[f64; 2]>> = plates.par_iter().zip(feet).enumerate().map(|(k, (p, f))| {
+                let mut sum = vec![[0f64; 2]; g.n];
+                for (&l, foot) in p.loc.iter().zip(f) {
+                    let Some(home) = dig::home(own, k as u16, foot) else { continue };
+                    let (w, a) = (of(k, foot, home), g.area[l as usize]);
+                    for q in 0..3 {
+                        let x = &mut sum[foot.0[q] as usize];
+                        (x[0], x[1]) = (x[0] + (w[0][q] * a) as f64, x[1] + (w[1][q] * a) as f64);
                     }
                 }
                 sum
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .reduce(|mut a, b| {
-                a.iter_mut().zip(&b).for_each(|(x, y)| *x += y);
+            }).collect();
+            parts.into_iter().reduce(|mut a, b| {
+                a.iter_mut().zip(&b).for_each(|(x, y)| (x[0], x[1]) = (x[0] + y[0], x[1] + y[1]));
                 a
-            })
-            .unwrap_or_default();
+            }).unwrap_or_default()
+        };
+        // Weights of the cells of plate `k` that pass `may`, adding up to one.
+        let part = |k: usize, foot: &dig::Foot, may: &dyn Fn(usize) -> bool| -> [f32; 3] {
+            let w: [f32; 3] = std::array::from_fn(|q| if own[foot.0[q] as usize] == k as u16 && may(foot.0[q] as usize) { foot.1[q] } else { 0.0 });
+            let all: f32 = w.iter().sum();
+            if all > 1e-3 { w.map(|w| w / all) } else { [0.0; 3] }
+        };
+        let both = readings(&|k, foot, home| [part(k, foot, &|_| true), std::array::from_fn(|q| {
+            let i = foot.0[q] as usize;
+            if own[i] == k as u16 && sea[i] == sea[home] { foot.1[q] } else { 0.0 }
+        })]);
+        let open: Vec<bool> = (0..g.n).map(|i| both[i][1] < 0.25 * g.area[i] as f64).collect();
+        let settled: Vec<f64> = readings(&|k, foot, home| [part(k, foot, &|i| open[i] || sea[i] == sea[home]), [0.0; 3]]).iter().map(|x| x[0]).collect();
+        let read: Vec<f64> = both.iter().map(|x| x[0]).collect();
         // A cell that hardly anyone reads passes its rock to neighbours that are read.
         let share = |i: usize| read[i] / g.area[i] as f64;
         for i in (0..g.n).filter(|&i| share(i) < 0.25) {
@@ -518,17 +525,28 @@ impl Sim {
         self.d.par_iter_mut().with_min_len(2048).enumerate().for_each(|(i, d)| {
             if read[i] > 0.0 {
                 let f = (g.area[i] as f64 / read[i]) as f32;
-                (d.hc, d.juv, d.ho, d.sed, d.grit) = (d.hc * f, d.juv * f, d.ho * f, d.sed * f, d.grit * f);
+                (d.hc, d.juv, d.ho) = (d.hc * f, d.juv * f, d.ho * f);
+            }
+            if settled[i] > 0.0 {
+                let f = (g.area[i] as f64 / settled[i]) as f32;
+                (d.sed, d.grit) = (d.sed * f, d.grit * f);
             }
         });
+        open
     }
 
     /// Pull this step's changes back onto the plate rasters and age the lithosphere.
     pub(crate) fn apply(&mut self) {
         let g = self.g.clone();
         let sand = self.sand_due();
-        self.share_out();
-        // The sand in what comes and goes, km. It leaves with the share that the ground has on the map, which need not be that of each column.
+        // Each column pays for the wear itself. Only what else comes and goes is shared out.
+        let (dug, toll) = (std::mem::take(&mut self.dug), std::mem::take(&mut self.toll));
+        for ((d, c), x) in self.d.iter_mut().zip(&self.col).zip(&dug) {
+            (d.sed, d.hc, d.ho) = (d.sed + x.sed, d.hc + x.hc, d.ho + x.ho);
+            d.grit += x.sed * (x.sand - c.sand);
+        }
+        let open = self.share_out();
+        // The sand in it, km. What leaves does so with the share that the ground has on the map, which need not be that of each column.
         let grit: Vec<f32> = self.d.iter().zip(&self.col).map(|(d, c)| d.sed * c.sand + d.grit).collect();
         let (own, d, dt, t, tp) = (&self.own, &self.d, self.dt, self.t as f32, self.mantle.tp);
         let phi_new = crust::depletion(tp);
@@ -539,24 +557,32 @@ impl Sim {
         // Per plate: sediment asked for beyond what was there and the sand there was, km^3, and columns that ran out of rock or
         // cannot hold their sand.
         let ran_out: Vec<([f64; 2], Vec<(u32, [f32; 4])>)> = self.plates.par_iter_mut().enumerate().map(|(k, p)| {
-            let at = &feet[k];
-            assert_eq!(at.len(), p.loc.len(), "columns came or went since `refresh_feet`");
+            let toll = toll.get(k);
+            assert_eq!(feet[k].len(), p.loc.len(), "columns came or went since `refresh_feet`");
             let k = k as u16;
-            p.loc.par_iter().zip(p.cols.par_iter_mut()).zip(at).with_min_len(512).map(|((&l, c), (id, w))| {
+            p.loc.par_iter().zip(p.cols.par_iter_mut()).zip(&feet[k as usize]).enumerate().with_min_len(512).map(|(slot, ((&l, c), foot))| {
+                let pays = toll.map_or([0.0; 3], |t| t[slot]);
                 let mut sums = [0.0, (c.sed * c.sand * g.area[l as usize]) as f64];
                 let mut owed = [0f32; 4];
+                let (id, w) = foot;
                 let mut e = Delta::default();
-                let (mut s, mut sand) = (0.0, 0.0);
+                // Weights of its cells, of those whose sediment it takes, and that sediment and its sand.
+                let (mut s, mut side, mut sed, mut sand) = (0.0, 0.0, 0.0, 0.0);
+                let home = dig::home(own, k, foot);
                 for q in 0..3 {
-                    if own[id[q] as usize] == k {
-                        e.axpy(&d[id[q] as usize], w[q]);
-                        sand += grit[id[q] as usize] * w[q];
+                    let i = id[q] as usize;
+                    if own[i] == k {
+                        e.axpy(&d[i], w[q]);
                         s += w[q];
+                        if open[i] || home.is_some_and(|h| sea[h] == sea[i]) {
+                            (side, sed, sand) = (side + w[q], sed + d[i].sed * w[q], sand + grit[i] * w[q]);
+                        }
                     }
                 }
                 if s > 1e-3 {
                     let f = 1.0 / s;
-                    let (dh, juv) = (e.hc * f, (e.juv * f).max(0.0));
+                    let (sed, sand) = (sed / side - pays[0], sand / side - pays[0] * c.sand);
+                    let (dh, juv) = (e.hc * f - pays[1], (e.juv * f).max(0.0));
                     if juv > 0.0 {
                         let w = juv / (c.hc.max(0.0) + juv);
                         c.t_crust += (t - c.t_crust) * w;
@@ -565,14 +591,14 @@ impl Sim {
                         c.depl += (0.3 - c.depl) * dh / (c.hc + dh);
                     }
                     // Where the sediment runs out, erosion has cut into the rock beneath.
-                    let lack = (-(c.sed + e.sed * f)).max(0.0);
+                    let lack = (-(c.sed + sed)).max(0.0);
                     let cut = (lack * books::LITHIFY).min((c.hc + dh).max(0.0));
                     sums[0] = (cut * g.area[l as usize]) as f64;
-                    let (hc, ho) = (c.hc + dh - cut, c.ho + e.ho * f);
-                    let sand = c.sed * c.sand + sand * f;
+                    let (hc, ho) = (c.hc + dh - cut, c.ho + e.ho * f - pays[2]);
+                    let sand = c.sed * c.sand + sand;
                     c.hc = hc.max(0.0);
                     c.ho = ho.max(0.0);
-                    c.sed = (c.sed + e.sed * f).max(0.0);
+                    c.sed = (c.sed + sed).max(0.0);
                     let fits = sand.clamp(0.0, c.sed);
                     if c.sed > 0.0 {
                         c.sand = fits / c.sed;

@@ -23,6 +23,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Where each column stands is looked up once a step | 142 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | A finer finish: the last 100 million years on cells half as wide | 145 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Biomes, the satellite view and the fantasy map | 163 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
+| Rivers dig a volume of ground, and old sand rots | 165 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 
 ## Whole histories
 
@@ -39,6 +40,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Where each column stands is looked up once a step | – | – | – | – | – | – | – | – | – | – |
 | A finer finish: the last 100 million years on cells half as wide | – | – | – | – | – | – | – | – | – | – |
 | Biomes, the satellite view and the fantasy map | – | – | – | – | – | – | – | – | – | – |
+| Rivers dig a volume of ground, and old sand rots | 14.2 | 447 | 7 | 30 | 1.09 | 0.82 | 8 | 31 | 64 | 91 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -62,6 +64,25 @@ One planet cannot tell how much of that is chance. Those 100 million years took 
 **Biomes and the two views** change nothing in the physics. On the map of the Earth 19 of 30 places get a fitting biome. The rest are errors of the climate, not of the rules:
 43 real places with their real climate all get the right one.
 
+**Rivers dig a volume of ground** makes them dig where real rivers do, but brings the averages no closer to the Earth. Both columns are the same four seeds on 240 km cells, without the finer finish:
+
+| | Earth | Before | After |
+|---|---|---|---|
+| Sand in what rivers bring to the sea, % | 20 | 21–23 | 21–23 |
+| Sand in the ground on land, % | 30 | 31–34 | 32–36 |
+| Sand in all sediment, % | 13–25 | 18–19 | 19–21 |
+| Share of the sand that is not quartz, % | about 33 (in sandstone) | – | 27–32 |
+| Sediment to the sea, Gt a year | 17.8 | 19.8 | 18.2 |
+| Average height of the land, m | 800 | 567 | 485 |
+| Land that is there for a single step only, % of the planet | – | 0.5 | 0.9 |
+
+The averages were taken from every 50th million year. By that measure CO₂ was 438 ppm before, so it hardly changed. The height of the land is chance: two more sets of four planets with nearly the same
+rule had 559 and 565 m. So are the single steps, since land that covers less of a planet flickers more. To be sure, twelve planets (four seeds, copied at 2000, 1400 and 800 Ma) were taken on
+for 300 million years by both rules. In the last 200 million of them, land blinked just as often on the map: 0.002 ± 0.016 cells a step more, on 0.26. In the first 100 million, while old coasts gave way, it was
+0.059 ± 0.014 more, on 0.22. An average step takes as long as before, within the noise of a busy computer.
+
+With the finer finish the same four planets end with 19–22% sand in what rivers bring to the sea, 32–36% in the ground, 20–21% in all sediment, and 26–32% of the sand is not quartz.
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
@@ -71,3 +92,5 @@ Run by hand, because each takes from a minute to hours.
 | One balance of forces for monsoons, and steeper rain | Whole history on 240 km cells ends near the Earth | Pass: all 33 quantities in range |
 | | Which climates tip over | Pass |
 | | What each kind of land does | Pass |
+| Rivers dig a volume of ground, and old sand rots | Whole history on 240 km cells ends near the Earth | Pass: all 33 quantities in range |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 33 quantities in range |

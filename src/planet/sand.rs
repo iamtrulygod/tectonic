@@ -3,6 +3,9 @@
 //!
 //! Each column knows what share of its sediment is sand. Whatever takes sediment away takes both alike, so only what settles
 //! can change that share: `Delta::grit` is the sand it holds beyond the local share, as a thickness.
+//!
+//! Sand is quartz, which lasts, and softer grains, mostly feldspar, which rot to clay whenever a warm and wet land wears old
+//! sediment down again. One number for the planet, `Sim::soft_sand`, keeps account of how much of its sand can still rot.
 use super::*;
 
 /// Share of sand in average ground. Sandstone is some 30% of the sedimentary rock at the surface.
@@ -15,7 +18,14 @@ pub(super) const SEA: f64 = 3.0;
 /// and wet. Both shares are tuned so that a fifth of what rivers bring to the sea is sand: 3.7 of 18.5 Gt/yr is bed material, the rest
 /// wash load (Cohen et al. 2022).
 pub(super) fn from_rock(temp: f32, runoff: f32) -> f32 {
-    lerp(0.25, 0.14, smooth(0.0, 25.0, temp) * sat(runoff / 0.5))
+    lerp(FRESH, QUARTZ, rots(temp, runoff))
+}
+const FRESH: f32 = 0.25;
+pub(super) const QUARTZ: f32 = 0.125;
+/// Share of the feldspar and other soft grains that rots to clay when ground is worn down here. Old sand rots too: where rivers
+/// of the Orinoco basin rework their own plains, only quartz is left (Johnsson, Stallard & Lundberg 1991).
+pub(super) fn rots(temp: f32, runoff: f32) -> f32 {
+    smooth(0.0, 25.0, temp) * sat(runoff / 0.5)
 }
 
 /// Sand in a `drop` from a load of `all`, `sand` of which is sand. `first` is how much sooner sand settles than mud.
@@ -95,6 +105,9 @@ mod tests {
         // One step of wear by hand, then its way back onto the plates.
         s.d.iter_mut().for_each(|d| *d = Default::default());
         let before = s.sand();
+        // Old sand that rots is a test of its own, below.
+        let mut other = s.clone();
+        s.soft_sand = 0.0;
         s.surface();
         let (mut out, mut back, mut rock) = (0f64, 0f64, 0f64);
         for i in 0..s.g.n {
@@ -117,6 +130,19 @@ mod tests {
         };
         let (land, deep) = (mean(&|i| !s.sea[i]), mean(&|i| s.sea[i] && s.sea_level - s.z[i] > 3.0));
         assert!(land > 1.5 * deep, "{land:.2} of the sediment on land is sand, {deep:.2} in the deep sea");
+        // Soft grains rot, quartz never does: there is only as much more of it as fresh rock brings.
+        let s = &mut other;
+        let (soft, quartz) = (s.soft_sand, (1.0 - s.soft_sand as f64) * before);
+        assert!((0.15..0.5).contains(&soft), "{soft:.2} of the sand is not quartz; in sandstone it is a third");
+        s.surface();
+        let rock: f64 = s.dug.iter().zip(&s.g.area).map(|(d, a)| (d.hc * a) as f64).sum::<f64>() * RHO[books::FELSIC] / RHO[books::SEDIMENT] * (1.0 - rivers::DISSOLVED);
+        let due: f64 = (0..s.g.n).map(|i| (s.dug[i].sed * s.dug[i].sand * soft * rots(s.temp[i], s.spare[i]) * s.g.area[i]) as f64).sum();
+        s.apply();
+        let gain = (1.0 - s.soft_sand as f64) * s.sand() - quartz;
+        assert!((gain / (rock * QUARTZ as f64) - 1.0).abs() < 0.05, "{:.0} km3 of quartz came from rock, there is {gain:.0} more", rock * QUARTZ as f64);
+        // What is missing is the soft part of the old sand that was worn down where it is warm and wet.
+        let (lost, least) = (out - (s.sand() - before), 1e-3 * back);
+        assert!(due > least && (lost / due - 1.0).abs() < 0.05, "{lost:.0} km3 of sand rotted, it should be {due:.0}");
     }
 
     /// Ground that was given more sand than it has sediment once lost the rest, and later all the planet's mud made up for it.

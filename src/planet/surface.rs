@@ -218,32 +218,33 @@ impl Sim {
         }
         let e = v.incise(&g, z, sl, &k, &rebound, &rho, &other);
 
-        // Take the rock: loose sediment first, then basalt, which on land wears away before the
-        // felsic crust under it. Only what is really there joins the river.
+        // Take the rock. Only what is really there joins the river.
+        (self.dug, self.toll) = self.dig(&e);
+        let (mut young, mut rotten, mut fresh) = (0f64, 0f64, 0f64);
         let (mut solid, mut dissolved, mut coarse) = (vec![0f64; n], vec![0f64; n], vec![0f64; n]);
         let mut moved = 0.0;
         for &i in &v.order {
             let i = i as usize;
-            let (c, d) = (&self.col[i], &mut self.d[i]);
-            // Some soil always stays. Taking the last of it would ask for more than the plates'
-            // own, slightly different, columns hold.
-            let s = e[i].min(c.sed.max(0.0) * 0.6);
-            let mut rest = e[i] - s;
-            let b = if c.hc < 5.0 { rest.min(c.ho * 0.5) } else { 0.0 };
-            rest = (rest - b).min(c.hc * 0.5);
-            d.sed -= s;
-            d.ho -= b;
-            d.hc -= rest;
-            let m = (s as f64 * RHO[SEDIMENT] + b as f64 * RHO[BASALT] + rest as f64 * RHO[FELSIC]) * area(i);
+            let (x, d) = (self.dug[i], &mut self.d[i]);
+            d.sed -= x.sed;
+            d.ho -= x.ho;
+            d.hc -= x.hc;
+            d.grit -= x.sed * (x.sand - self.col[i].sand);
+            let m = (x.sed as f64 * RHO[SEDIMENT] + x.ho as f64 * RHO[BASALT] + x.hc as f64 * RHO[FELSIC]) * area(i);
             moved += m;
             solid[i] = m * (1.0 - DISSOLVED);
             dissolved[i] = m * DISSOLVED;
-            // Sand itself hardly dissolves. Basalt makes none.
-            let old = s as f64 * RHO[SEDIMENT] * c.sand as f64;
-            let fresh = rest as f64 * RHO[FELSIC] * (1.0 - DISSOLVED) * sand::from_rock(self.temp[i], runoff[i]) as f64;
-            coarse[i] = ((old + fresh) * area(i)).min(solid[i]);
-            self.erosion[i] = (s + b + rest) / dt;
+            // Sand itself hardly dissolves, but what is not quartz rots. Basalt makes none.
+            let old = (x.sed * x.sand) as f64 * RHO[SEDIMENT] * area(i);
+            let gone = old * (self.soft_sand * sand::rots(self.temp[i], runoff[i])) as f64;
+            let rock = x.hc as f64 * RHO[FELSIC] * (1.0 - DISSOLVED) * area(i);
+            let new = rock * sand::from_rock(self.temp[i], runoff[i]) as f64;
+            coarse[i] = (old - gone + new).min(solid[i]);
+            (fresh, young, rotten) = (fresh + new, young + new - rock * sand::QUARTZ as f64, rotten + gone);
+            self.erosion[i] = x.all() / dt;
         }
+        let all = self.sand() * RHO[SEDIMENT];
+        self.soft_sand = ((self.soft_sand as f64 * all + young - rotten) / (all + fresh - rotten).max(1.0)).clamp(0.0, 1.0) as f32;
         let Carried { drop, caught, sea: flux, solution, sand: laid_sand, sea_sand } = v.sort(&g, z, &solid, &dissolved, &coarse);
         self.sand_flux = (sea_sand.iter().sum::<f64>() / flux.iter().sum::<f64>().max(1e-9)) as f32;
         let km = |mass: &[f64]| -> Vec<f32> { (0..n).map(|i| (mass[i] / (area(i) * RHO[SEDIMENT])) as f32).collect() };
@@ -386,6 +387,11 @@ mod tests {
             s.z[i] = s.sea_level + if land { 0.6 + r.range(0.0, 0.15) } else { -4.0 };
             s.col[i] = Col { hc: if land { 36.0 } else { 0.0 }, ho: 7.0, sed: 0.5, lith: 120.0, ..Default::default() };
             (s.precip[i], s.spare[i]) = (1.0, 0.4);
+        }
+        // The same ground on the plates, which give the rivers their load.
+        for k in 0..s.plates.len() {
+            let (m, plate) = (s.plates[k].m, &mut s.plates[k]);
+            plate.loc.iter().zip(&mut plate.cols).for_each(|(&l, c)| *c = s.col[g.nearest(m.mul(g.pos[l as usize])) as usize]);
         }
         s.d.iter_mut().for_each(|d| *d = Default::default());
         let before = s.z.clone();
