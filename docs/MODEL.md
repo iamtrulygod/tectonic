@@ -708,7 +708,7 @@ The others are places where the climate is wrong: central India gets a quarter o
 
 ## The satellite view and the fantasy map
 
-Both show the last moment of a history in pixels of some 8 km (`src/atlas.rs`). What the simulation knows stays as it is, and what lies between is made up to fit:
+Both can show any moment, in pixels of some 8 km, or 34 km while time passes (`src/atlas.rs`). All that is made up travels with its plate, so nothing flickers in a replay. What the simulation knows stays as it is, and what lies between is made up to fit:
 
 | From the simulation | Made up |
 |---|---|
@@ -722,7 +722,8 @@ Both show the last moment of a history in pixels of some 8 km (`src/atlas.rs`). 
 | How cloudy a place is | The shapes of the clouds |
 
 The biome of each pixel is worked out from these with the same rules as on the map of biomes. It sets the colour of the plants, the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
-conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Symbols are equally large and equally close at every zoom and in every projection, and lines are equally wide. A mountain or hill moves a little or shrinks until all of it stands on land, and is left out where there is no room.
+conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Grassland and ice are colour and texture only. What is hard to cross stands out: forest, jungle and mountains. Mountains stand where the ground is steep: where valleys are more than 0.75 km deep or a cell lies that much higher than the next.
+Snow lies on those that are high and cold enough. Symbols are equally large and equally close at every zoom and in every projection, and lines are equally wide. A kind is only drawn where it covers enough of the land, or a few trees along a river would turn a desert into a forest. A mountain or hill moves a little or shrinks until all of it stands on land, and is left out where there is no room.
 The ships and sea serpents are not simulated.
 
 ## How close does it get?

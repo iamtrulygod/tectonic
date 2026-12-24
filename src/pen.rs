@@ -1,6 +1,7 @@
 //! Draws the ink of the fantasy map: mountains, trees, ships and rivers, the frame and the compass rose. Coasts and colours come from
 //! views.wgsl. Each symbol is drawn by code a few times over with a little chance in every line, once, onto one sheet of small pictures.
 use eframe::egui::*;
+use std::sync::Arc;
 use tectonic::atlas::{Outline, River};
 use tectonic::math::{Rng, V3};
 use tectonic::render::View;
@@ -11,15 +12,17 @@ const INK: [f32; 3] = [0.17, 0.105, 0.06];
 const KINDS: usize = 10;
 /// Width and height of a drawing in points. It stands on the ground a little above its lower edge.
 const BOX: [(f32, f32); SIGNS] = [
-    (46.0, 42.0), (54.0, 52.0), (30.0, 17.0), (12.0, 15.0), (10.0, 17.0), (14.0, 14.0), (36.0, 15.0), (18.0, 14.0), (13.0, 9.0), (36.0, 24.0), (42.0, 42.0), (66.0, 32.0),
+    (46.0, 42.0), (54.0, 52.0), (30.0, 17.0), (12.0, 15.0), (10.0, 17.0), (14.0, 14.0), (36.0, 15.0), (18.0, 14.0), (46.0, 42.0), (54.0, 52.0), (46.0, 42.0), (42.0, 42.0), (66.0, 32.0),
     (20.0, 15.0), (8.0, 18.0), (13.0, 15.0), (15.0, 9.0), (15.0, 14.0), (34.0, 21.0),
 ];
 /// The part of a drawing that must lie on land, as a line around it in shares of its width and height from the middle of its foot, and whether it
 /// may shrink to fit. A tree may lean out over the water, but a mountain on an island ends where the island does.
 fn ground(s: Sign) -> (&'static [(f32, f32)], bool) {
     match s {
-        Sign::Peak | Sign::Volcano => (&[(-0.48, 0.0), (0.48, 0.0), (0.24, 0.48), (0.0, 0.88), (-0.24, 0.48)], true),
-        Sign::Hill | Sign::Dune | Sign::Ice | Sign::Mesa => (&[(-0.48, 0.0), (0.48, 0.0), (0.38, 0.75), (-0.38, 0.75)], true),
+        Sign::Peak | Sign::SnowPeak | Sign::IcePeak => (&[(-0.48, 0.0), (0.48, 0.0), (0.24, 0.48), (0.0, 0.88), (-0.24, 0.48)], true),
+        // Its smoke may drift out to sea.
+        Sign::Volcano | Sign::SnowVolcano => (&[(-0.46, 0.0), (0.46, 0.0), (0.17, 0.50), (-0.17, 0.50)], true),
+        Sign::Hill | Sign::Dune | Sign::Mesa => (&[(-0.48, 0.0), (0.48, 0.0), (0.38, 0.75), (-0.38, 0.75)], true),
         Sign::Ship | Sign::Serpent => (&[], false),
         _ => (&[(-0.25, 0.0), (0.25, 0.0), (0.0, 0.55)], false),
     }
@@ -134,9 +137,10 @@ fn arc(c: P, r: P, from: f32, to: f32, n: usize) -> Vec<P> {
     (0..=n).map(|k| (from + (to - from) * k as f32 / n as f32).to_radians()).map(|a| (c.0 + r.0 * a.cos(), c.1 - r.1 * a.sin())).collect()
 }
 
-fn mountain(p: &mut Pad, r: &mut Rng, size: P, fire: bool) {
+/// `snow` is the share of its height that is white.
+fn mountain(p: &mut Pad, r: &mut Rng, size: P, snow: f32) {
     let (w, base) = (size.0, size.1 - 4.0);
-    let top = (w * r.range(0.44, 0.55), if fire { 13.0 } else { r.range(3.0, 11.0) });
+    let top = (w * r.range(0.44, 0.55), r.range(3.0, 11.0));
     let flank = |r: &mut Rng, from: P| -> Vec<P> {
         // From the foot up to the top, hollow like a tent, with crags.
         let bend = r.range(1.1, 1.45);
@@ -160,9 +164,28 @@ fn mountain(p: &mut Pad, r: &mut Rng, size: P, fire: bool) {
     let mut dark = ridge.clone();
     dark.extend(right.iter());
     p.fill(&dark, [0.43, 0.33, 0.25], foot(0.62));
+    if snow > 0.0 {
+        // Down to a ragged edge, with tongues in the gullies, blue in the shade.
+        let low = top.1 + (base - top.1) * snow;
+        let mut line = vec![];
+        for k in 0..=12 {
+            let x = a + (b - a) * k as f32 / 12.0;
+            line.push((x, (low + if k % 2 == 0 { 1.0 } else { -1.0 } * r.range(1.0, 3.2) + 0.10 * (x - top.0).abs()).min(size.1)));
+        }
+        let above = |x: f32, y: f32| {
+            let k = (((x - a) / (b - a) * 12.0).clamp(0.0, 11.99)) as usize;
+            let (u, v) = (line[k], line[k + 1]);
+            ((u.1 + (v.1 - u.1) * ((x - u.0) / (v.0 - u.0)).clamp(0.0, 1.0) - y) * 1.6 + 0.5).clamp(0.0, 1.0)
+        };
+        p.fill(&all, [0.950, 0.960, 0.962], |x, y| above(x, y) * foot(1.0)(x, y));
+        p.fill(&dark, [0.56, 0.66, 0.74], |x, y| 0.62 * above(x, y) * foot(1.0)(x, y));
+    }
     // Hatching down the shaded side, a few strokes at the lit foot.
     for k in 0..9 {
         let t = 0.10 + 0.085 * k as f32 + r.range(-0.02, 0.02);
+        if t < snow * 0.9 && k % 3 > 0 {
+            continue;
+        }
         let i = (t * 6.0) as usize;
         let u = t * 6.0 - i as f32;
         let (a, b) = (ridge[i], ridge[i + 1]);
@@ -179,13 +202,69 @@ fn mountain(p: &mut Pad, r: &mut Rng, size: P, fire: bool) {
     p.ink(&ridge[..5], 1.0, 0.5);
     p.ink(&left, 0.6, 1.5);
     p.ink(&right, 0.8, 1.9);
-    if fire {
-        p.fill(&[(top.0 - 3.5, top.1 + 2.5), (top.0 - 2.0, top.1 - 0.5), (top.0 + 2.5, top.1 - 0.5), (top.0 + 4.0, top.1 + 3.0), (top.0, top.1 + 4.0)], [0.70, 0.20, 0.08], |_, _| 0.9);
-        for (dx, s) in [(0.0, 1.0), (3.5, 0.8), (-2.5, 0.7)] {
-            let v: Vec<P> = (0..=8).map(|k| k as f32 / 8.0).map(|t| (top.0 + dx + 5.0 * t + 2.2 * s * (t * 9.0).sin() * t, top.1 - 1.0 - (top.1 - 2.0) * t * s)).collect();
-            p.stroke(&v, 1.4, 0.5, INK, 0.62);
-        }
+}
+/// A dark, even cone with its top blown off, fire in the crater and running down its side, and a cloud of ash above. Nothing else on the map is
+/// red or smokes, and no other mountain is flat on top.
+fn volcano(p: &mut Pad, r: &mut Rng, size: P, snow: bool) {
+    let (w, base) = (size.0, size.1 - 4.0);
+    let (mid, top, half) = (w * 0.5, size.1 * 0.46, w * 0.135);
+    // Both sides from the foot to the rim, steeper and steeper.
+    let side = |r: &mut Rng, s: f32| -> Vec<P> {
+        (0..=9).map(|k| k as f32 / 9.0).map(|t| {
+            let j = if t > 0.0 && t < 1.0 { 0.5 } else { 0.0 };
+            (mid + s * (half + (w * 0.46 - half) * (1.0 - t).powf(1.9)) + r.range(-j, j), base + (top - base) * t)
+        }).collect()
+    };
+    let (left, right) = (side(r, -1.0), side(r, 1.0));
+    let foot = move |a: f32| move |_: f32, y: f32| a * ((base + 0.5 - y) / 7.0).clamp(0.0, 1.0);
+    // Ash first, so that the cone stands before it: puffs that grow as they rise and drift.
+    let puffs: Vec<(f32, f32, f32)> = (0..6).map(|k| k as f32 / 5.0).map(|t| (mid + 1.0 + t * w * 0.20 + r.range(-1.0, 1.0), top - 3.0 - t * (top - 9.5), 3.4 + 4.6 * t)).collect();
+    let round = |(x, y, d): (f32, f32, f32), from: f32, to: f32| -> Vec<P> { (0..=14).map(|k| from + (to - from) * k as f32 / 14.0).map(|a| (x + d * 1.12 * a.cos(), y - d * 0.88 * a.sin())).collect() };
+    for &(x, y, d) in &puffs {
+        p.fill(&round((x, y, d + 0.5), 0.0, 6.2832), [0.36, 0.32, 0.30], |_, _| 0.95);
+        p.fill(&round((x - 0.18 * d, y - 0.20 * d, d * 0.74), 0.0, 6.2832), [0.66, 0.61, 0.56], |_, _| 0.85);
     }
+    for (k, &q) in puffs.iter().enumerate() {
+        let turn = if k % 2 == 0 { 0.3 } else { 1.7 };
+        p.stroke(&round((q.0, q.1, q.2 * 0.62), turn, turn + 2.6), 0.9, 0.4, INK, 0.70);
+    }
+    let mut all = left.clone();
+    all.extend(right.iter().rev());
+    p.fill(&all, [0.52, 0.41, 0.34], foot(1.0));
+    let mut dark = vec![(mid + 1.0, base), (mid + half * 0.35, top)];
+    dark.extend(right.iter().rev());
+    p.fill(&dark, [0.24, 0.17, 0.15], foot(0.72));
+    if snow {
+        // White between the crater and a ragged edge, split by the fire.
+        let low = |k: usize| top + (base - top) * if k % 2 == 0 { 0.42 } else { 0.26 };
+        let edge = |k: usize| { let y = low(k); let t = (base - y) / (base - top); (y, half + (w * 0.46 - half) * (1.0 - t).powf(1.9)) };
+        let mut cap = vec![(mid - half, top), (mid + half, top)];
+        cap.extend((0..=6).map(|k| { let (y, wide) = edge(k); (mid + wide * (1.0 - k as f32 / 3.0) * 0.98, y) }));
+        p.fill(&cap, [0.950, 0.960, 0.962], |_, _| 1.0);
+        p.fill(&[(mid + half * 0.4, top), (mid + half, top), (mid + edge(0).1 * 0.97, edge(0).0), (mid + edge(1).1 * 0.55, edge(1).0)], [0.56, 0.66, 0.74], |_, _| 0.6);
+    }
+    // Gullies down the flanks.
+    for k in 0..8 {
+        let x = -0.86 + 0.245 * k as f32 + r.range(-0.03, 0.03);
+        if x.abs() < 0.2 {
+            continue;
+        }
+        let at = |t: f32| (mid + x * (half + (w * 0.46 - half) * (1.0 - t).powf(1.9)), base + (top - base) * t);
+        let from = if snow { 0.52 } else { r.range(0.78, 0.92) };
+        p.stroke(&[at(from), at(from * 0.6), at(r.range(0.10, 0.2))], if x > 0.0 { 1.0 } else { 0.7 }, 0.3, INK, if x > 0.0 { 0.75 } else { 0.5 });
+    }
+    // The crater, and lava in two streams.
+    let rim: Vec<P> = (0..=16).map(|k| k as f32 / 16.0 * 6.2832).map(|a| (mid + half * a.cos(), top + 2.3 * a.sin())).collect();
+    p.fill(&rim, [0.86, 0.25, 0.06], |_, _| 1.0);
+    p.fill(&rim.iter().map(|q| (mid + (q.0 - mid) * 0.6, top + (q.1 - top) * 0.5)).collect::<Vec<_>>(), [1.0, 0.74, 0.22], |_, _| 0.95);
+    for (dx, long, wide) in [(-0.35, 0.80, 2.6), (0.45, 0.52, 2.1)] {
+        let run: Vec<P> = (0..=7).map(|k| k as f32 / 7.0).map(|t| (mid + dx * half * (1.0 + 2.2 * t * t) + 1.3 * (t * 7.0 + dx).sin() * t, top + 1.5 + (base - top) * long * t)).collect();
+        p.stroke(&run, wide + 1.0, 1.2, [0.55, 0.10, 0.03], 0.95);
+        p.stroke(&run, wide, 0.7, [0.93, 0.32, 0.07], 1.0);
+    }
+    p.ink(&rim, 0.9, 0.9);
+    p.ink(&left, 0.7, 1.5);
+    p.ink(&right, 0.8, 1.9);
 }
 fn tree(p: &mut Pad, r: &mut Rng, size: P, sign: Sign) {
     let (mid, base) = (size.0 / 2.0, size.1 - 2.0);
@@ -230,8 +309,14 @@ fn draw(sign: Sign, r: &mut Rng, k: f32) -> Pad {
     let p = &mut pad;
     let (w, base) = (size.0, size.1 - 2.0);
     match sign {
-        Sign::Peak => mountain(p, r, size, false),
-        Sign::Volcano => mountain(p, r, size, true),
+        Sign::Peak => mountain(p, r, size, 0.0),
+        Sign::Volcano => volcano(p, r, size, false),
+        Sign::SnowPeak => {
+            let snow = r.range(0.32, 0.46);
+            mountain(p, r, size, snow)
+        }
+        Sign::SnowVolcano => volcano(p, r, size, true),
+        Sign::IcePeak => mountain(p, r, size, 0.92),
         Sign::Broadleaf | Sign::Conifer | Sign::Palm => tree(p, r, size, sign),
         Sign::Hill => {
             let (c, rx, ry) = (w * r.range(0.45, 0.55), r.range(9.0, 13.0), r.range(7.0, 11.0));
@@ -333,24 +418,6 @@ fn draw(sign: Sign, r: &mut Rng, k: f32) -> Pad {
                 p.stroke(&[(a, base - 1.0 + y), (b, base - 1.0 + y)], 0.6, 0.6, [0.20, 0.33, 0.36], 0.8);
             }
         }
-        Sign::Tuft => (0..3).for_each(|i| {
-            let x = w / 2.0 + (i as f32 - 1.0) * 1.6;
-            p.stroke(&[(x, base), (x + (i as f32 - 1.0) * 1.5, base - r.range(2.5, 4.8))], 0.8, 0.35, [0.30, 0.30, 0.14], 0.75);
-        }),
-        Sign::Ice => {
-            let mut v = vec![(1.5, base)];
-            for i in 0..5 {
-                let x = 5.0 + 6.2 * i as f32;
-                v.extend([(x + r.range(-1.0, 1.0), base - r.range(8.0, 18.0)), (x + 3.2, base - r.range(3.0, 7.0))]);
-            }
-            v.push((w - 1.5, base));
-            p.fill(&v, [0.93, 0.95, 0.95], move |_, y| (base - y) / 5.0);
-            for i in 0..5 {
-                let (a, b) = (v[1 + 2 * i], v[2 + 2 * i]);
-                p.fill(&[a, b, (a.0 + 0.6, base - 1.0)], [0.52, 0.66, 0.74], move |_, y| 0.75 * ((base - y) / 5.0).min(1.0));
-            }
-            p.stroke(&v[..v.len() - 1], 0.6, 1.2, [0.24, 0.32, 0.38], 0.9);
-        }
         Sign::Ship => {
             let (m, y) = (w / 2.0, base - 6.0);
             let hull = [(m - 13.0, y - 4.0), (m + 12.0, y - 4.5), (m + 15.0, y - 7.0), (m + 10.5, y + 2.0), (m - 9.0, y + 2.0), (m - 12.0, y - 0.5)];
@@ -443,7 +510,7 @@ fn sheet(ctx: &Context, ppp: f32) -> Sheet {
     Sheet { tex: ctx.load_texture("symbols", ColorImage::new([w, h], img), TextureOptions::LINEAR), uv, ppp }
 }
 const SIGNS_IN_ORDER: [Sign; SIGNS] = [
-    Sign::Peak, Sign::Volcano, Sign::Hill, Sign::Broadleaf, Sign::Conifer, Sign::Palm, Sign::Dune, Sign::Reed, Sign::Tuft, Sign::Ice, Sign::Ship, Sign::Serpent,
+    Sign::Peak, Sign::Volcano, Sign::Hill, Sign::Broadleaf, Sign::Conifer, Sign::Palm, Sign::Dune, Sign::Reed, Sign::SnowPeak, Sign::SnowVolcano, Sign::IcePeak, Sign::Ship, Sign::Serpent,
     Sign::Acacia, Sign::Cypress, Sign::Cactus, Sign::Shrub, Sign::Mangrove, Sign::Mesa,
 ];
 
@@ -451,22 +518,21 @@ const SIGNS_IN_ORDER: [Sign; SIGNS] = [
 pub struct Pen {
     sheet: Option<Sheet>,
     /// The last picture, kept while nothing moves.
-    last: Option<(View, Rect, usize, Vec<Shape>)>,
+    last: Option<(View, Rect, Arc<Vec<Symbol>>, Vec<Shape>)>,
 }
 impl Pen {
     /// Draw all that lies on the paper, and the frame around it.
-    pub fn draw(&mut self, ui: &Ui, rect: Rect, area: Rect, v: &View, symbols: &[Symbol], rivers: &[River], outline: &Outline) {
+    pub fn draw(&mut self, ui: &Ui, rect: Rect, area: Rect, v: &View, symbols: &Arc<Vec<Symbol>>, rivers: &[River], outline: &Outline) {
         let ppp = ui.ctx().pixels_per_point();
         if self.sheet.as_ref().is_none_or(|s| s.ppp != ppp) {
             self.sheet = Some(sheet(ui.ctx(), ppp));
             self.last = None;
         }
-        let key = symbols.as_ptr() as usize;
         let inner = rect.shrink2(MARGIN);
-        if self.last.as_ref().is_none_or(|l| (l.0, l.1, l.2) != (*v, rect, key)) {
+        if self.last.as_ref().is_none_or(|l| (l.0, l.1) != (*v, rect) || !Arc::ptr_eq(&l.2, symbols)) {
             let mut all = streams(v, area, inner, rivers);
             all.push(self.figures(v, area, inner, symbols, outline));
-            self.last = Some((*v, rect, key, all));
+            self.last = Some((*v, rect, symbols.clone(), all));
         }
         ui.painter_at(inner).extend(self.last.as_ref().unwrap().3.iter().cloned());
         let p = ui.painter_at(rect);
@@ -644,11 +710,11 @@ mod tests {
             symbols.push(Symbol { at, sign: Sign::Peak, pick: 0, size: 1.0, clear });
         }
         let area = Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 800.0));
-        for (kind, zoom) in [(Projection::Globe, 1.0), (Projection::Equirect, 1.6), (Projection::Mollweide, 1.6)] {
+        for (kind, zoom) in [(Projection::Globe, 1.0), (Projection::Equirect, 1.6), (Projection::Mollweide, 1.6), (Projection::Region, 0.75)] {
             let v = View { kind, lon: 20.0, lat: 0.0, zoom };
             let all = places(&v, area, area, &symbols, |_| true);
             // Away from the middle, by the way the projection squeezes or stretches.
-            let far = |q: V3| if kind == Projection::Globe { q.dot(v.axes().2).acos().to_degrees() } else { q.lat_lon().0.abs() };
+            let far = |q: V3| if matches!(kind, Projection::Globe | Projection::Region) { q.dot(v.axes().2).acos().to_degrees() } else { q.lat_lon().0.abs() };
             // Right at the edge they shrink to stay on the map.
             assert!(all.iter().all(|p| p.2 == all[0].2 || far(v.unproject(area, p.0).unwrap()) > 60.0), "{kind:?}: symbols differ in size");
             let crowd = |from: f32, to: f32| {
@@ -667,7 +733,7 @@ mod tests {
         let middle = pos2(300.0, 200.0);
         for (radius, least) in [(200.0, 1.0), (32.0, 0.6), (18.0, 0.0)] {
             let land = |p: Pos2| p.distance(middle) < radius;
-            for sign in [Sign::Peak, Sign::Volcano, Sign::Hill, Sign::Mesa] {
+            for sign in [Sign::Peak, Sign::SnowVolcano, Sign::Volcano, Sign::Hill, Sign::Mesa] {
                 let Some((q, s)) = fit(land, middle, sign, 1.0) else {
                     assert!(least == 0.0, "no room for {sign:?} on an island {radius} wide");
                     continue;
@@ -688,4 +754,5 @@ mod tests {
         assert!(s.y > 1.3 * s.x && s.x > 0.4, "{s:?}");
         assert!(fit(|_| false, middle, Sign::Peak, 1.0).is_none() && fit(|_| false, middle, Sign::Ship, 1.0).is_some());
     }
+
 }

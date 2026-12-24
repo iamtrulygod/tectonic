@@ -17,6 +17,8 @@ pub enum Projection {
     Globe,
     Equirect,
     Mollweide,
+    /// Stereographic around the place in the middle, for a closer look without distortion.
+    Region,
 }
 
 /// Camera: how unit vectors map to the screen.
@@ -38,6 +40,8 @@ impl View {
             Projection::Globe => r.width().min(r.height()) * 0.46,
             Projection::Equirect => (r.width() / (2.0 * PI)).min(r.height() / PI) * 0.97,
             Projection::Mollweide => (r.width() / (4.0 * S2)).min(r.height() / (2.0 * S2)) * 0.97,
+            // 70 degrees from the middle to the corners.
+            Projection::Region => r.size().length() / 2.8,
         };
         fit * self.zoom
     }
@@ -47,6 +51,7 @@ impl View {
             Projection::Globe => q.dot(self.axes().2).max(0.0),
             Projection::Equirect => 1.0 / (1.0 - q.y * q.y).sqrt().max(0.05),
             Projection::Mollweide => 1.0,
+            Projection::Region => (2.0 / (1.0 + q.dot(self.axes().2)).max(0.01)).powi(2),
         }
     }
     /// Camera axes: right, up, towards the viewer.
@@ -78,6 +83,11 @@ impl View {
                 let lat = ((2.0 * th + (2.0 * th).sin()) / PI).clamp(-1.0, 1.0).asin();
                 (lon.abs() <= PI).then(|| V3::from_lat_lon(lat.to_degrees(), lon.to_degrees() + self.lon))
             }
+            Projection::Region => {
+                let m = 1.0 / (1.0 + (x * x + y * y) / 4.0);
+                let (e, n, f) = self.axes();
+                Some(((e * x + n * y) * m + f * (2.0 * m - 1.0)).norm())
+            }
         }
     }
     pub fn project(&self, r: Rect, q: V3) -> Option<Pos2> {
@@ -86,6 +96,12 @@ impl View {
         if self.kind == Projection::Globe {
             let (e, n, f) = self.axes();
             return if q.dot(f) > 0.03 { at(q.dot(e), q.dot(n)) } else { None };
+        }
+        if self.kind == Projection::Region {
+            let (e, n, f) = self.axes();
+            let m = 2.0 / (1.0 + q.dot(f)).max(1e-3);
+            // The far side lies beyond the edges, unless one zooms out.
+            return if q.dot(f) > -0.7 { at(q.dot(e) * m, q.dot(n) * m) } else { None };
         }
         let (lat, lon) = q.lat_lon();
         let lon = ((lon - self.lon + 540.0).rem_euclid(360.0) - 180.0).to_radians();
@@ -326,6 +342,7 @@ pub struct Pictures {
     relief: Vec<Vec<[u16; 2]>>,
     color: Vec<Vec<[u8; 4]>>,
     wash: Vec<Vec<[u8; 4]>>,
+    cover: Vec<Vec<[u8; 4]>>,
 }
 /// Halve six square pictures until nothing is left to halve. Each result holds one size of all six.
 fn halved<T: Copy + Send + Sync>(n: usize, first: Vec<T>, mean: impl Fn([T; 4]) -> T + Sync) -> Vec<Vec<T>> {
@@ -362,6 +379,7 @@ impl Pictures {
             relief: halved(n, relief, |v| [0, 1].map(|k| v.iter().map(|p| p[k]).sum::<f32>() * 0.25)).into_iter().map(|v| v.into_iter().map(|p| p.map(half)).collect()).collect(),
             color: bytes(n, &a.color),
             wash: bytes(n / 4, &a.wash),
+            cover: bytes(n / 4, &a.cover),
         }
     }
 }
@@ -378,7 +396,7 @@ impl Views {
             },
             count: None,
         };
-        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 5, _>(|b| entry(b as u32)) });
+        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 6, _>(|b| entry(b as u32)) });
         let pipeline = pipeline(d, format, &layout, concat!(include_str!("sphere.wgsl"), include_str!("views.wgsl")));
         let smp = d.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default()
@@ -414,8 +432,10 @@ impl Views {
         let relief = cube(wgpu::TextureFormat::Rg16Float, p.relief.iter().map(|v| bytemuck::cast_slice(v)).collect());
         let color = cube(wgpu::TextureFormat::Rgba8Unorm, p.color.iter().map(|v| bytemuck::cast_slice(v)).collect());
         let wash = cube(wgpu::TextureFormat::Rgba8Unorm, p.wash.iter().map(|v| bytemuck::cast_slice(v)).collect());
+        let cover = cube(wgpu::TextureFormat::Rgba8Unorm, p.cover.iter().map(|v| bytemuck::cast_slice(v)).collect());
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
         entries.extend([&relief, &color, &wash].iter().enumerate().map(|(k, v)| wgpu::BindGroupEntry { binding: k as u32 + 1, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.push(wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&cover) });
         entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.smp) });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("views"), layout: &self.layout, entries: &entries });
         self.of = Some((p.clone(), bind));
@@ -598,7 +618,7 @@ mod tests {
     #[test]
     fn projections_invert() {
         let r = Rect::from_min_size(Pos2::new(40.0, 20.0), egui::vec2(1200.0, 700.0));
-        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
+        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide, Projection::Region] {
             let v = View { kind, lon: 40.0, lat: 12.0, zoom: 1.3 };
             for (la, lo) in [(5.0, 30.0), (-20.0, 60.0), (44.0, 10.0), (12.0, 40.0)] {
                 let q = V3::from_lat_lon(la, lo);
@@ -623,8 +643,8 @@ mod tests {
         let mut painter = Painter::default();
         let gets: [(fn(&Frame, usize) -> f32, fn(V3) -> f32); 3] =
             [(|f, i| f.grid.pos[i].x, |q| q.x), (|f, i| f.grid.pos[i].y, |q| q.y), (|f, i| f.grid.pos[i].z, |q| q.z)];
-        for kind in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
-            let view = View { kind, lon: 70.0, lat: if kind == Projection::Globe { 25.0 } else { 8.0 }, zoom: 1.1 };
+        for (kind, lat) in [(Projection::Globe, 25.0), (Projection::Equirect, 8.0), (Projection::Mollweide, 8.0), (Projection::Region, 25.0), (Projection::Region, -89.0)] {
+            let view = View { kind, lon: 70.0, lat, zoom: 1.1 };
             for (get, want) in gets {
                 let layer = Layer { name: "", group: "", unit: "", about: "", lo: -1.0, hi: 1.0, log: false, ramp: &[[0; 3], [255; 3]], kind: Kind::Scalar, get };
                 let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0, clouds: false };
@@ -667,12 +687,13 @@ mod tests {
                 t: 0.0, cube, height: side.clone(), water: vec![], biome: vec![], coast: side.iter().map(|x| x * 6371.0).collect(), rivers: vec![],
                 color: side.iter().map(|&x| if x > 0.0 { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(),
                 wash: (0..small.len()).map(|i| if along(small.dir(i)) > 0.0 { [250, 120, 40, 0] } else { [168, 196, 194, 0] }).collect(),
+                cover: vec![[0; 4]; small.len()],
             };
             let p = Arc::new(Pictures::new(&a));
             for kind in [Kind::Satellite, Kind::Fantasy] {
-                for proj in [Projection::Globe, Projection::Equirect, Projection::Mollweide] {
+                for proj in [Projection::Globe, Projection::Equirect, Projection::Mollweide, Projection::Region] {
                     let (w, h) = (640u32, 400u32);
-                    let view = View { kind: proj, lon: 40.0, lat: if proj == Projection::Globe { 25.0 } else { 0.0 }, zoom: 1.0 };
+                    let view = View { kind: proj, lon: 40.0, lat: match proj { Projection::Globe => 25.0, Projection::Region => 80.0, _ => 0.0 }, zoom: 1.0 };
                     let px = offscreen::view(p.clone(), kind, view, show, w, h).unwrap();
                     let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
                     let (mut seen, mut wrong) = (0, 0);
@@ -682,7 +703,7 @@ mod tests {
                         // Leave out the shore, the frame of the map and the dark side of the globe.
                         let lit = proj != Projection::Globe || q.dot(view.axes().2) > 0.75;
                         // The paint of a flat fantasy map runs out before the poles.
-                        let bare = kind == Kind::Fantasy && proj != Projection::Globe && q.y.abs() > 0.97;
+                        let bare = kind == Kind::Fantasy && matches!(proj, Projection::Equirect | Projection::Mollweide) && q.y.abs() > 0.97;
                         if along(q).abs() < 0.12 || !lit || bare || !(24.0..616.0).contains(&x) || !(52.0..348.0).contains(&y) {
                             continue;
                         }
@@ -719,9 +740,11 @@ mod tests {
         // Mean width of a line in pixels, from how much of each pixel near it is covered.
         let width = |view: &View, line: &[V3], ink: &dyn Fn(usize) -> f32| {
             let at: Vec<Pos2> = line.iter().map(|&q| view.project(r, q).unwrap()).collect();
-            let long: f32 = at.windows(2).map(|p| p[0].distance(p[1])).sum();
+            // The painted frame at the edges of a sheet does not count.
+            let inner = r.shrink(60.0);
+            let long: f32 = at.windows(2).filter(|p| inner.contains(p[0])).map(|p| p[0].distance(p[1])).sum();
             let mut near = std::collections::HashSet::new();
-            for p in at {
+            for p in at.into_iter().filter(|&p| inner.contains(p)) {
                 for (dx, dy) in (-4..5).flat_map(|x| (-4..5).map(move |y| (x, y))) {
                     let (x, y) = (p.x as i32 + dx, p.y as i32 + dy);
                     if p.distance(Pos2::new(x as f32 + 0.5, y as f32 + 0.5)) < 3.5 && (0..w as i32).contains(&x) && (0..h as i32).contains(&y) {
@@ -731,7 +754,7 @@ mod tests {
             }
             near.iter().map(|&k| ink(k)).sum::<f32>() / long
         };
-        let views = [(Projection::Globe, 25.0, 1.0), (Projection::Equirect, 0.0, 1.0), (Projection::Mollweide, 0.0, 1.0)].map(|(kind, lat, zoom)| View { kind, lon: 0.0, lat, zoom });
+        let views = [(Projection::Globe, 25.0, 1.0), (Projection::Equirect, 0.0, 1.0), (Projection::Mollweide, 0.0, 1.0), (Projection::Region, 45.0, 0.8)].map(|(kind, lat, zoom)| View { kind, lon: 0.0, lat, zoom });
         let bright = |px: &[u8], k: usize| (0.30 * px[k * 4] as f32 + 0.59 * px[k * 4 + 1] as f32 + 0.11 * px[k * 4 + 2] as f32) / 255.0;
         let even = |what: &str, all: &[(String, f32)]| {
             let mean = all.iter().map(|x| x.1).sum::<f32>() / all.len() as f32;
@@ -745,14 +768,14 @@ mod tests {
         let coast: Vec<f32> = (0..cube.len()).map(|i| isles.iter().map(|m| radius - m.dot(cube.dir(i)).clamp(-1.0, 1.0).acos()).fold(-0.11, f32::max) * 6371.0).collect();
         let a = Atlas {
             t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], color: vec![[90; 4]; cube.len()],
-            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube { n: 128 }.len()], coast,
+            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube { n: 128 }.len()], cover: vec![[0; 4]; crate::atlas::Cube { n: 128 }.len()], coast,
         };
         let p = Arc::new(Pictures::new(&a));
         let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };
         let mut all = vec![];
         for view in views {
             let px = offscreen::view(p.clone(), Kind::Fantasy, view, show, w, h).unwrap();
-            for (i, m) in isles.iter().enumerate().filter(|m| view.kind != Projection::Globe || m.1.dot(view.axes().2) > 0.6) {
+            for (i, m) in isles.iter().enumerate().filter(|m| !matches!(view.kind, Projection::Globe | Projection::Region) || m.1.dot(view.axes().2) > 0.6) {
                 let (e, n) = m.east_north();
                 let shore: Vec<V3> = (0..=900).map(|k| (k as f32 * 0.4).to_radians()).map(|t| *m * radius.cos() + (e * t.cos() + n * t.sin()) * radius.sin()).collect();
                 all.push((format!("{:?} {i}", view.kind), width(&view, &shore, &|k| ((0.62 - bright(&px, k)) / 0.45).clamp(0.0, 1.0))));

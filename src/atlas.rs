@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 
 /// Pixels along the edge of a face: some 8 km each.
 pub const SIZE: usize = 1536;
+/// While time passes there is only time for some 30 km each.
+pub const QUICK: usize = 384;
 pub(crate) const NONE: u32 = u32::MAX;
 /// Distance to the shore is known up to this, km. Also in views.wgsl.
 pub const FAR: f32 = 700.0;
@@ -94,7 +96,7 @@ impl Cube {
         lerp(lerp(get(x, y), get(x + 1, y), s), lerp(get(x, y + 1), get(x + 1, y + 1), s), t)
     }
 }
-const EIGHT: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+pub(crate) const EIGHT: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
 
 /// `fbm` with each layer turned against the last. Else the lattice of the noise shows as boxes along the axes.
 fn fractal(p: V3, seed: u32, octaves: u32) -> f32 {
@@ -137,6 +139,8 @@ pub struct Atlas {
     pub color: Vec<[u8; 4]>,
     /// Watercolours of the fantasy map, as what they leave of the paper's light, on a cube a quarter as fine. The last value is the share of sky under clouds.
     pub wash: Vec<[u8; 4]>,
+    /// On the same cube, how much of the land is grass, thick forest, sand and ice.
+    pub cover: Vec<[u8; 4]>,
     pub rivers: Vec<River>,
 }
 
@@ -157,6 +161,19 @@ impl Atlas {
     }
 }
 
+/// A piece of ground as its plate knows it, for noise that travels with the rock: a place in the frame of the plate, which plate, and its share.
+/// Near an edge two or three plates have a share, or the noise would tear there.
+#[derive(Clone, Copy, Default)]
+struct Rock {
+    at: [(V3, u32, f32); 3],
+    n: usize,
+}
+impl Rock {
+    fn noise(&self, scale: f32, seed: u32, octaves: u32) -> f32 {
+        self.at[..self.n].iter().map(|(x, _, w)| fractal(*x * scale, seed, octaves) * w).sum()
+    }
+}
+
 /// What the picture takes from the grid.
 struct Ground<'a> {
     f: &'a Frame,
@@ -169,6 +186,7 @@ struct Ground<'a> {
     rugged: Vec<f32>,
     /// For each cell on land the nearest at sea, and the other way round.
     across: Vec<u32>,
+    seed: u32,
 }
 /// The three cells around a pixel, with their shares.
 #[derive(Clone, Copy, Default)]
@@ -188,7 +206,7 @@ impl Spot {
 }
 
 impl<'a> Ground<'a> {
-    fn new(f: &'a Frame) -> Ground<'a> {
+    fn new(f: &'a Frame, seed: u32) -> Ground<'a> {
         let g = &*f.grid;
         let land: Vec<bool> = (0..g.n).map(|i| f.land(i)).collect();
         let around = |i: usize, v: &dyn Fn(usize) -> f32| g.nb(i).iter().map(|&j| v(j as usize)).sum::<f32>() / g.nn[i] as f32;
@@ -223,30 +241,49 @@ impl<'a> Ground<'a> {
             }
             edge = next;
         }
-        Ground { f, g, shore, land, ragged, rugged, across }
+        Ground { f, g, shore, land, ragged, rugged, across, seed }
     }
-    fn spot(&self, q: V3, seed: u32) -> Spot {
+    /// The rock at a place on the grid.
+    fn rock(&self, p: V3) -> Rock {
+        let (id, w) = self.g.bary(p);
+        let mut r = Rock::default();
+        for (&c, w) in id.iter().zip(w) {
+            let k = self.f.plate[c as usize] as u32;
+            if let Some(e) = r.at[..r.n].iter_mut().find(|e| e.1 == k) {
+                e.2 += w;
+            } else if w > 0.0 {
+                r.at[r.n] = (self.f.plates[k as usize].1.tmul(p), k, w);
+                r.n += 1;
+            }
+        }
+        r
+    }
+    fn spot(&self, q: V3, r: &Rock) -> Spot {
         // Bend the grid's straight lines.
         let cell = self.g.dx / R_EARTH;
-        let x = q * (0.45 / cell);
-        let bend = v3(fractal(x, seed + 1, 4), fractal(x, seed + 2, 4), fractal(x, seed + 3, 4));
+        let s = self.seed;
+        let bend = r.at[..r.n].iter().fold(V3::ZERO, |sum, &(x, k, w)| {
+            let x = x * (0.45 / cell);
+            sum + self.f.plates[k as usize].1.mul(v3(fractal(x, s + 1, 4), fractal(x, s + 2, 4), fractal(x, s + 3, 4))) * w
+        });
         let (id, w) = self.g.bary((self.f.under(q) + bend * (cell * 0.75)).norm());
         let w = w.map(|w| w * w * (3.0 - 2.0 * w));
         let sum: f32 = w.iter().sum();
         Spot { id, w: w.map(|x| x / sum) }
     }
     /// Height before water shaped it, and what covers it.
-    fn lie(&self, q: V3, s: &Spot, seed: u32) -> (f32, Water) {
+    fn lie(&self, r: &Rock, s: &Spot) -> (f32, Water) {
+        let seed = self.seed;
         let cell = self.g.dx / R_EARTH;
         let f = self.f;
         let octaves = 6;
         let edge = s.mix(|i| self.shore[i]);
-        let rough = fractal(q * (0.9 / cell), seed + 11, octaves);
+        let rough = r.noise(0.9 / cell, seed + 11, octaves);
         let edge = edge + rough * 1.5 * s.mix(|i| self.ragged[i]) * (1.0 - edge * edge).max(0.0).sqrt();
         let z = |i: usize| f.get(F::Z, i);
         if edge <= 0.0 {
             let deep = s.mix_of(|i| !self.land[i], z).min(-0.004);
-            let hills = fractal(q * (1.6 / cell), seed + 23, 5) * 0.35 * smooth(0.3, 3.0, -deep);
+            let hills = r.noise(1.6 / cell, seed + 23, 5) * 0.35 * smooth(0.3, 3.0, -deep);
             return ((deep * sat(-edge * 1.6).powf(1.3) + hills * sat(-edge * 2.0)).min(-0.003), Water::Sea);
         }
         let full = |i: usize| f.get(F::Lake, i) > 0.004 && self.land[i];
@@ -257,8 +294,8 @@ impl<'a> Ground<'a> {
         }
         let high = s.mix_of(|i| self.land[i], z).max(0.01);
         // Ridges: noise folded over at its middle.
-        let folds = 0.55 - 2.2 * fractal(q * (0.8 / cell), seed + 37, octaves).abs();
-        let bumps = fractal(q * (2.4 / cell), seed + 41, 5);
+        let folds = 0.55 - 2.2 * r.noise(0.8 / cell, seed + 37, octaves).abs();
+        let bumps = r.noise(2.4 / cell, seed + 41, 5);
         let hills = s.mix(|i| self.rugged[i]) * (folds * 0.8 + bumps * 0.7);
         ((high * sat(edge * 1.7).powf(0.8) + hills * sat(edge * 2.0)).max(0.003), Water::Land)
     }
@@ -309,16 +346,24 @@ fn drain(c: Cube, h: &[f32], water: &[Water], sinks: &[u32]) -> Drains {
 }
 
 impl Atlas {
-    /// `done` hears how far the work is, 0..1.
-    pub fn new(f: &Frame, n: usize, seed: u64, done: impl Fn(f32) + Sync) -> Atlas {
+    pub fn new(f: &Frame, n: usize, seed: u64) -> Atlas {
+        Atlas::unless(f, n, seed, |_| true).unwrap()
+    }
+    /// `go_on` hears how far the work is, 0..1, and says whether it is still wanted.
+    pub fn unless(f: &Frame, n: usize, seed: u64, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
         let cube = Cube { n };
-        let ground = Ground::new(f);
-        let g = &*f.grid;
         let seed = (seed as u32).wrapping_mul(2654435761) >> 8;
-        let spots: Vec<Spot> = (0..cube.len()).into_par_iter().map(|i| ground.spot(cube.dir(i), seed)).collect();
-        done(0.15);
-        let (mut height, mut water): (Vec<f32>, Vec<Water>) = (0..cube.len()).into_par_iter().map(|i| ground.lie(cube.dir(i), &spots[i], seed)).unzip();
-        done(0.3);
+        let ground = Ground::new(f, seed);
+        let g = &*f.grid;
+        let rocks: Vec<Rock> = (0..cube.len()).into_par_iter().map(|i| ground.rock(f.under(cube.dir(i)))).collect();
+        let spots: Vec<Spot> = (0..cube.len()).into_par_iter().map(|i| ground.spot(cube.dir(i), &rocks[i])).collect();
+        if !go_on(0.15) {
+            return None;
+        }
+        let (mut height, mut water): (Vec<f32>, Vec<Water>) = (0..cube.len()).into_par_iter().map(|i| ground.lie(&rocks[i], &spots[i])).unzip();
+        if !go_on(0.3) {
+            return None;
+        }
 
         // Rivers. Follow the simulated ones where they run, so dig a shallow bed for them first.
         let size = |i: usize| cube.area(i);
@@ -385,7 +430,9 @@ impl Atlas {
                 let lift: Vec<f32> = (0..g.n).map(|i| if first[i].is_nan() || now[i].is_nan() { 1.0 } else { (first[i] / now[i].max(1e-3)).clamp(0.5, 3.0) }).collect();
                 height.par_iter_mut().enumerate().filter(|(i, _)| water[*i] == Water::Land).for_each(|(i, h)| *h *= spots[i].mix(|c| lift[c]));
             }
-            done(0.3 + 0.1 * (round + 1) as f32);
+            if !go_on(0.3 + 0.1 * (round + 1) as f32) {
+                return None;
+            }
         }
         // Ponds a pixel wide are noise.
         for i in 0..cube.len() {
@@ -393,19 +440,25 @@ impl Atlas {
                 (water[i], height[i]) = (Water::Land, 0.003);
             }
         }
-        ground.drown(cube, &drains, &flow, &nearest, &rain, seed, &mut water, &mut height);
-        let (new, branches) = ground.deltas(cube, &drains, &mut flow, &nearest, seed, &mut water, &mut height);
+        ground.drown(cube, &drains, &flow, &nearest, &rain, &rocks, &mut water, &mut height);
+        let (new, branches) = ground.deltas(cube, &drains, &mut flow, &nearest, &rocks, &mut water, &mut height);
         let mut delta = vec![false; cube.len()];
         new.iter().for_each(|&i| delta[i as usize] = true);
         let coast = shores(cube, &water, FAR);
-        done(0.75);
+        if !go_on(0.75) {
+            return None;
+        }
         let mut rivers = trace(cube, &drains, &flow, &water, &coast);
         rivers.extend(branches);
-        let mut look = Look { g: &ground, c: cube, spots: &spots, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta, seed };
+        let mut look = Look { g: &ground, c: cube, spots: &spots, rocks: &rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta, seed };
         look.dry = look.rank(&nearest);
-        done(0.8);
+        if !go_on(0.8) {
+            return None;
+        }
         let biome: Vec<u8> = (0..cube.len()).into_par_iter().map(|i| look.site(i, look.grain(i)).biome() as u8).collect();
-        done(0.88);
+        if !go_on(0.88) {
+            return None;
+        }
         // Ice fills the valleys below it. Only its own gentle slopes show.
         let icy = |i: usize| matches!(Biome::of(biome[i]), Biome::IceSheet | Biome::Glacier);
         // Nor does open water run on top of it.
@@ -418,9 +471,11 @@ impl Atlas {
         }
         look.h = &smooth;
         let color = paint(&look, &biome);
-        let wash = tint(&ground, cube, &biome, &water, seed);
-        done(1.0);
-        Atlas { t: f.t, cube, height: smooth, water, coast, biome, color, wash, rivers }
+        let (wash, cover) = tint(&ground, cube, &biome, &water);
+        if !go_on(1.0) {
+            return None;
+        }
+        Some(Atlas { t: f.t, cube, height: smooth, water, coast, biome, color, wash, cover, rivers })
     }
 }
 
@@ -510,7 +565,7 @@ impl Ground<'_> {
     /// every 40 km, so each stream that drains some 1100 km^2 lies in one. Where pixels are so large that such a stream is no wider than a few of
     /// them, only larger ones count, or the sea would take all of the coast.
     #[allow(clippy::too_many_arguments)]
-    fn drown(&self, c: Cube, d: &Drains, flow: &[f32], nearest: &[u32], rain: &[f32], seed: u32, water: &mut [Water], h: &mut [f32]) {
+    fn drown(&self, c: Cube, d: &Drains, flow: &[f32], nearest: &[u32], rain: &[f32], rocks: &[Rock], water: &mut [Water], h: &mut [f32]) {
         for &i in &d.order {
             let (i, j) = (i as usize, d.to[i as usize]);
             if j == NONE || water[i] != Water::Land {
@@ -524,7 +579,7 @@ impl Ground<'_> {
             }
             if get(F::Fjord) > 0.1 && h[i] < dug && water[j as usize] == Water::Sea {
                 (water[i], h[i]) = (Water::Sea, (h[i] - dug).min(-0.02));
-            } else if dug > 0.15 && water[j as usize] != Water::Sea && fractal(c.dir(i) * 70.0, seed + 61, 2) > 0.10 {
+            } else if dug > 0.15 && water[j as usize] != Water::Sea && rocks[i].noise(70.0, self.seed + 61, 2) > 0.10 {
                 water[i] = Water::Lake;
             }
         }
@@ -532,7 +587,8 @@ impl Ground<'_> {
     /// Build deltas out into the sea, as large as the simulation has them, each at the largest river mouth nearby. Returns the new land and the
     /// branches of the rivers on it.
     #[allow(clippy::too_many_arguments)]
-    fn deltas(&self, c: Cube, d: &Drains, flow: &mut [f32], nearest: &[u32], seed: u32, water: &mut [Water], h: &mut [f32]) -> (Vec<u32>, Vec<River>) {
+    fn deltas(&self, c: Cube, d: &Drains, flow: &mut [f32], nearest: &[u32], rocks: &[Rock], water: &mut [Water], h: &mut [f32]) -> (Vec<u32>, Vec<River>) {
+        let seed = self.seed;
         let mut mouths: HashMap<u32, u32> = HashMap::new();
         for &i in &d.order {
             let j = d.to[i as usize];
@@ -555,7 +611,7 @@ impl Ground<'_> {
         let (mut all, mut rivers) = (vec![], vec![]);
         for (m, mut left) in size {
             let at = c.dir(m as usize);
-            let key = |j: usize| ((c.dir(j) - at).len() * (1.0 + 0.9 * fractal(c.dir(j) * 110.0, seed + 91, 3)) * 1e7) as i64;
+            let key = |j: usize| ((c.dir(j) - at).len() * (1.0 + 0.9 * rocks[j].noise(110.0, seed + 91, 3)) * 1e7) as i64;
             let first = d.to[m as usize] as usize;
             let mut edge = BinaryHeap::from([Reverse((key(first), first))]);
             let mut seen = HashSet::from([first]);
@@ -611,6 +667,7 @@ struct Look<'a> {
     g: &'a Ground<'a>,
     c: Cube,
     spots: &'a [Spot],
+    rocks: &'a [Rock],
     h: &'a [f32],
     water: &'a [Water],
     coast: &'a [f32],
@@ -631,7 +688,7 @@ impl Look<'_> {
         let mut all: Vec<(u32, f32, u32)> = (0..self.c.len())
             .into_par_iter()
             .filter(|&i| self.water[i] == Water::Land)
-            .map(|i| (nearest[i], (self.slope(i) + 0.002).ln() - (self.flow[i] + 0.02).ln() - 1.5 * fractal(self.c.dir(i) * 60.0, self.seed + 67, 3), i as u32))
+            .map(|i| (nearest[i], (self.slope(i) + 0.002).ln() - (self.flow[i] + 0.02).ln() - 1.5 * self.rocks[i].noise(60.0, self.seed + 67, 3), i as u32))
             .collect();
         all.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         let mut rank = vec![1f32; self.c.len()];
@@ -650,7 +707,7 @@ impl Look<'_> {
         s.mix(|k| self.g.f.get(x, if self.g.across[k] == NONE { k } else { self.g.across[k] as usize }))
     }
     fn grain(&self, i: usize) -> f32 {
-        fractal(self.c.dir(i) * (1.3 * R_EARTH / self.g.g.dx), self.seed + 71, 6)
+        self.rocks[i].noise(1.3 * R_EARTH / self.g.g.dx, self.seed + 71, 6)
     }
     /// The cell's climate and plants, laid out over its hills and valleys.
     fn site(&self, i: usize, grain: f32) -> Site {
@@ -715,33 +772,40 @@ fn color(c: [u8; 3]) -> V3 {
     v3(c[0] as f32, c[1] as f32, c[2] as f32)
 }
 
-/// What the painter of the fantasy map lays under the ink: the wash of each biome, on land without the sea beside it, and the other way round.
-fn tint(g: &Ground, c: Cube, biome: &[u8], water: &[Water], seed: u32) -> Vec<[u8; 4]> {
+/// What the painter of the fantasy map lays under the ink: the wash of each biome and what covers it, on land without the sea beside it, and
+/// the other way round.
+fn tint(g: &Ground, c: Cube, biome: &[u8], water: &[Water]) -> (Vec<[u8; 4]>, Vec<[u8; 4]>) {
     let small = Cube { n: c.n / 4 };
     let block = |i: usize| {
         let (f, x, y) = small.split(i);
         (0..16).map(move |k| (f * c.n + y as usize * 4 + k / 4) * c.n + x as usize * 4 + k % 4)
     };
-    let mean = |i: usize, sea: bool| {
-        let on = block(i).filter(|&j| (water[j] == Water::Sea) == sea).fold((V3::ZERO, 0.0), |s, j| (s.0 + color(Biome::of(biome[j]).info().wash), s.1 + 1.0));
-        (on.1 > 0.0).then(|| on.0 * (1.0 / on.1))
+    // Three colours and four kinds of cover, and how many pixels they are the sum of.
+    type Sum = ([f32; 7], f32);
+    let add = |s: Sum, v: [f32; 7]| (std::array::from_fn(|k| s.0[k] + v[k]), s.1 + 1.0);
+    let mean = |s: Sum| (s.1 > 0.0).then(|| s.0.map(|x| x / s.1));
+    let of = |i: usize, sea: bool| {
+        mean(block(i).filter(|&j| (water[j] == Water::Sea) == sea).fold(([0.0; 7], 0.0), |s, j| {
+            let b = Biome::of(biome[j]);
+            let (w, on) = (b.info().wash, b.cover());
+            add(s, std::array::from_fn(|k| if k < 3 { w[k] as f32 } else { on[k - 3] * 255.0 }))
+        }))
     };
-    let mut col: Vec<Option<V3>> = (0..small.len()).into_par_iter().map(|i| mean(i, false)).collect();
+    let mut all: Vec<Option<[f32; 7]>> = (0..small.len()).into_par_iter().map(|i| of(i, false)).collect();
     // The colours of the land run on a little way under the sea, so that none of the sea's shows on the shore.
     for _ in 0..3 {
-        col = (0..small.len()).into_par_iter().map(|i| col[i].or_else(|| {
-            let near = EIGHT.iter().filter_map(|&(x, y)| col[small.step(i, x, y)]).fold((V3::ZERO, 0.0), |s, v| (s.0 + v, s.1 + 1.0));
-            (near.1 > 0.0).then(|| near.0 * (1.0 / near.1))
-        })).collect();
+        all = (0..small.len()).into_par_iter().map(|i| all[i].or_else(|| mean(EIGHT.iter().filter_map(|&(x, y)| all[small.step(i, x, y)]).fold(([0.0; 7], 0.0), add)))).collect();
     }
     (0..small.len())
         .into_par_iter()
         .map(|i| {
-            let v = col[i].or_else(|| mean(i, true)).unwrap();
-            let s = g.spot(small.dir(i), seed);
-            [v.x as u8, v.y as u8, v.z as u8, (sat(crate::planet::cloud(s.mix(|k| g.f.get(F::Damp, k)))) * 255.0) as u8]
+            let v = all[i].or_else(|| of(i, true)).unwrap().map(|x| x as u8);
+            let q = small.dir(i);
+            let s = g.spot(q, &g.rock(g.f.under(q)));
+            let clouds = (sat(crate::planet::cloud(s.mix(|k| g.f.get(F::Damp, k)))) * 255.0) as u8;
+            ([v[0], v[1], v[2], clouds], [v[3], v[4], v[5], v[6]])
         })
-        .collect()
+        .unzip()
 }
 
 /// Rivers as lines, the largest first. At each fork the larger branch carries on.
@@ -809,10 +873,9 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
     (0..c.len())
         .into_par_iter()
         .map(|i| {
-            let q = c.dir(i);
             let b = Biome::of(biome[i]);
             let grain = l.grain(i);
-            let fine = fractal(q * (9.0 / cell), l.seed + 72, 3);
+            let fine = l.rocks[i].noise(9.0 / cell, l.seed + 72, 3);
             let s = l.site(i, grain);
             // Biomes grade into each other over a pixel or two.
             let mut canopy = color(b.info().canopy) * 4.0;
@@ -921,7 +984,7 @@ mod tests {
             s.step();
         }
         let f = Frame::of(&s);
-        let a = Atlas::new(&f, 256, 1, |_| ());
+        let a = Atlas::new(&f, 256, 1);
         let g = &f.grid;
         // The middle of a cell is land or sea as the simulation says, unless its neighbours all but outvote it.
         let same = (0..g.n).filter(|&i| (a.water[a.cube.at(g.pos[i])] != Water::Sea) == f.land(i)).count();
@@ -972,6 +1035,21 @@ mod tests {
         (f.t, f.o2) = (0.0, 0.0);
         f
     }
+    /// While time passes the map is drawn on fewer pixels. Once it stands still a finer one takes its place, and nothing may move then.
+    #[test]
+    fn a_quick_map_shows_the_same_land_as_a_fine_one() {
+        let f = world();
+        let (quick, fine) = (Atlas::new(&f, 96, 3), Atlas::new(&f, 384, 3));
+        let (mut same, mut all) = (0.0, 0.0);
+        for i in 0..fine.cube.len() {
+            let j = quick.cube.at(fine.cube.dir(i));
+            let a = fine.cube.area(i);
+            all += a;
+            same += if (quick.water[j] == Water::Sea) == (fine.water[i] == Water::Sea) { a } else { 0.0 };
+        }
+        assert!(same / all > 0.96, "only {:.3} of the planet is the same", same / all);
+        assert!(Atlas::unless(&f, 96, 3, |x| x < 0.5).is_none(), "the work goes on though nobody wants it");
+    }
     /// Fjords, canyons, deltas and swamps are narrower than a cell. The simulation only says how deep, wide or large they are, and so they must
     /// come out in the picture.
     #[test]
@@ -987,7 +1065,7 @@ mod tests {
                 // Water leaves every cell. Those that were sea before have no way out.
                 f.marks[i] &= 15;
             }
-            Atlas::new(&f, 192, 3, |_| ())
+            Atlas::new(&f, 192, 3)
         };
         let none = with(&[], &|_| false);
         let area = |a: &Atlas, on: &dyn Fn(usize) -> bool| (0..a.cube.len()).filter(|&i| on(i)).map(|i| a.cube.area(i)).sum::<f32>();
@@ -1055,7 +1133,7 @@ mod tests {
             for &(x, v) in x {
                 f.f[x as usize].fill(v);
             }
-            let a = Atlas::new(&f, 64, 3, |_| ());
+            let a = Atlas::new(&f, 64, 3);
             let on: Vec<[u8; 4]> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).map(|i| a.color[i]).collect();
             [0, 1, 2].map(|k| on.iter().map(|c| c[k] as f32).sum::<f32>() / on.len() as f32)
         };

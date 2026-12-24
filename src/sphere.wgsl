@@ -1,6 +1,6 @@
 // Shared by the shaders: every pixel is projected back onto the sphere.
 struct U {
-    right: vec4f,   // camera axes for the globe; right.w = projection (0 globe, 1 equirect, 2 Mollweide)
+    right: vec4f,   // camera axes for the globe; right.w = projection (0 globe, 1 equirect, 2 Mollweide, 3 region)
     up: vec4f,      // up.w = layer kind (0 natural, 1 plates, 2 scalar, 3 satellite, 4 fantasy map)
     fwd: vec4f,     // fwd.w = log10 O2 relative to today
     rect: vec4f,    // centre in pixels, pixels per radian (or per globe radius), cell spacing in radians
@@ -80,6 +80,18 @@ fn place(frag: vec2f) -> Place {
         let z = max(p.z, 0.05);
         p.px = (u.right.xyz - u.fwd.xyz * s.x / z) * px;
         p.py = (u.up.xyz - u.fwd.xyz * s.y / z) * px;
+        return p;
+    }
+    if u32(u.right.w) == 3u {
+        // Stereographic: seen from the far side of the globe through its middle. It keeps every shape as it is, at the poles as anywhere.
+        let m = 1.0 / (1.0 + dot(s, s) / 4.0);
+        let v = u.right.xyz * s.x + u.up.xyz * s.y;
+        p.q = normalize(v * m + u.fwd.xyz * (2.0 * m - 1.0));
+        p.thin = px * m;
+        p.px = (u.right.xyz * m - (v * 0.5 + u.fwd.xyz) * m * m * s.x) * px;
+        p.py = (u.up.xyz * m - (v * 0.5 + u.fwd.xyz) * m * m * s.y) * px;
+        p.lx = normalize(p.px);
+        p.ly = normalize(p.py);
         return p;
     }
     var lon: f32; var lat: f32;

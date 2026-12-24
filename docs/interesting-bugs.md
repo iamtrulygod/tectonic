@@ -386,7 +386,20 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** the font has no such symbol. The test existed and failed, but only the library's tests were being run.
 - **Test:** `every_symbol_in_the_interface_has_a_glyph`
 
-## The finished planet in detail
+## The planet in detail
+
+### One tree stood for a desert
+- **Seen:** by the user: "we don't seem to generate as many deserts as actual earth", on fantasy maps full of forest. The planet itself had them: on 12% of its land hardly anything grew, about [as much as on Earth](https://mdpi.com/2072-4292/16/17/3317).
+- **Cause:** symbols keep a fixed distance from others of their kind, so that they never crowd each other. A few trees along the rivers of a desert had no other trees near, so they were spaced over all of it.
+  Single peaks filled continents with mountains the same way.
+- **Fix:** at each scale a symbol only stands where its kind covers enough of the land around it. Mountains now stand where the ground really is steep: 17% of the land on the planet measured, against 12 to 22% on Earth
+  depending on [the definition](https://www.gmba.unibe.ch/services/tools/mountain_definition).
+- **Test:** `rare_things_do_not_stand_for_the_land_around_them`
+- **Lesson:** when a picture looks wrong, first ask whether it shows what the model has.
+
+### Volcanoes that never showed
+- **Seen:** by the user, who asked for volcanoes to have a symbol of their own. They had one.
+- **Cause:** it needed more lava than nearly any cell ever has.
 
 ### An ocean in camouflage
 - **Seen:** the open sea of the fantasy map was covered in patches of brown.

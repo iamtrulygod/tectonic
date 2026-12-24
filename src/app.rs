@@ -1,7 +1,7 @@
 //! The window: globe or map in the middle, layers on the left, data on the right, time below.
 use crate::{charts, files, pen, section};
 use eframe::egui::*;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tectonic::atlas::{self, Atlas, Outline, River};
@@ -38,25 +38,32 @@ enum Tab {
     Planet,
 }
 
-/// The finished planet in detail, for the satellite view and the fantasy map.
+/// The planet in detail at some moment, for the satellite view and the fantasy map.
 struct Finished {
+    of: Arc<Frame>,
+    /// Pixels along the edge of a face of its pictures.
+    size: usize,
     pictures: Arc<Pictures>,
-    symbols: Vec<Symbol>,
+    symbols: Arc<Vec<Symbol>>,
     rivers: Vec<River>,
     outline: Outline,
 }
 /// Its making, on a thread of its own.
 struct Work {
-    /// The last moment of the history it shows.
     of: Arc<Frame>,
+    size: usize,
     /// Share done, in thousandths.
     done: Arc<AtomicU32>,
-    out: Arc<Mutex<Option<Arc<Finished>>>>,
+    /// It is no longer wanted.
+    stop: Arc<AtomicBool>,
+    /// The result, or nothing in it if the work was stopped.
+    out: Arc<Mutex<Option<Option<Finished>>>>,
 }
 
 pub struct App {
     w: Worker,
     work: Option<Work>,
+    drawn: Option<Arc<Finished>>,
     pen: pen::Pen,
     /// Biomes of the moment on screen and their shares, for the legend.
     biomes: Vec<(Biome, f32)>,
@@ -64,6 +71,12 @@ pub struct App {
     used: Params,
     edit: Params,
     time: Playback,
+    /// Seconds that the replay is behind, because the detailed views take time to draw.
+    owed: f32,
+    /// The moment that time has reached, and since when it has been that one. The detailed views show it a little later.
+    want: Option<Arc<Frame>>,
+    since: Instant,
+    /// The moment on screen.
     frame: Option<Arc<Frame>>,
     scene: Option<Arc<Scene>>,
     /// Which frame and layer `scene` was built from.
@@ -104,7 +117,7 @@ pub struct App {
 }
 
 /// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5] [--coarse]
-/// [--seed 1] [--layer Plates] [--proj globe|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
+/// [--seed 1] [--layer Plates] [--proj globe|region|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
 /// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]
 /// [--open file.planet] [--autosave]`
 /// Several pictures can be taken from one run by separating their settings with `--next`. Without `--shot` the window stays open, for use as usual.
@@ -192,7 +205,7 @@ impl App {
         }
         let (shot, open) = match shot { Some(s) if s.jobs[0].path.is_empty() => (None, s.jobs[0].set.clone()), s => (s, vec![]) };
         let mut app = App {
-            w, work: None, pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
+            w, work: None, drawn: None, owed: 0.0, want: None, since: Instant::now(), pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
             frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
             view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
             layer: 0,
@@ -210,9 +223,15 @@ impl App {
     }
 
     /// Move time forward and fetch the matching frame.
-    fn advance(&mut self) {
-        let dt = self.clock.elapsed().as_secs_f32().min(0.2);
+    fn advance(&mut self, ctx: &Context) {
+        let mut dt = self.clock.elapsed().as_secs_f32().min(0.2);
         self.clock = Instant::now();
+        let detailed = LAYERS[self.layer].finished();
+        if detailed {
+            // Time waits for the picture of each moment. A slow one makes the replay slower, not jerkier.
+            self.owed = (self.owed + dt).min(0.25);
+            dt = if self.work.is_some() { 0.0 } else { std::mem::take(&mut self.owed) };
+        }
         let (live, a, b) = {
             let sh = self.w.lock();
             let Some(live) = sh.live.clone() else { return };
@@ -221,10 +240,10 @@ impl App {
             (live, (k > 0).then(|| sh.snaps[k - 1].clone()), sh.snaps.get(k).cloned())
         };
         let t = self.time.t.min(live.t);
-        let now = self.frame.as_ref().map_or(f32::NAN, |f| f.t);
+        let now = self.want.as_ref().map_or(f32::NAN, |f| f.t);
         if self.time.follow || t >= live.t {
-            if now != live.t || !self.frame.as_ref().is_some_and(|f| Arc::ptr_eq(f, &live)) {
-                self.frame = Some(live);
+            if !self.want.as_ref().is_some_and(|f| Arc::ptr_eq(f, &live)) {
+                self.want = Some(live);
             }
             self.w.request_frame();
         } else if now != t {
@@ -242,13 +261,19 @@ impl App {
             };
             let a = a.map(&mut get);
             let b = b.map(&mut get).unwrap_or(live);
-            self.frame = Some(match a {
+            self.want = Some(match a {
                 // The step that made the grid finer.
                 Some(a) if grids.0 != Some(grids.1) => if t - a.t < b.t - t { a } else { b },
                 Some(a) => Arc::new(Frame::between(&a, &b, t)),
                 None => b,
             });
         }
+        if self.want.as_ref().map_or(f32::NAN, |f| f.t) != now {
+            self.since = Instant::now();
+        }
+        self.detail(ctx);
+        // All that is on screen shows one moment.
+        self.frame = self.drawn.as_ref().filter(|_| detailed).map(|d| d.of.clone()).or(self.want.clone());
         if let Some(f) = &self.frame {
             let key = (Arc::as_ptr(f) as usize, self.layer);
             if self.shown != key || self.scene.is_none() {
@@ -261,34 +286,65 @@ impl App {
         }
     }
 
-    /// Once history has reached the present, or the end of a future, draw that moment in detail.
-    fn finish(&mut self, ctx: &Context) {
-        let live = self.w.lock().live.clone();
-        let Some(live) = live.filter(|f| f.t >= 0.0 && f.t >= self.time.until) else { return };
-        if self.work.as_ref().is_some_and(|w| Arc::ptr_eq(&w.of, &live)) {
+    /// Draw the moment on screen in detail if the layer chosen shows that: quickly while time passes, and finely once it stands still.
+    fn detail(&mut self, ctx: &Context) {
+        if let Some(w) = &self.work {
+            if let Some(d) = w.out.lock().unwrap().take() {
+                self.drawn = d.map(Arc::new).or(self.drawn.take());
+            } else if w.size == atlas::SIZE && self.want.as_ref().is_none_or(|f| f.t != w.of.t) {
+                w.stop.store(true, Relaxed);
+                return;
+            } else {
+                return;
+            }
+            self.work = None;
+        }
+        let Some(of) = self.want.clone() else { return };
+        let have = self.drawn.as_ref().filter(|d| d.of.t == of.t).map_or(0, |d| d.size);
+        if !LAYERS[self.layer].finished() {
+            // The view may come back to the same moment.
+            if have == 0 {
+                self.drawn = None;
+            }
             return;
         }
-        let (done, out) = (Arc::new(AtomicU32::new(0)), Arc::new(Mutex::new(None)));
-        self.work = Some(Work { of: live.clone(), done: done.clone(), out: out.clone() });
+        let still = !self.time.moving(self.head()) && self.since.elapsed().as_secs_f32() > 0.3;
+        let size = match have {
+            0 => atlas::QUICK,
+            atlas::QUICK if still => atlas::SIZE,
+            atlas::QUICK => return ctx.request_repaint_after_secs(0.1),
+            _ => return,
+        };
+        let (done, stop, out) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
+        self.work = Some(Work { of: of.clone(), size, done: done.clone(), stop: stop.clone(), out: out.clone() });
         let (seed, ctx) = (self.used.seed, ctx.clone());
-        std::thread::Builder::new().name("finished planet".into()).spawn(move || {
+        std::thread::Builder::new().name("detailed planet".into()).spawn(move || {
             let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
             let pool = rayon::ThreadPoolBuilder::new().num_threads((cores - 1).max(1)).build().unwrap();
-            pool.install(|| {
-                let a = Atlas::new(&live, atlas::SIZE, seed, |x| {
+            let made = pool.install(|| {
+                let a = Atlas::unless(&of, size, seed, |x| {
                     done.store((x * 900.0) as u32, Relaxed);
                     ctx.request_repaint();
-                });
-                let symbols = symbols(&live, &a, seed);
-                *out.lock().unwrap() = Some(Arc::new(Finished { pictures: Arc::new(Pictures::new(&a)), symbols, outline: a.outline(), rivers: a.rivers }));
-                ctx.request_repaint();
+                    !stop.load(Relaxed)
+                })?;
+                let symbols = Arc::new(symbols(&of, &a, seed));
+                Some(Finished { of: of.clone(), size, pictures: Arc::new(Pictures::new(&a)), symbols, outline: a.outline(), rivers: a.rivers })
             });
+            *out.lock().unwrap() = Some(made);
+            ctx.request_repaint();
         }).unwrap();
     }
-    /// The detailed planet, if the layer chosen shows it and it is of the moment on screen.
+    /// The detailed planet, if the layer chosen shows it.
     fn finished(&self) -> Option<Arc<Finished>> {
-        let w = self.work.as_ref().filter(|w| LAYERS[self.layer].finished() && self.frame.as_ref().is_some_and(|f| f.t >= w.of.t))?;
-        w.out.lock().unwrap().clone()
+        self.drawn.clone().filter(|_| LAYERS[self.layer].finished())
+    }
+    /// Another history begins, so what is on screen no longer holds.
+    fn clear(&mut self) {
+        if let Some(w) = self.work.take() {
+            w.stop.store(true, Relaxed);
+        }
+        self.near.clear();
+        (self.frame, self.want, self.drawn) = (None, None, None);
     }
 
     fn go(&mut self, t: f32) {
@@ -303,12 +359,11 @@ impl App {
         let mut hits = self.w.lock().hits.clone();
         let t = self.time.t;
         hits.extend(hit);
-        self.near.clear();
+        self.clear();
         self.w.lock().live = None;
         self.w.send(Cmd::Branch { t, params: self.used.clone(), hits });
         self.w.send(Cmd::Run(true));
         self.time.rebuild();
-        self.frame = None;
         // Until history has been rebuilt to this moment, `advance` shows it catching up.
     }
     /// Ask for automatic saves of the planet in use, or for none.
@@ -321,8 +376,8 @@ impl App {
         let Some(i) = self.w.lock().opened.take() else { return };
         self.time = Playback { t: i.t, rate: self.time.rate, playing: false, running: false, ..Playback::new(i.p.t_start, i.until) };
         (self.edit, self.used) = (i.p.clone(), i.p);
-        self.near.clear();
-        (self.frame, self.pick, self.work, self.sure) = (None, None, None, None);
+        self.clear();
+        (self.pick, self.sure) = (None, None);
         (self.story, self.struck) = (None, None);
         if self.auto {
             self.save_on_the_way();
@@ -341,8 +396,7 @@ impl App {
             self.save_on_the_way();
         }
         self.w.send(Cmd::Run(true));
-        self.near.clear();
-        self.frame = None;
+        self.clear();
         self.pick = None;
         (self.story, self.struck) = (None, None);
         self.say("New planet started");
@@ -361,11 +415,6 @@ impl App {
                 }
                 if ui.selectable_label(self.layer == k, l.name).on_hover_text(l.about).clicked() {
                     self.layer = k;
-                    // These show the end of history only.
-                    if let Some(w) = self.work.as_ref().filter(|_| l.finished()) {
-                        self.time.playing = false;
-                        self.go(w.of.t);
-                    }
                 }
             }
             ui.add_space(6.0);
@@ -465,8 +514,9 @@ impl App {
             if b.clicked() {
                 self.toggle(head);
             }
-            ui.add_sized([96.0, 26.0], Label::new(RichText::new(when(self.time.t)).size(20.0).strong()));
-            ui.add_sized([130.0, 26.0], Label::new(RichText::new(period(self.time.t)).size(14.0)));
+            let t = if self.time.moving(head) && self.finished().is_some() { self.frame.as_ref().map_or(self.time.t, |f| f.t) } else { self.time.t };
+            ui.add_sized([96.0, 26.0], Label::new(RichText::new(when(t)).size(20.0).strong()));
+            ui.add_sized([130.0, 26.0], Label::new(RichText::new(period(t)).size(14.0)));
             if let Some(f) = &self.frame {
                 ui.label(RichText::new(format!("{} km cells", cell_km(f.grid.level))).small().weak())
                     .on_hover_text("Distance between the points at which the planet on screen is computed. Choose it for the next planet on the Planet tab.");
@@ -924,7 +974,7 @@ impl App {
         if resp.dragged_by(PointerButton::Primary) || resp.dragged_by(PointerButton::Middle) {
             let k = self.view.scale(area);
             let d = resp.drag_delta();
-            self.view.lon -= (d.x / k).to_degrees() / if self.view.kind == Projection::Globe { self.view.lat.to_radians().cos().max(0.3) } else { 1.0 };
+            self.view.lon -= (d.x / k).to_degrees() / if matches!(self.view.kind, Projection::Globe | Projection::Region) { self.view.lat.to_radians().cos().max(0.3) } else { 1.0 };
             self.view.lon = (self.view.lon + 540.0).rem_euclid(360.0) - 180.0;
             self.view.lat = (self.view.lat + (d.y / k).to_degrees()).clamp(-89.0, 89.0);
         }
@@ -960,11 +1010,7 @@ impl App {
             }
         }
         if LAYERS[self.layer].finished() && finished.is_none() {
-            let s = match &self.work {
-                Some(w) if w.out.lock().unwrap().is_none() => format!("Drawing the finished planet: {:.0}%", w.done.load(Relaxed) as f32 / 10.0),
-                Some(w) => format!("This view shows {} only. Until you go there, here are natural colours.", if w.of.t < 1.0 { "the present".into() } else { when(w.of.t) }),
-                None => "This view is drawn once history reaches the present. Until then, here are natural colours.".into(),
-            };
+            let s = format!("Drawing: {:.0}%", self.work.as_ref().map_or(0.0, |w| w.done.load(Relaxed) as f32 / 10.0));
             p.text(pos2(rect.center().x, rect.top() + 50.0), Align2::CENTER_TOP, s, FontId::proportional(14.0), ui.visuals().strong_text_color());
         }
         let mouse = resp.hover_pos().and_then(|p| self.view.unproject(area, p));
@@ -1000,7 +1046,7 @@ impl App {
                 p.line_segment([m + vec2(r + 6.0, 0.0), m + vec2(r, 0.0)], Stroke::new(1.5, COLLIDE));
             }
         }
-        if self.time.t > f.t + 0.5 {
+        if self.want.as_ref().is_some_and(|w| self.time.t > w.t + 0.5) {
             let s = format!("Rebuilding history: {} of {}", when(f.t), when(self.time.t));
             p.text(pos2(rect.center().x, rect.top() + 72.0), Align2::CENTER_TOP, s, FontId::proportional(15.0), COLLIDE);
         }
@@ -1024,14 +1070,22 @@ impl App {
             p.rect_filled(Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + 36.0)), 0.0, BACK);
         }
         ui.scope_builder(UiBuilder::new().max_rect(bar).layout(Layout::left_to_right(Align::Center)), |ui| {
-            for (k, s) in [(Projection::Globe, "Globe"), (Projection::Mollweide, "Equal-area map"), (Projection::Equirect, "Rectangular map")] {
-                if ui.selectable_label(self.view.kind == k, s).clicked() && self.view.kind != k {
-                    self.view = View { kind: k, zoom: 1.0, lat: if k == Projection::Globe { 15.0 } else { 0.0 }, ..self.view };
+            for (k, s, tip) in [
+                (Projection::Globe, "Globe", "The planet as a ball. Drag to turn it."),
+                (Projection::Region, "Regional map", "A flat map of the part you are looking at, with every shape as it is, at the poles too. Drag to move, double-click to centre."),
+                (Projection::Mollweide, "Equal-area map", "The whole planet, with every country in its true size but shapes squeezed towards the edges."),
+                (Projection::Equirect, "Rectangular map", "The whole planet, with latitude and longitude as straight lines. It stretches what lies near the poles."),
+            ] {
+                if ui.selectable_label(self.view.kind == k, s).on_hover_text(tip).clicked() && self.view.kind != k {
+                    // The globe and the regional map show the same place, so that one can go from one to the other.
+                    let near = |k: Projection| matches!(k, Projection::Globe | Projection::Region);
+                    let lat = if !near(k) { 0.0 } else if near(self.view.kind) { self.view.lat } else { 15.0 };
+                    self.view = View { kind: k, zoom: 1.0, lat, ..self.view };
                 }
             }
             if ui.button("Fit").on_hover_text("Reset the zoom").clicked() {
                 self.view.zoom = 1.0;
-                if self.view.kind != Projection::Globe {
+                if matches!(self.view.kind, Projection::Equirect | Projection::Mollweide) {
                     self.view.lat = 0.0;
                 }
             }
@@ -1053,6 +1107,8 @@ impl App {
             self.tab = Tab::Place;
             return;
         }
+        // Where the grid has the ground that was clicked.
+        let q = self.frame.as_ref().map_or(q, |f| f.under(q));
         let t = self.time.t;
         let d = crater_km(self.impactor);
         self.branch(Some(Hit { t, pos: q, km: self.impactor }));
@@ -1161,7 +1217,7 @@ impl App {
                     (self.time.t, self.time.follow, self.time.playing) = (num(v), false, false);
                 }
                 "layer" => self.layer = LAYERS.iter().position(|l| l.name.eq_ignore_ascii_case(v)).unwrap_or(0),
-                "proj" => self.view.kind = match v.as_str() { "globe" => Projection::Globe, "map" => Projection::Equirect, _ => Projection::Mollweide },
+                "proj" => self.view.kind = match v.as_str() { "globe" => Projection::Globe, "map" => Projection::Equirect, "region" => Projection::Region, _ => Projection::Mollweide },
                 "lat" => self.view.lat = num(v),
                 "lon" => self.view.lon = num(v),
                 "zoom" => self.view.zoom = num(v),
@@ -1201,7 +1257,8 @@ impl App {
             return;
         }
         // Wait for the detailed planet if the picture shows it.
-        if s.wait > 1 && s.wait < 10 && LAYERS[self.layer].finished() && self.work.as_ref().is_some_and(|w| w.out.lock().unwrap().is_none()) {
+        let fine = self.drawn.as_ref().is_some_and(|d| self.want.as_ref().is_some_and(|w| w.t == d.of.t) && (d.size == atlas::SIZE || self.time.moving(head)));
+        if s.wait > 1 && s.wait < 10 && LAYERS[self.layer].finished() && !fine {
             return ctx.request_repaint_after_secs(0.1);
         }
         if s.hit > 0.0 {
@@ -1249,9 +1306,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.opened();
-        self.advance();
+        self.advance(&ctx);
         self.tell();
-        self.finish(&ctx);
         self.script(&ctx);
         if let Some(s) = self.saved.lock().unwrap().take_if(|_| self.shot.is_none()) {
             self.note = Some((s, Instant::now()));

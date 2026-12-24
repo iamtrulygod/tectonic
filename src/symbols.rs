@@ -1,12 +1,12 @@
 //! What the fantasy map shows besides coasts and colours: where to draw mountains, trees, dunes and reeds. All of it follows
 //! from the simulation, but for the ships and sea serpents. What grows in a place depends on its biome.
-use crate::atlas::{Atlas, Cube, Water};
+use crate::atlas::{Atlas, Cube, Water, EIGHT};
 use crate::biome::Biome;
 use crate::history::{Frame, F};
 use crate::math::*;
 use crate::planet::valleys::is_canyon;
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[repr(usize)]
@@ -19,8 +19,10 @@ pub enum Sign {
     Palm,
     Dune,
     Reed,
-    Tuft,
-    Ice,
+    /// A peak and a volcano with snow on top, and a peak in ice down to its foot.
+    SnowPeak,
+    SnowVolcano,
+    IcePeak,
     Ship,
     Serpent,
     Acacia,
@@ -30,23 +32,45 @@ pub enum Sign {
     Mangrove,
     Mesa,
 }
-pub const SIGNS: usize = 18;
+pub const SIGNS: usize = 19;
 impl Sign {
+    /// Kinds that share the ground make room for each other: all trees of a forest, all plants of dry open country, and peaks with snow on them or
+    /// without.
+    fn like(self) -> Sign {
+        match self {
+            Sign::SnowPeak | Sign::IcePeak => Sign::Peak,
+            Sign::SnowVolcano => Sign::Volcano,
+            Sign::Conifer | Sign::Palm | Sign::Cypress | Sign::Mangrove => Sign::Broadleaf,
+            Sign::Acacia | Sign::Cactus => Sign::Shrub,
+            s => s,
+        }
+    }
+    /// The least share of the land around it that a kind must cover to stand for that land. Ranges are narrow, but they bar the way.
+    fn least(self) -> f32 {
+        match self.like() {
+            Sign::Volcano | Sign::Ship | Sign::Serpent => 0.0,
+            Sign::Peak => 0.2,
+            Sign::Mesa | Sign::Reed => 0.3,
+            _ => 0.4,
+        }
+    }
     /// Room one takes on the paper, points.
     pub fn room(self) -> f32 {
         match self {
-            Sign::Peak | Sign::Volcano => 19.0,
+            Sign::Peak | Sign::SnowPeak | Sign::IcePeak => 19.0,
+            // Landmarks: each stands by itself.
+            Sign::Volcano | Sign::SnowVolcano => 44.0,
             Sign::Hill => 20.0,
-            Sign::Broadleaf | Sign::Conifer | Sign::Palm => 7.6,
+            // Forests and jungle are hard to cross, so they stand close. Open country has few symbols, or none but its colour.
+            Sign::Palm => 7.0,
+            Sign::Broadleaf | Sign::Conifer => 7.6,
             Sign::Dune => 26.0,
             Sign::Reed => 17.0,
-            Sign::Tuft => 40.0,
-            Sign::Ice => 30.0,
             Sign::Ship | Sign::Serpent => 420.0,
-            Sign::Acacia => 19.0,
+            Sign::Acacia => 25.0,
             Sign::Cypress | Sign::Mangrove => 9.5,
-            Sign::Cactus => 24.0,
-            Sign::Shrub => 15.0,
+            Sign::Cactus => 32.0,
+            Sign::Shrub => 28.0,
             Sign::Mesa => 30.0,
         }
     }
@@ -63,13 +87,12 @@ fn grows(b: Biome, chance: f32) -> Option<Sign> {
         CoolRainforest | MountainForest | DarkTaiga | LightTaiga | DryPine => Some(Sign::Conifer),
         SwampForest => either(Sign::Broadleaf, 0.7, Sign::Reed),
         WinterRainWood => either(Sign::Cypress, 0.6, Sign::Broadleaf),
-        Savanna | FernSavanna => either(Sign::Acacia, 0.7, Sign::Tuft),
+        Savanna | FernSavanna => Some(Sign::Acacia),
         ThornScrub => either(Sign::Acacia, 0.3, Sign::Cactus),
         SemiDesert => Some(Sign::Cactus),
         WinterRainScrub => either(Sign::Cypress, 0.25, Sign::Shrub),
         ColdScrub | Heath | ShrubTundra | Paramo => Some(Sign::Shrub),
         ForestTundra => either(Sign::Conifer, 0.3, Sign::Shrub),
-        TropicalGrass | Pampas | Prairie | Steppe | ColdSteppe | FernPrairie | AlpineMeadow | Puna | MossTundra | MossLand => Some(Sign::Tuft),
         Mangrove => Some(Sign::Mangrove),
         FloodedGrass | Marsh | SaltMarsh | Bog => Some(Sign::Reed),
         DuneSea => Some(Sign::Dune),
@@ -112,8 +135,39 @@ impl Near {
         (0..27).any(|k| self.bins.get(&(x + k % 3 - 1, y + k / 3 % 3 - 1, z + k / 9 - 1)).is_some_and(|b| b.iter().any(|p| (*p - q).len() < r)))
     }
 }
+/// Share of the land that a kind of symbol covers, on coarser and coarser cubes: the land in each pixel and how much of it the kind has.
+struct Shares(Vec<(Cube, Vec<[f32; 2]>)>);
+impl Shares {
+    fn new(c: Cube, land: impl Fn(usize) -> bool + Sync, has: &HashSet<usize>) -> Shares {
+        let mut all = vec![(c, (0..c.len()).into_par_iter().map(|i| [land(i) as u8 as f32, has.contains(&i) as u8 as f32]).collect::<Vec<_>>())];
+        while all.last().unwrap().0.n >= 24 {
+            let (c, v) = all.last().unwrap();
+            let half = Cube { n: c.n / 2 };
+            let next = (0..half.len()).into_par_iter().map(|i| {
+                let (f, x, y) = (i / (half.n * half.n), i % half.n, i / half.n % half.n);
+                (0..4).fold([0.0; 2], |s, k| {
+                    let p = v[(f * c.n + 2 * y + k / 2) * c.n + 2 * x + k % 2];
+                    [s[0] + p[0], s[1] + p[1]]
+                })
+            }).collect();
+            all.push((half, next));
+        }
+        Shares(all)
+    }
+    /// The widest circle around a place, radians, of whose land the kind covers at least that share.
+    fn reach(&self, q: V3, share: f32) -> f32 {
+        let wide = self.0.iter().rev().find(|(c, v)| {
+            let i = c.at(q);
+            let s = EIGHT.iter().map(|&(x, y)| v[c.step(i, x, y)]).fold(v[i], |s, p| [s[0] + p[0], s[1] + p[1]]);
+            s[1] >= share * s[0]
+        });
+        wide.map_or(0.0, |(c, _)| 1.5 * 2.0 / c.n as f32)
+    }
+}
+
 /// Spread points evenly at every scale, the best first: the distance within which each has no better one. Zero for those closer than `least`.
-fn spread(points: &[(V3, f32)], most: f32, least: f32) -> Vec<f32> {
+/// The third number of a point is the widest such distance it may have.
+fn spread(points: &[(V3, f32, f32)], most: f32, least: f32) -> Vec<f32> {
     let mut order: Vec<usize> = (0..points.len()).collect();
     order.sort_by(|&a, &b| points[b].1.total_cmp(&points[a].1));
     let mut clear = vec![0f32; points.len()];
@@ -124,7 +178,7 @@ fn spread(points: &[(V3, f32)], most: f32, least: f32) -> Vec<f32> {
         taken.iter().for_each(|&q| near.add(q));
         order.retain(|&i| {
             let q = points[i].0;
-            if near.any(q, r) {
+            if r > points[i].2 || near.any(q, r) {
                 return true;
             }
             near.add(q);
@@ -137,60 +191,111 @@ fn spread(points: &[(V3, f32)], most: f32, least: f32) -> Vec<f32> {
     clear
 }
 
+/// Lava and ash of the last few million years, km, that make a volcano worth drawing: about 1.5% of the land.
+const ACTIVE: f32 = 0.5;
+
 /// How the ground looks around each point of a coarser cube.
 struct Sight {
     c: Cube,
-    /// Mean height and the range of heights nearby, km.
+    /// Mean height, km.
     high: Vec<f32>,
+    /// From the valleys to the heights between them, km, as the simulation has them.
     rough: Vec<f32>,
     /// The simulation's cell there.
     cell: Vec<u32>,
     water: Vec<Water>,
 }
 fn sight(f: &Frame, a: &Atlas, part: usize) -> Sight {
-    let c = Cube { n: a.cube.n / part };
+    let (c, g) = (Cube { n: a.cube.n / part }, &*f.grid);
+    let z = |i: usize| f.get(F::Z, i).max(0.0);
+    let relief: Vec<f32> = (0..g.n)
+        .into_par_iter()
+        .map(|i| if f.land(i) { g.nb(i).iter().map(|&j| (z(j as usize) - z(i)).abs()).fold(f.get(F::Valley, i).max(0.0), f32::max) } else { 0.0 })
+        .collect();
     let v: Vec<(f32, f32, u32, Water)> = (0..c.len())
         .into_par_iter()
         .map(|i| {
             let (face, x, y) = (i / (c.n * c.n), i % c.n, i / c.n % c.n);
             let at = |dx: usize, dy: usize| (face * a.cube.n + y * part + dy) * a.cube.n + x * part + dx;
-            let (mut s, mut lo, mut hi, mut wet) = (0.0, 99f32, -99f32, 0);
+            let (mut sum, mut wet) = (0.0, 0);
             for k in 0..part * part {
                 let j = at(k % part, k / part);
-                let h = a.height[j].max(0.0);
-                (s, lo, hi) = (s + h, lo.min(h), hi.max(h));
+                sum += a.height[j].max(0.0);
                 wet += (a.water[j] != Water::Land) as usize;
             }
             let mid = a.water[at(part / 2, part / 2)];
             let water = if wet * 2 > part * part { if mid == Water::Land { Water::Sea } else { mid } } else { Water::Land };
-            (s / (part * part) as f32, hi - lo, f.grid.nearest(f.under(c.dir(i))), water)
+            let q = f.under(c.dir(i));
+            let (id, w) = g.bary(q);
+            (sum / (part * part) as f32, (0..3).map(|k| relief[id[k] as usize] * w[k]).sum(), g.nearest(q), water)
         })
         .collect();
     Sight { c, high: v.iter().map(|v| v.0).collect(), rough: v.iter().map(|v| v.1).collect(), cell: v.iter().map(|v| v.2).collect(), water: v.iter().map(|v| v.3).collect() }
 }
+/// Places on land where a symbol may stand: which one of its plate's own places it is, and where that lies now. They ride on the plates, so that
+/// in the replay a mountain stays where it is on its continent.
+fn places(f: &Frame, s: &Sight, dice: impl Fn(usize, u64) -> f32 + Sync) -> Vec<(usize, V3)> {
+    let texel = 2.0 / s.c.n as f32;
+    let plate = |i: usize| f.plate[s.cell[i] as usize] as usize;
+    let mut seen = vec![vec![]; f.plates.len()];
+    for i in (0..s.c.len()).filter(|&i| s.water[i] == Water::Land) {
+        let k = plate(i);
+        if seen[k].is_empty() {
+            seen[k] = vec![false; s.c.len()];
+        }
+        let own = s.c.at(f.plates[k].1.tmul(s.c.dir(i)));
+        seen[k][own] = true;
+        EIGHT.iter().for_each(|&(x, y)| seen[k][s.c.step(own, x, y)] = true);
+    }
+    seen.into_par_iter()
+        .enumerate()
+        .flat_map_iter(|(k, seen)| {
+            let mut on = vec![];
+            for own in (0..seen.len()).filter(|&i| seen[i]) {
+                let x = s.c.dir(own) + v3(dice(own, 1) - 0.5, dice(own, 2) - 0.5, dice(own, 3) - 0.5) * texel * 0.8;
+                let q = f.plates[k].1.mul(x.norm());
+                let i = s.c.at(q);
+                if s.water[i] == Water::Land && plate(i) == k {
+                    on.push((own, q));
+                }
+            }
+            on
+        })
+        .collect()
+}
+/// Mountains are where valleys lie this far below the heights, km. That is a sixth of the land; on Earth mountains are 12% (GMBA) or 22% (Kapos) of it.
+const STEEP: f32 = 0.75;
 
 /// Every symbol there may be, those that show at the smallest scale first.
 pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
     let s = sight(f, a, (a.cube.n / 384).max(1));
-    let texel = 2.0 / s.c.n as f32;
-    let mut kinds: HashMap<Sign, Vec<(V3, f32)>> = HashMap::new();
+    let mut kinds: HashMap<Sign, Vec<(V3, f32, Sign, usize)>> = HashMap::new();
     let dice = |i: usize, k: u64| Rng::new(seed ^ (i as u64) << 8 ^ k).f();
-    for i in (0..s.c.len()).filter(|&i| s.water[i] == Water::Land) {
-        let q = (s.c.dir(i) + v3(dice(i, 1) - 0.5, dice(i, 2) - 0.5, dice(i, 3) - 0.5) * texel * 0.8).norm();
+    for (own, q) in places(f, &s, dice) {
+        let i = s.c.at(q);
         let (j, c) = (a.cube.at(q), s.cell[i] as usize);
         let get = |x: F| f.get(x, c);
         if a.water[j] != Water::Land || !f.land(c) {
             continue;
         }
         let biome = Biome::of(a.biome[j]);
-        let (high, rough, chance) = (s.high[i], s.rough[i], dice(i, 4));
-        // Not every peak of a volcanic range is a volcano.
-        let (sign, worth) = if get(F::Volc) > 3.0 && rough > 0.5 && high > 0.6 && dice(i, 9) < 0.35 {
-            (Sign::Volcano, get(F::Volc) + high)
-        } else if matches!(biome, Biome::IceSheet | Biome::Glacier) {
-            (Sign::Ice, high + chance)
-        } else if rough > 0.75 && high > 0.7 {
-            (Sign::Peak, high + rough * 0.8 + chance * 0.2)
+        let (high, rough, chance) = (s.high[i], s.rough[i], dice(own, 4));
+        let top = high + 0.5 * rough;
+        // Snow stays where even the warmest month is cold, and the more of it falls the warmer that may be.
+        let snowy = |z: f32| get(F::Temp) - 6.0 * (z - get(F::Z).max(0.0)) + get(F::Swing) < 5.0 * sat(get(F::Precip) / 1.5);
+        // The most active ground has the best claim. Volcanoes stand on low islands as well as on mountains.
+        if get(F::Volc) > ACTIVE {
+            let sign = if snowy(top.max(1.5)) { Sign::SnowVolcano } else { Sign::Volcano };
+            kinds.entry(sign.like()).or_default().push((q, get(F::Volc) + 0.3 * high.min(3.0) + 0.5 * chance, sign, own));
+        }
+        let (sign, worth) = if biome == Biome::IceSheet {
+            // One white surface. The ice buries what lies below.
+            continue;
+        } else if rough > STEEP {
+            let sign = if biome == Biome::Glacier || snowy(high) { Sign::IcePeak } else if snowy(top) { Sign::SnowPeak } else { Sign::Peak };
+            (sign, high + rough * 0.8 + chance * 0.2)
+        } else if biome == Biome::Glacier {
+            continue;
         } else if is_canyon(get(F::Valley), get(F::Wide)) && get(F::Wood) < 0.4 && a.coast[j] > 15.0 {
             (Sign::Mesa, get(F::Valley) + chance * 0.2)
         } else if let Some(sign) = grows(biome, chance).filter(|_| rough < 0.34 || biome.info().group == "Forests" || chance < 0.4) {
@@ -198,30 +303,47 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
             if sign == Sign::Reed && a.coast[j] < 8.0 {
                 continue;
             }
-            (sign, dice(i, 7) + get(F::Wood) * 0.5)
+            (sign, dice(own, 7) + get(F::Wood) * 0.5)
         } else if rough > 0.34 {
             (Sign::Hill, rough + 0.2 * chance)
         } else {
             continue;
         };
-        kinds.entry(sign).or_default().push((q, worth));
+        kinds.entry(sign.like()).or_default().push((q, worth, sign, own));
     }
     // Ships and serpents keep to the open sea.
     for i in (0..s.c.len()).step_by(37).filter(|&i| s.water[i] == Water::Sea && s.c.dir(i).y.abs() < 0.8 && a.coast[a.cube.at(s.c.dir(i))] < -350.0) {
         let sign = if dice(i, 5) < 0.6 { Sign::Ship } else { Sign::Serpent };
-        kinds.entry(sign).or_default().push((s.c.dir(i), dice(i, 6)));
+        kinds.entry(sign).or_default().push((s.c.dir(i), dice(i, 6), sign, i));
     }
     let mut all: Vec<Symbol> = kinds
         .into_par_iter()
-        .flat_map_iter(|(sign, points)| {
-            let clear = spread(&points, 1.2, LEAST);
-            points.into_iter().zip(clear).filter(|p| p.1 > 0.0).map(move |((at, worth), clear)| {
-                let pick = (at.x.to_bits() ^ at.y.to_bits().rotate_left(9) ^ at.z.to_bits().rotate_left(17)).wrapping_mul(2654435761) >> 7;
-                let size = match sign { Sign::Peak => 0.72 + 0.14 * worth.min(5.0), Sign::Volcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
+        .flat_map_iter(|(kind, points)| {
+            // Each kind finds its own room. A few trees by a river once filled the desert around them with forest, and single peaks made
+            // whole continents mountainous.
+            let share = Shares::new(s.c, |i| s.water[i] == Water::Land, &points.iter().map(|p| s.c.at(p.0)).collect());
+            let reach = |q: V3| if kind.least() == 0.0 { 9.0 } else { share.reach(q, kind.least()).max(1.25 * LEAST) };
+            let clear = spread(&points.par_iter().map(|p| (p.0, p.1, reach(p.0))).collect::<Vec<_>>(), 1.2, LEAST);
+            points.into_iter().zip(clear).filter(|p| p.1 > 0.0).map(|((at, worth, sign, own), clear)| {
+                let pick = (own as u32).wrapping_mul(2654435761) >> 7;
+                let size = match sign { Sign::Peak | Sign::SnowPeak | Sign::IcePeak => 0.72 + 0.14 * worth.min(5.0), Sign::Volcano | Sign::SnowVolcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
                 Symbol { at, sign, pick, size, clear }
             }).collect::<Vec<_>>()
         })
         .collect();
+    // Nothing else crowds a volcano: it shows only at scales where there is room between the two.
+    let fires: Vec<(V3, f32)> = all.iter().filter(|s| s.sign.like() == Sign::Volcano).map(|s| (s.at, s.clear)).collect();
+    all.par_iter_mut().filter(|s| s.sign.like() != Sign::Volcano && s.sign.room() < 100.0).for_each(|s| {
+        for &(at, clear) in &fires {
+            let d = (at - s.at).len();
+            // Half as wide as both drawings together, points.
+            const APART: f32 = 34.0;
+            // At scales where this one shows, is the volcano on the map too?
+            if d < 0.2 && s.clear * APART / s.sign.room() > d && clear / Sign::Volcano.room() >= 0.5 * d / APART {
+                s.clear = d * s.sign.room() / APART;
+            }
+        }
+    });
     // The same order on every run.
     all.sort_by(|a, b| b.clear.total_cmp(&a.clear).then(a.at.x.total_cmp(&b.at.x)));
     all
@@ -234,7 +356,7 @@ mod tests {
     #[test]
     fn symbols_are_spread_evenly_at_every_scale() {
         let mut r = Rng::new(5);
-        let points: Vec<(V3, f32)> = (0..4000).map(|_| (r.dir(), r.f())).collect();
+        let points: Vec<(V3, f32, f32)> = (0..4000).map(|_| (r.dir(), r.f(), 9.0)).collect();
         let clear = spread(&points, 1.0, 0.02);
         for room in [0.5, 0.2, 0.08] {
             let on: Vec<V3> = points.iter().zip(&clear).filter(|p| *p.1 >= room).map(|p| p.0 .0).collect();
@@ -244,4 +366,22 @@ mod tests {
             assert!(points.iter().zip(&clear).filter(|p| *p.1 < room).all(|p| gap(p.0 .0) <= room * 1.23), "a gap at {room}");
         }
     }
+
+    /// Trees along a few rivers once covered the deserts of the map, as each kind of symbol only made room for its own kind.
+    #[test]
+    fn rare_things_do_not_stand_for_the_land_around_them() {
+        let c = Cube { n: 192 };
+        let mut r = Rng::new(9);
+        // One half is forest with some clearings, the other has a tree here and there.
+        let tree: Vec<bool> = (0..c.len()).map(|i| r.f() < if c.dir(i).x > 0.0 { 0.9 } else { 0.05 }).collect();
+        let share = Shares::new(c, |_| true, &(0..c.len()).filter(|&i| tree[i]).collect());
+        let points: Vec<(V3, f32, f32)> = (0..c.len()).filter(|&i| tree[i]).map(|i| (c.dir(i), r.f(), share.reach(c.dir(i), 0.4).max(1.25 * LEAST))).collect();
+        let clear = spread(&points, 1.2, LEAST);
+        for room in [0.2, 0.08, 0.04] {
+            let on: Vec<V3> = points.iter().zip(&clear).filter(|p| *p.1 >= room).map(|p| p.0 .0).collect();
+            let (wood, open) = (on.iter().filter(|q| q.x > 0.25).count(), on.iter().filter(|q| q.x < -0.25).count());
+            assert!(wood as f32 > 1.5 / (room * room) && open * 50 < wood, "with room {room} there are {wood} trees in the forest and {open} in the open");
+        }
+    }
+
 }

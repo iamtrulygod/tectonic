@@ -27,6 +27,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Planets can be saved, and a seed always gives the same one | 175 pass | 4.2 | 3.6 | 0.53 / 0.58 | 0.67 / 0.50 | 0.86 / 0.58 | 0.81 / 0.57 | 6 | 0.38 |
 | Climate without triangles or dotted lines | 177 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | Coasts as ragged on fine cells as on coarse ones, and volcanoes behind the trench | 180 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
+| A fantasy map at any moment, true to the land, and a regional map | 182 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 
 ## Whole histories
 
@@ -47,6 +48,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Planets can be saved, and a seed always gives the same one | – | – | – | – | – | – | – | – | – | – |
 | Climate without triangles or dotted lines | – | – | – | – | – | – | – | – | – | – |
 | Coasts as ragged on fine cells as on coarse ones, and volcanoes behind the trench | 14.2 | 446 | 7 | 28 | 1.03 | 0.83 | 10 | 28 | 70 | 92 |
+| A fantasy map at any moment, true to the land, and a regional map | – | – | – | – | – | – | – | – | – | – |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.

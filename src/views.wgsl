@@ -3,6 +3,7 @@
 @group(0) @binding(2) var color: texture_cube<f32>;   // seen from orbit; a = how much the surface shines
 @group(0) @binding(3) var wash: texture_cube<f32>;    // the map's watercolours; a = share of the sky under clouds
 @group(0) @binding(4) var smp: sampler;
+@group(0) @binding(5) var cover: texture_cube<f32>;   // shares of the land under grass, thick forest, sand and ice
 
 fn height(q: vec3f, lod: f32) -> f32 { return textureSampleLevel(relief, smp, q, lod).x; }
 fn to_light(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); }
@@ -134,11 +135,22 @@ fn fantasy(p: Place, x: vec2f) -> vec3f {
     let tint = textureSampleLevel(wash, smp, normalize(p.q + shake * 6.0), lod + 1.5).rgb;
     let pool = fractal(p.q + 4.0, 55.0 * dot_, p.thin, 4).w;
     let ink = vec3f(0.17, 0.105, 0.06);
+    // Ice is painted in body white, so that it is whiter than the paper: one smooth surface with a little blue at its edge.
+    let snow = vec3f(0.945, 0.960, 0.965) * (0.97 + 0.03 * sheet / vec3f(0.90, 0.82, 0.66));
     var col: vec3f;
     if d > 0.0 {
-        // Watercolour gathers at the edge of a stroke and in the hollows of the paper.
-        let strength = 0.62 + pool * 0.45 + 0.28 * exp(-d / 5.0);
-        col = sheet * mix(vec3f(1.0), tint, clamp(strength, 0.0, 1.0));
+        let on = textureSampleLevel(cover, smp, normalize(p.q + shake * 4.0), max(lod - 1.0, 0.0));
+        // Watercolour gathers at the edge of a stroke and in the hollows of the paper. Thick forest gets another coat.
+        let strength = 0.62 + pool * 0.45 + 0.28 * exp(-d / 5.0) + 0.25 * on.g;
+        col = sheet * mix(vec3f(1.0), tint * (1.0 - 0.16 * on.g), clamp(strength, 0.0, 1.0));
+        // Grass is easy to cross, so it is only a colour with short strokes of a dry brush in it, and sand is dotted.
+        let blades = noised(vec3f(p.q.x, p.q.y * 0.36, p.q.z) / (1.5 * dot_)).w + 0.35 * noised(p.q / (9.0 * dot_)).w;
+        col *= mix(vec3f(1.0), vec3f(0.80, 0.84, 0.66), smoothstep(0.12, 0.50, blades) * 0.85 * on.r);
+        let grain = noised(p.q / (1.25 * dot_) + 9.0).w;
+        col *= mix(vec3f(1.0), vec3f(0.78, 0.66, 0.50), smoothstep(0.42, 0.60, grain) * on.b);
+        let icy = on.a + 0.10 * noised(p.q / (7.0 * dot_) + 5.0).w;
+        col = mix(col, sheet * vec3f(0.72, 0.84, 0.92), smoothstep(0.22, 0.45, icy));
+        col = mix(col, snow, smoothstep(0.36, 0.62, icy) * (1.0 - 0.35 * smoothstep(9.0, 0.0, d)));
     } else {
         let near = exp(d / 26.0);
         // The open sea has the colours of its own biomes.
@@ -153,6 +165,9 @@ fn fantasy(p: Place, x: vec2f) -> vec3f {
             let line = clamp(0.95 - abs(-d - at) * size * 0.9, 0.0, 1.0);
             col = over(col, ink, line * broken * known * (0.50 - 0.075 * f32(k)));
         }
+        // Water shines and ice does not.
+        let floes = 1.0 - textureSampleLevel(color, smp, q, lod + 0.5).a;
+        col = mix(col, snow, smoothstep(0.35, 0.65, floes) * 0.80);
     }
     // Where shores crowd together, closer than the pen is wide, the mean distance to them hardly changes from place to place. A thinner line
     // keeps fjords and skerries from running into one blot.
@@ -160,8 +175,8 @@ fn fantasy(p: Place, x: vec2f) -> vec3f {
     let nib = (1.0 + 0.45 * noised(p.q * (0.045 / dot_) + 15.0).w) * mix(0.30, 1.0, clear);
     col = over(col, ink, clamp((nib - abs(d)) * size * 0.8 + 0.5, 0.0, 1.0) * mix(0.55, 0.92, clear));
     if u.show.z > 0.5 { col = over(col, ink, graticule(p) * 0.30); }
-    // On a flat map the paint runs out before the poles, where the paper goes on.
-    if u32(u.right.w) != 0u { col = mix(col, sheet, smoothstep(0.975, 0.9995, abs(p.q.y))); }
+    // On a map of the whole planet the paint runs out before the poles, where the paper goes on.
+    if u32(u.right.w) == 1u || u32(u.right.w) == 2u { col = mix(col, sheet, smoothstep(0.975, 0.9995, abs(p.q.y))); }
     return col;
 }
 

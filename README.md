@@ -34,7 +34,8 @@ leave that out, clear **Finer finish** on the **Planet** tab. The size of the ce
 | Turn and zoom | Drag, scroll. Double-click to centre a point |
 | Move through time | Drag on the timeline, press space to play, or use the arrow keys (10 Myr) |
 | Change what is shown | Pick one of the 42 layers on the left. The legend is at the lower right |
-| See the finished planet | Pick **Satellite view** or **Fantasy map**, first in the list, once history has reached the present. **Clouds** can be switched off below |
+| See the planet in detail | Pick **Satellite view** or **Fantasy map**, first in the list, at any moment. While time passes they are drawn coarsely, and finely once it stands still. **Clouds** can be switched off below |
+| See a place as it is | **Regional map**, below the map, is flat but not stretched, even at the poles |
 | See motion | Tick **Plate motion arrows** or **Prevailing winds** on the left |
 | Read a point | Click it. The **Place** tab lists everything there and can cut a cross-section |
 | See trends | **Charts** tab. Orange dots mark the real Earth today |

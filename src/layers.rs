@@ -53,8 +53,8 @@ const S: &str = "Surface";
 const C: &str = "Crust";
 const D: &str = "Interior";
 
-/// Group of the views that exist only once history has reached the present.
-pub const FINISHED: &str = "Finished planet";
+/// Group of the views that are drawn in more detail than the simulation has.
+pub const FINISHED: &str = "In detail";
 
 pub static LAYERS: &[Layer] = &[
     Layer { name: "Natural", group: S, unit: "", about: "Approximate true colour: ocean depth, bare rock, plants, ice and lava. Coasts and lakes are those that lasted over the last 8 to 15 million years.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Natural, get: |f, i| f.get(F::Z, i) },
@@ -97,12 +97,12 @@ pub static LAYERS: &[Layer] = &[
     layer!(D, "Volcanism", "km/Myr", 0.02, 10.0, true, ORANGE, |f, i| f.get(F::Volc, i), "Magma added by arcs, plumes, ridges and basin melting."),
     layer!(D, "Upper mantle temperature", "K", -250.0, 250.0, false, BLUE_RED, |f, i| f.get(F::Up, i), "Anomaly above 660 km: slabs are cold, insulated regions and plumes hot."),
     layer!(D, "Lower mantle temperature", "K", -250.0, 250.0, false, BLUE_RED, |f, i| f.get(F::Lo, i), "Anomaly below 660 km: old slabs and the hot piles that feed plumes."),
-    Layer { name: "Satellite view", group: FINISHED, unit: "", about: "Today's planet as a camera in orbit would see it, in some 60 times the detail of the grid. Height, climate, plants and rivers come from the simulation. What lies between its cells is made up to fit: fractal coasts, and valleys dug by water that runs over the land.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Satellite, get: |f, i| f.get(F::Z, i) },
-    Layer { name: "Fantasy map", group: FINISHED, unit: "", about: "Today's planet drawn in ink and watercolour on old paper. Mountains, forests, dunes, marshes and rivers stand where the simulation has them. Zoom in and more of them appear. The ships and sea serpents are made up.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Fantasy, get: |f, i| f.get(F::Z, i) },
+    Layer { name: "Satellite view", group: FINISHED, unit: "", about: "The planet as a camera in orbit would see it, in some 60 times the detail of the grid. Height, climate, plants and rivers come from the simulation. What lies between its cells is made up to fit: fractal coasts, and valleys dug by water that runs over the land.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Satellite, get: |f, i| f.get(F::Z, i) },
+    Layer { name: "Fantasy map", group: FINISHED, unit: "", about: "The planet drawn in ink and watercolour on old paper. Mountains, forests, dunes, marshes and rivers stand where the simulation has them. Zoom in and more of them appear. The ships and sea serpents are made up.", lo: 0.0, hi: 1.0, log: false, ramp: BLUE, kind: Kind::Fantasy, get: |f, i| f.get(F::Z, i) },
 ];
 
 impl Layer {
-    /// One of the two views of the finished planet.
+    /// One of the two views in more detail than the simulation has.
     pub fn finished(&self) -> bool {
         matches!(self.kind, Kind::Satellite | Kind::Fantasy)
     }

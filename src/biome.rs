@@ -126,6 +126,26 @@ biomes! {
     }
 }
 impl Biome {
+    /// How much of the ground of a biome is grass, thick forest, sand and ice, for the textures of the fantasy map. The thicker the
+    /// forest, the harder it is to cross, and the darker the map shows it.
+    pub fn cover(self) -> [f32; 4] {
+        use Biome::*;
+        match self {
+            Rainforest | PeatSwamp | CloudForest | CoolRainforest | Mangrove => [0.0, 1.0, 0.0, 0.0],
+            MonsoonForest | SwampForest | DarkTaiga | SeedlessForest => [0.0, 0.8, 0.0, 0.0],
+            DryForest | DryPine | WinterRainWood => [0.3, 0.3, 0.0, 0.0],
+            ForestSteppe => [0.6, 0.3, 0.0, 0.0],
+            b if b.info().group == "Forests" => [0.0, 0.6, 0.0, 0.0],
+            TropicalGrass | Pampas | Prairie | Steppe | FernPrairie | AlpineMeadow | FloodedGrass => [1.0, 0.0, 0.0, 0.0],
+            Savanna | FernSavanna | ColdSteppe | Puna | MossLand | Paramo => [0.8, 0.0, 0.0, 0.0],
+            MossTundra | ShrubTundra | ForestTundra | Heath | SaltMarsh => [0.5, 0.0, 0.0, 0.0],
+            DuneSea => [0.0, 0.0, 1.0, 0.0],
+            StonyDesert | ColdDesert | FogDesert | RockyDesert => [0.0, 0.0, 0.6, 0.0],
+            SemiDesert | ThornScrub | ColdScrub => [0.2, 0.0, 0.35, 0.0],
+            IceSheet | Glacier => [0.0, 0.0, 0.0, 1.0],
+            _ => [0.0; 4],
+        }
+    }
     pub fn info(self) -> &'static Info {
         &BIOMES[self as usize]
     }
