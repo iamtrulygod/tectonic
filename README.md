@@ -53,8 +53,8 @@ Changes to an ongoing process can apply to a whole new planet or only from the m
 
 Pictures and spreadsheets are saved in `Pictures\Tectonic` with the date and time in their names. Planets go to `Saved Games\Tectonic`; one on 240 km cells
 with a finer finish takes 0.4 GB, and each halving of the cells about four times as much. They are only saved when you say so, unless you tick
-**Save automatically while computing**. The same seed and inputs always give the same planet, however many processor cores compute it. On another
-operating system it may turn out differently, because sines and powers are rounded differently there.
+**Save automatically while computing**. On one computer, the same seed and inputs always give the same planet, however many processor cores
+compute it. On another computer it may turn out differently, because sines and powers can be rounded differently there. A saved planet is the same everywhere.
 
 ## Without a window
 

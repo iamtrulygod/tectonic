@@ -172,26 +172,32 @@ mod tests {
         while s.t < -150.0 {
             s.step();
         }
-        // Some columns have so little mud that it runs out.
-        s.plates.iter_mut().for_each(|p| p.cols.iter_mut().step_by(3).for_each(|c| c.sed = c.sed.min(0.02)));
         let ask: Vec<f32> = s.sea.iter().map(|&w| if w { 0.0 } else { 0.4 }).collect();
+        // Every second column that rivers dig is left with a tenth of the mud they take from it, so that it runs out on any planet.
+        let (_, first) = s.dig(&ask);
+        let mut thin = 0;
+        for (c, x) in s.plates.iter_mut().zip(&first).flat_map(|(p, t)| p.cols.iter_mut().zip(t)).filter(|(_, x)| x[0] > 0.0).step_by(2) {
+            c.sed = 0.1 * x[0];
+            thin += 1;
+        }
         let (dug, toll) = s.dig(&ask);
         let a = &s.g.area;
-        let (mut paid, mut sand, mut wet, mut bare) = ([0f64; 3], 0f64, 0f64, 0);
+        let (mut paid, mut sand, mut wet, mut short) = ([0f64; 3], 0f64, 0f64, 0);
         for (k, p) in s.plates.iter().enumerate() {
             for (((&l, c), x), foot) in p.loc.iter().zip(&p.cols).zip(&toll[k]).zip(&s.feet[k]) {
                 assert!(x[0] <= c.sed * 1.0001 && x[1] <= c.hc * 1.0001 && x[2] <= c.ho * 1.0001, "a column with {} km of sediment owes {}", c.sed, x[0]);
                 (0..3).for_each(|q| paid[q] += (x[q] * a[l as usize]) as f64);
                 sand += (x[0] * c.sand * a[l as usize]) as f64;
                 wet += if home(&s.own, k as u16, foot).is_some_and(|i| s.sea[i]) { (x[0] * a[l as usize]) as f64 } else { 0.0 };
-                bare += (x[0] > 0.0 && x[0] == c.sed) as u32;
+                // Rivers want more mud than it has in one of the cells that it lies under.
+                short += (x[0] > 0.0 && foot.0.iter().any(|&i| dug[i as usize].depth[0] > c.sed)) as u32;
             }
         }
         let given = |f: &dyn Fn(&Dug) -> f32| dug.iter().zip(a).map(|(d, a)| (f(d) * a) as f64).sum::<f64>();
         for (paid, given) in [(paid[0], given(&|d| d.sed)), (paid[1], given(&|d| d.hc)), (paid[2], given(&|d| d.ho)), (sand, given(&|d| d.sed * d.sand))] {
             assert!((paid - given).abs() < 1e-4 * given.max(1.0), "rivers got {given:.0} km3, the ground paid {paid:.0}");
         }
-        assert!(paid[0] > 1e6 && bare > 5, "{:.0} km3 of sediment and {bare} columns laid bare are too little to tell", paid[0]);
+        assert!(paid[0] > 1e6 && short > thin / 2, "{:.0} km3 of sediment and {short} of {thin} columns that run out are too little to tell", paid[0]);
         assert!(wet < 0.01 * paid[0], "{:.1}% came from the sea floor", 100.0 * wet / paid[0]);
     }
 }

@@ -515,6 +515,14 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** none in the model. Single planets have between 2.4 and 5.8, so even the mean of four is only good to 0.5. Twelve other planets gave 3.6 with the change and 4.3 without it.
 - **Fix:** the test works out its own error and fails only when the mean is too high by more than twice that.
 
+### A test that only passed at home
+- **Seen:** a test of rivers that use up all the mud passed on the computer it was written on, on Linux and on a Mac, and failed on GitHub's Windows.
+- **Cause:** none in the model. Another computer rounds differently and so grows another planet from the same seed. The test needed six columns laid bare and hoped that the planet
+  had them. There it had five. It had failed for want of such columns before, and thinning the mud had only made that rarer: eight planets had between 7 and 97.
+- **Fix:** the test asks the rivers what they would take, leaves half of those columns a tenth of it, and counts who runs short: 108 to 360 on the same eight planets.
+- **Test:** `rivers_dig_dry_ground_and_only_what_is_there`. It still fails when columns may pay more than they have.
+- **Lesson:** a test should set up the case it is about, not wait for a planet to have it. And one seed is one planet only on one computer.
+
 ### An old build in place of a new one
 - **Seen:** after five repairs, the new pictures were the same as the old ones down to the last byte.
 - **Cause:** two copies of the project shared one build folder. Each took the other's library for its own, so the build failed and the old program ran again.
