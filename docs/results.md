@@ -107,6 +107,21 @@ Run by hand, because each takes from a minute to hours.
 | | What each kind of land does | Pass |
 | Rivers dig a volume of ground, and old sand rots | Whole history on 240 km cells ends near the Earth | Pass: all 33 quantities in range |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 33 quantities in range |
+| A satellite view that gets finer as one zooms in | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range, now with the share of sand that is not quartz |
 
 **Planets can be saved** changes no physics. An opened planet goes on bit for bit as if it had never been closed. A planet on 240 km cells with a finer finish (802 pictures
 and 40 full states) makes a file of 429 MB that opens in 5.6 s.
+
+## Flicker in replay
+
+The share of the map that turns from land to water, or the other way, and is back one frame later. Measured with `python tools/clips.py` on 160 frames from eight stretches of 40 million years, on a planet with 120 km cells.
+
+| Version | Mean, % of the map per frame | Range over the eight stretches |
+|---|---|---|
+| Earlier checks, seeds 1 and 2 | 0.007 to 0.013 | – |
+| A satellite view that gets finer as one zooms in, seed 2 | 0.006 | 0.001 to 0.018 |
+
+The most in a single frame was 0.21%, some 2.1 billion years ago. That was sea ice: thin ice looks like water to the measurement. Lakes and islands held still there.
+
+In the satellite view and the fantasy map, 0.034% of the planet changed back from one moment to the next around 600 million years ago, nearly all of it single pixels along the shores, which glide with their plates.
+Patches of three pixels or more made up 0.001%, all of them sea and land. No lake jumped.
