@@ -46,9 +46,10 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
 1. **Ocean currents: [cGENIE](https://github.com/derpycode/cgenie.muffin)** (MIT). Done, as far as it helps. A budget of salt made the heat that the seas carry clearly worse (see
    [MODEL.md](MODEL.md#ocean-currents)), since the rain over the oceans is not good enough for it. What came out of the comparison: each hemisphere sinks its own cold water, which brought
    Europe a degree closer to the truth.
-2. **Climate: [CLIMBER-X](https://github.com/cxesmc/climber-x)** (GPL). Works out how mountains and warm or cold ground bend the winds into lasting highs and lows, and runs
-   [about 10,000 years a day](https://gmd.copernicus.org/articles/15/5905/2022/). An attempt at the highs and lows of the tropics did not help here. To test: do India and the
-   warm eastern coasts, now too dry, get more rain?
+2. **Climate: [CLIMBER-X](https://github.com/cxesmc/climber-x)** (GPL). Works out how mountains and warm or cold ground bend the winds into lasting highs and lows. Its idea was tried and does not
+   help: mountains explain hardly any of how the real winds differ along a parallel, and walls of mountains made both winds and rain worse. The heat of rain explains most of it, but in this
+   model it made wet places wetter and dry ones drier ([MODEL.md](MODEL.md#winds-and-the-water-cycle)). India and the warm eastern coasts stay too dry. What could still help is a coarse atmosphere that works out winds and rain together,
+   run now and then for the continents of the moment. That is a large piece of work, and it is not known yet whether it would be fast enough.
 3. **Coastlines: [CEM](https://github.com/csdms-contrib/cem)** (MIT). Waves carry sand along the shore and build spits and capes. Here the finer bends of a coast are noise.
 
 **Then the rest:**

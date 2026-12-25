@@ -354,6 +354,12 @@ Winters are still too wet, by 9% of the year's rain on cold land. In the savanna
 - *Vapour mixed by only half or two thirds of a storm's strength.* That gave 16–20% dry land, but the wet tropics got far too much and the skill on land fell from 0.82 to 0.78–0.81.
 - *Air over land that warms and cools through the year as much as the ground* instead of 60% as much. The rain law fits the measurements better so, but in the model it changed the skill by less than 0.001: what reaches a desert decides its rain, not how fast it falls.
 - *Mountains that block the low wind.* Air at 10 m/s climbs only about a kilometre, so real ranges do turn it aside. In the model this dried the Amazon from 1.46 to 0.96 m, because without the rest of the real wind around the Andes it only took moisture away.
+  Tried again with the balance of winds above, in which air that piles up before a wall builds up pressure and turns aside. With walls through which nothing passes above 4.0, 2.6 or 1.5 km the skill of the rain on land fell from 0.84 to 0.82, 0.76 and 0.76, the
+  Amazon from 2.45 to 1.76–2.11 m, and the likeness of the winds to the real ones from 0.38 to 0.31, 0.14 and 0.21.
+- *Winds that rain draws in.* Rain warms the air, which rises and draws in more. Among the real winds this counts most by far: driven by measured rain alone, the balance of winds matches how they differ along a parallel by 0.69, against 0.29 with
+  measured temperatures and 0.08 with mountains, which add only 0.01 to the other two. But it makes the most of the rain that is there. In the model the Congo, too wet already, went from 2.44 to 2.52–2.88 m and India, too dry, from 0.38 to 0.36–0.32 m
+  at a quarter, half and all of the strength that fits the Earth. The skill of the rain fell from 0.84 to 0.81 and the likeness of the winds from 0.38 to 0.33. So the way to better winds is not one more push added to these, but an atmosphere that works out
+  its winds and its rain together.
 - *Low clouds over cold seas.* Without them the eastern Pacific stays too warm and wet. Even with the real heat balance of the seas, rain there got only a little better.
 
 Over the poles and off ice sheets the outflowing surface wind is shallow, and air returns above it, so only 30% of
