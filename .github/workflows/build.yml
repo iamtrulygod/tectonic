@@ -79,6 +79,7 @@ jobs:
           name="tectonic-v$version-$NAME"
           mkdir -p "pack/$name" files
           $(command -v python3 || command -v python) tools/notices.py "$TARGET" > "pack/$name/NOTICES.txt"
+          cp LICENSE "pack/$name/LICENSE.txt"
           case "$RUNNER_OS" in
             Windows)
               cp "target/$TARGET/release/tectonic.exe" "target/$TARGET/release/headless.exe" "pack/$name/"

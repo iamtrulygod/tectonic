@@ -12,4 +12,4 @@ Unpack the file and start `tectonic`. You need a graphics card that supports Vul
 - **Windows:** click **More info**, then **Run anyway**.
 - **Mac:** close the warning, then go to **System Settings > Privacy & Security** and click **Open Anyway**.
 
-`headless` computes planets without a window, as the [README](https://github.com/iamtrulygod/tectonic#without-a-window) explains. `NOTICES.txt` has the licences of the libraries inside.
+`headless` computes planets without a window, as the [README](https://github.com/iamtrulygod/tectonic#without-a-window) explains. The program is under the Apache License 2.0, see `LICENSE.txt`. `NOTICES.txt` has the licences of the libraries inside.

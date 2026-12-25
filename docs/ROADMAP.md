@@ -10,7 +10,8 @@ average instead of 64 (see [what does not match](MODEL.md#how-close-does-it-get)
 ## Later: better rivers and coastlines, learned from others
 
 Other open-source projects have worked on the same problem. Read how they do it, try the best ideas on one of our planets, and compare the maps
-side by side. Take over ideas, not code: this project has no licence yet, and most of the others have terms of their own.
+side by side. Code under the MIT licence can be used here if its notice comes with it. From projects under the GPL take ideas only, because
+their terms do not fit the Apache licence of this one.
 
 - [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL): rivers that last through the history and cut gorges as the
   land rises, and coasts that keep their shape while a continent drifts. It turns a planet by half a cell and counts how much of the coast

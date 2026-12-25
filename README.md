@@ -87,3 +87,7 @@ the 240 and 120 km grids, which takes much longer: 9 and 40 minutes on two cores
 
 GitHub builds and tests every change on Windows, macOS and Linux (`.github/workflows/build.yml`). To publish a version, set it in `Cargo.toml` and push a tag with
 its number, such as `v0.1.0`: once all tests pass, the files for all three appear among the releases.
+
+## Licence
+
+[Apache License 2.0](LICENSE). You may use, change and pass on the program and its code, also in products you sell, as long as you keep the licence and its notices with it.
