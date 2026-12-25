@@ -1157,6 +1157,28 @@ fn alive(f: &Frame) -> [f32; 2] {
     }
     [sat(green.0 / green.1), sat(wood.0 / wood.1)]
 }
+/// Where `key` stands among the land of its cell, from 0 for the lowest to 1. Between cells it passes over from the order in one to the order in the next, or
+/// the borders of cells would show. Water gets 1.
+fn order_in_cells(n: usize, spots: &[Spot], nearest: &[u32], land: impl Fn(usize) -> bool + Sync, key: &[f32]) -> Vec<f32> {
+    let mut all: Vec<(u32, f32)> = (0..key.len()).into_par_iter().filter(|&i| land(i)).map(|i| (nearest[i], key[i])).collect();
+    all.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut cells = vec![(0, 0); n];
+    let mut at = 0;
+    for cell in all.chunk_by(|a, b| a.0 == b.0) {
+        cells[cell[0].0 as usize] = (at, at + cell.len());
+        at += cell.len();
+    }
+    let order = |k: usize, x: f32| {
+        let cell = &all[cells[k].0..cells[k].1];
+        (cell.partition_point(|a| a.1 < x) as f32 + 0.5) / cell.len() as f32
+    };
+    (0..key.len()).into_par_iter().map(|i| {
+        if !land(i) {
+            return 1.0;
+        }
+        spots[i].mix_of(|k| cells[k].1 > cells[k].0, |k| order(k, key[i])).unwrap_or_else(|| order(nearest[i] as usize, key[i]))
+    }).collect()
+}
 impl Look<'_> {
     fn slope(&self, i: usize) -> f32 {
         let step = |x: i32, y: i32| self.h[self.c.step(i, x, y)].max(0.0);
@@ -1164,7 +1186,7 @@ impl Look<'_> {
         (step(1, 0) - step(-1, 0)).hypot(step(0, 1) - step(0, -1)) / far
     }
     /// How dry each pixel is next to the rest of its cell, from 0 to 1. Water gathers on gentle slopes (as in the wetness index of Beven and Kirkby 1979) and
-    /// where rivers flood. Between cells it passes over from the order in one to the order in the next, or the borders of cells would show.
+    /// where rivers flood.
     fn rank(&self, nearest: &[u32]) -> Vec<f32> {
         let (c, land) = (self.c, |i: usize| self.water[i] == Water::Land);
         let mut key: Vec<f32> = (0..c.len()).into_par_iter()
@@ -1180,24 +1202,7 @@ impl Look<'_> {
                 sum / n
             }).collect();
         }
-        let mut all: Vec<(u32, f32)> = (0..c.len()).into_par_iter().filter(|&i| land(i)).map(|i| (nearest[i], key[i])).collect();
-        all.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        let mut cells = vec![(0, 0); self.g.g.n];
-        let mut at = 0;
-        for cell in all.chunk_by(|a, b| a.0 == b.0) {
-            cells[cell[0].0 as usize] = (at, at + cell.len());
-            at += cell.len();
-        }
-        let order = |k: usize, x: f32| {
-            let cell = &all[cells[k].0..cells[k].1];
-            (cell.partition_point(|a| a.1 < x) as f32 + 0.5) / cell.len() as f32
-        };
-        (0..c.len()).into_par_iter().map(|i| {
-            if !land(i) {
-                return 1.0;
-            }
-            self.spots[i].mix_of(|k| cells[k].1 > cells[k].0, |k| order(k, key[i])).unwrap_or_else(|| order(nearest[i] as usize, key[i]))
-        }).collect()
+        order_in_cells(self.g.g.n, self.spots, nearest, land, &key)
     }
     fn on(&self, x: F, i: usize) -> f32 {
         self.on_of(|k| self.g.f.get(x, k), i)
@@ -1625,7 +1630,32 @@ mod tests {
         assert_eq!(s.mix_of(|k| k < 2, |k| [5.0, 7.0, 9.0][k]), Some(7.0));
     }
 
-    /// Wetness was ranked within each cell alone, so the hexagons of the grid showed as patches with sharp borders.
+    /// Wetness was ranked within each cell alone, so it jumped from dry to wet at every border, and the hexagons of the grid showed as patches.
+    #[test]
+    fn order_passes_over_gradually_from_cell_to_cell() {
+        let f = Frame::of(&Sim::new(Params { level: 4, seed: 2, ..Default::default() }));
+        let ground = Ground::new(&f, 1);
+        let c = Cube::new(512);
+        let (spots, nearest): (Vec<Spot>, Vec<u32>) = (0..c.len()).into_par_iter().map(|i| {
+            let q = c.dir(i);
+            (ground.spot(q, &ground.rock(f.under(q))), f.grid.nearest(f.under(q)))
+        }).unzip();
+        // Every cell has its wet end in the north, next to the dry end of the one before.
+        let key: Vec<f32> = (0..c.len()).map(|i| c.dir(i).lat_lon().0).collect();
+        let dry = order_in_cells(f.grid.n, &spots, &nearest, |_| true, &key);
+        let mut step = [(0.0, 0.0f32); 2];
+        for i in (0..c.len()).filter(|&i| key[i].abs() < 60.0) {
+            for j in [c.step(i, 1, 0), c.step(i, 0, 1)] {
+                let k = &mut step[(nearest[i] != nearest[j]) as usize];
+                (k.0, k.1) = (k.0 + (dry[i] - dry[j]).powi(2), k.1 + 1.0);
+            }
+        }
+        let [inside, across] = step.map(|k: (f32, f32)| (k.0 / k.1).sqrt());
+        eprintln!("from pixel to pixel the order changes by {inside:.3} inside cells and {across:.3} from one cell to the next");
+        assert!(across < 2.0 * inside, "{inside:.3} inside, {across:.3} across");
+    }
+
+    /// Of all that is painted, nothing may follow the grid.
     #[test]
     fn borders_of_cells_do_not_show() {
         let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
