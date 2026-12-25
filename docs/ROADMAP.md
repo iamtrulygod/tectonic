@@ -22,7 +22,8 @@ million years lies within 1000 km of a continent on its own plate. The large pla
    ([Zhou and others 2020](https://doi.org/10.1126/sciadv.aaz1048); only an excerpt was read). To test: is the old floor gone, and do quiet coasts still last as long as they should?
 2. **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
    that plate goes. This would also give more small plates.
-
+3. **A steadiness test.** Turn the planet by half a cell, so that nothing changes but where the cells lie, and count how much of the coast changes
+   from land to sea or back. World Orogen has such a test. It would show how much of the flicker in the replay comes from the grid alone.
 
 ## Later: better rivers and coastlines, learned from others
 
