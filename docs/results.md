@@ -40,6 +40,9 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Cold water sinks in both hemispheres; salt tried and left out | 202 pass | 4.1 | 3.2 | 0.54 / 0.59 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Soil keeps winter's water for summer: the share of rain that falls in summer is 18% off instead of 26%, and 47% of the land is in the right one of 13 zones | 203 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Coasts on the satellite and fantasy maps as ragged as 249 real ones, and as different from place to place | 204 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Groundwater drains in weeks: rivers get 80% of their water in the wetter half of the year instead of 71%, really 78% (46 rivers) | 205 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+
+Since ground colours follow climate, working out the pictures of a planet takes 13% more processor time (51.2 s against 45.2 s for the whole drawing test). The 28% in the message of that commit was measured while other programs ran.
 
 ## Whole histories
 

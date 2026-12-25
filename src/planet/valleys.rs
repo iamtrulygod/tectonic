@@ -24,7 +24,8 @@ const GRADE: f32 = 1e-3;
 /// Retreat of each valley wall in average rock, km/Myr. Cliffs of the Colorado Plateau retreat by 0.5-6.7. The Grand
 /// Canyon became 16-29 km wide in 5-6 Myr.
 const WALLS: f32 = 1.5;
-/// Steepest slope from river to rim. Anything steeper slides (assumed; about 35 degrees).
+/// Steepest slope from river to rim, 35 degrees. Anything steeper slides: the mean slopes of mountains seldom pass 35-40 degrees, however fast rivers
+/// cut below them (DiBiase et al. 2012).
 const STEEP: f32 = 0.7;
 /// Troughs of ice are about this wide and this far apart, km, and take this share of the ice's work (assumed).
 const TROUGH: f32 = 5.0;

@@ -9,7 +9,7 @@ use super::*;
 
 /// Erodibility, km/Myr per (km^3/yr)^0.5 of discharge and unit slope. Tuned so rivers bring the
 /// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022), 4 Gt/yr in solution.
-const K_RIVER: f32 = 1.9;
+const K_RIVER: f32 = 1.65;
 /// Loose rock that waves of the open ocean take from every km of real shore, km^3/Myr. Tuned for the share of continents
 /// under shallow seas, 30% on Earth. Where the rock face is 50 m high (assumed) loose ground retreats by 19 cm a year and hard
 /// rock by 4; real cliffs by 23 and 3 (medians in Premaillon et al. 2018).
@@ -36,9 +36,10 @@ pub(super) fn per_cell(share: f32, dx: f32) -> f32 {
 /// How much faster slopes wear down per share of the year spent in the frost window. Assumed: a slope there
 /// for three months a year wears down twice as fast.
 const FROST: f32 = 4.0;
-/// Share of runoff that seeps through the ground and reaches rivers evenly over the year. Springs feed about
-/// half of the world's river flow, part of it within weeks (from memory).
-const GROUND: f32 = 0.4;
+/// Share of runoff that rivers get evenly over the year. Groundwater feeds 49-77% of their flow, but 4-8% of what is stored drains each day, 27% in deserts
+/// (medians by climate from 3394 catchments, Beck et al. 2013). So only 1-9% of a half-year's water is left for the other half, and twice that comes evenly:
+/// 2-3% where it is dry, 8-19% elsewhere.
+const GROUND: f32 = 0.13;
 /// How open a coast is to ocean waves, from the share of land within ~1000 km: a straight coast has
 /// half, an inland sea more.
 fn exposed(shelter: f32) -> f32 {
@@ -115,6 +116,21 @@ fn surf(g: &Grid, swell: &[f32], sea: &[bool]) -> Vec<f32> {
 impl Sim {
     /// Erode, carry and deposit. Returns the mass moved, Gt. All loads are in Gt because rock swells
     /// by a quarter when it turns into loose sediment.
+    /// The share of its water that each cell lets go in the northern summer half of the year: what the ground does not give back to the air. Snow waits for
+    /// the warm half of the year and then runs off at once.
+    pub(super) fn first_half(&self) -> Vec<f32> {
+        let [a, b] = &self.seasons;
+        (0..self.g.n)
+            .into_par_iter()
+            .with_min_len(1024)
+            .map(|i| {
+                let half = self.lean(i);
+                let (sa, sb) = (glaciers::snow_share(self.temp[i] + half).powi(2) * a.spare[i].max(0.0), glaciers::snow_share(self.temp[i] - half).powi(2) * b.spare[i].max(0.0));
+                let late = if half > 0.0 { sa + sb } else { 0.0 };
+                lerp(sat((a.spare[i] - sa + late) / (a.spare[i] + b.spare[i]).max(1e-6)), 0.5, GROUND)
+            })
+            .collect()
+    }
     pub(crate) fn surface(&mut self) -> f64 {
         let g = self.g.clone();
         let area = |i: usize| g.area[i] as f64;
@@ -130,19 +146,7 @@ impl Sim {
         // Rivers follow their valley floors, so they can hold their course through land that rises across it.
         let old: Vec<Valley> = self.col.iter().map(Valley::of).collect();
         let mut v = Rivers::new(&g, z, &old, sea, sl, &runoff, &loss, &self.swamp);
-        // When the water comes: with what the ground does not give back to the air. Snow waits for the warm half of the year and then runs off at once.
-        let first: Vec<f32> = (0..n)
-            .into_par_iter()
-            .with_min_len(1024)
-            .map(|i| {
-                let [a, b] = &self.seasons;
-                let half = self.lean(i);
-                let (sa, sb) = (glaciers::snow_share(self.temp[i] + half).powi(2) * a.spare[i].max(0.0), glaciers::snow_share(self.temp[i] - half).powi(2) * b.spare[i].max(0.0));
-                let late = if half > 0.0 { sa + sb } else { 0.0 };
-                lerp(sat((a.spare[i] - sa + late) / (a.spare[i] + b.spare[i]).max(1e-6)), 0.5, GROUND)
-            })
-            .collect();
-        let timing = v.summer_flow(&g, &runoff, &first);
+        let timing = v.summer_flow(&g, &runoff, &self.first_half());
         // Part of that water travels as ice.
         let gain: Vec<f32> = (0..n)
             .into_par_iter()

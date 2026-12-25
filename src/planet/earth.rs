@@ -364,6 +364,65 @@ mod tests {
         }
     }
 
+    /// Rivers swell and shrink with rain, snow and what the ground holds back.
+    #[test]
+    fn rivers_run_in_their_seasons() {
+        // The land each river drains, roughly, as degrees of latitude and longitude. Then the share of its water that comes from April to September, and in the
+        // wettest six months on end. From monthly means of gauges near the mouths, as French Wikipedia gives them from GRDC and others.
+        const RIVERS: [(&str, [f32; 4], f32, f32); 46] = [
+            ("Lena", [52.0, 72.0, 105.0, 130.0], 0.851, 0.913), ("Yenisei", [50.0, 70.0, 85.0, 105.0], 0.794, 0.830),
+            ("Ob", [50.0, 67.0, 60.0, 85.0], 0.776, 0.821), ("Mackenzie", [54.0, 68.0, -135.0, -110.0], 0.742, 0.794),
+            ("Yukon", [60.0, 67.0, -165.0, -135.0], 0.774, 0.848), ("Kolyma", [62.0, 69.0, 145.0, 162.0], 0.918, 0.957),
+            ("Indigirka", [64.0, 71.0, 140.0, 148.0], 0.957, 0.987), ("Yana", [64.0, 71.0, 130.0, 140.0], 0.975, 0.994),
+            ("Amur", [44.0, 55.0, 110.0, 140.0], 0.751, 0.863), ("Volga", [50.0, 61.0, 33.0, 58.0], 0.725, 0.725),
+            ("Pechora", [62.0, 68.0, 52.0, 62.0], 0.830, 0.883), ("Northern Dvina", [59.0, 64.0, 40.0, 52.0], 0.782, 0.782),
+            ("Don", [47.0, 53.0, 37.0, 44.0], 0.714, 0.774), ("Dnieper", [47.0, 55.0, 27.0, 36.0], 0.552, 0.653),
+            ("Ural", [50.0, 54.0, 52.0, 60.0], 0.877, 0.877), ("Danube", [43.0, 49.0, 10.0, 28.0], 0.555, 0.598),
+            ("Rhine", [47.0, 52.0, 6.0, 10.0], 0.469, 0.568), ("Loire", [45.0, 48.0, 0.0, 5.0], 0.320, 0.764),
+            ("Ebro", [40.0, 43.0, -4.0, 1.0], 0.411, 0.672), ("Po", [44.0, 47.0, 7.0, 12.0], 0.491, 0.528),
+            ("Ganges", [24.0, 31.0, 75.0, 88.0], 0.753, 0.896), ("Brahmaputra", [26.0, 31.0, 82.0, 97.0], 0.756, 0.835),
+            ("Indus", [30.0, 36.0, 70.0, 80.0], 0.848, 0.860), ("Irrawaddy", [21.0, 28.0, 94.0, 98.0], 0.706, 0.812),
+            ("Mekong", [15.0, 30.0, 98.0, 107.0], 0.685, 0.859), ("Yangtze", [26.0, 34.0, 92.0, 118.0], 0.677, 0.713),
+            ("Xi Jiang", [22.0, 26.0, 103.0, 112.0], 0.792, 0.802), ("Godavari", [17.0, 21.0, 74.0, 82.0], 0.836, 0.966),
+            ("Blue Nile", [9.0, 13.0, 35.0, 39.0], 0.747, 0.928), ("Senegal", [11.0, 16.0, -12.0, -7.0], 0.447, 0.941),
+            ("Chari", [7.0, 12.0, 15.0, 22.0], 0.341, 0.872), ("Ubangi", [3.0, 8.0, 18.0, 27.0], 0.474, 0.799),
+            ("Congo", [-12.0, 5.0, 14.0, 30.0], 0.440, 0.561), ("Orinoco", [3.0, 9.0, -72.0, -62.0], 0.657, 0.788),
+            ("Magdalena", [2.0, 9.0, -77.0, -73.0], 0.495, 0.591), ("Amazon", [-14.0, 2.0, -76.0, -55.0], 0.599, 0.616),
+            ("Tocantins", [-16.0, -5.0, -50.0, -46.0], 0.425, 0.813), ("Xingu", [-14.0, -4.0, -55.0, -51.0], 0.479, 0.858),
+            ("Sao Francisco", [-20.0, -10.0, -46.0, -41.0], 0.384, 0.703), ("Parana", [-27.0, -16.0, -58.0, -45.0], 0.472, 0.577),
+            ("Uruguay", [-31.0, -27.0, -57.0, -50.0], 0.557, 0.620), ("Mississippi", [31.0, 49.0, -110.0, -80.0], 0.515, 0.651),
+            ("Ohio", [36.0, 41.0, -88.0, -78.0], 0.420, 0.749), ("Columbia", [43.0, 51.0, -122.0, -111.0], 0.680, 0.692),
+            ("Fraser", [50.0, 54.0, -125.0, -118.0], 0.775, 0.785), ("Murray", [-37.0, -28.0, 142.0, 150.0], 0.443, 0.746),
+        ];
+        let mut s = earth(5);
+        settle(&mut s, 60);
+        let (first, g) = (s.first_half(), s.g.clone());
+        let (mut off, mut off_max, mut mean, mut n) = (0.0, 0.0, [0.0; 2], 0.0);
+        for (name, [south, north, west, east], real, peak) in RIVERS {
+            let (mut all, mut warm) = (0.0, 0.0);
+            for i in (0..g.n).filter(|&i| !s.sea[i]) {
+                let (lat, lon) = g.pos[i].lat_lon();
+                if (south..north).contains(&lat) && (west..east).contains(&lon) {
+                    let w = s.spare[i].max(0.0) * g.area[i];
+                    (all, warm) = (all + w, warm + w * first[i]);
+                }
+            }
+            assert!(all > 0.0, "{name} has no water");
+            let ours = warm / all;
+            eprintln!("{name:16} April to September {ours:.2}, really {real:.2}; wetter half {:.2}, really {peak:.2}", ours.max(1.0 - ours));
+            off += (ours - real).powi(2);
+            off_max += (ours.max(1.0 - ours) - peak).powi(2);
+            mean[0] += ours.max(1.0 - ours);
+            mean[1] += peak;
+            n += 1.0;
+        }
+        let (off, off_max, mean) = ((off / n).sqrt(), (off_max / n).sqrt(), mean.map(|x| x / n));
+        eprintln!("RMS error {off:.3} from April to September, {off_max:.3} in the wetter half; wetter half on average {:.3}, really {:.3}", mean[0], mean[1]);
+        // The water of the largest rivers takes months to reach the sea, which is left out. So some real ones swell later and flow a little more evenly.
+        assert!((mean[0] - mean[1]).abs() < 0.05, "rivers get {:.2} of their water in the wetter half of the year, really {:.2}", mean[0], mean[1]);
+        assert!(off_max < 0.14, "the share of water in the wetter half of the year is off by {off_max:.3}");
+    }
+
     /// The measured climate of all land, 1991-2020, in 2,509 squares of 3 degrees: row from the north, column from the date line, twice the yearly mean in C,
     /// five times how much the warmest month is warmer, and the rain of the summer and the winter half of the year in mm (April to September is summer in the
     /// north, as in the model; the six warmest months would split the rains of the Sahel, which come after the heat). Averaged from the data of

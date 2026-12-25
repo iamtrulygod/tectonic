@@ -57,14 +57,14 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
 
 | Field | Project | Licence | What to look for |
 |---|---|---|---|
-| Water cycle | [WTM](https://github.com/KCallaghan/WTM) | GPL | Groundwater that moves. Here it is a fixed 40% of the runoff |
-| Erosion | [Landlab](https://github.com/landlab/landlab) | MIT | Many small parts, among them landslides, rock types and tidal marshes |
+| Water cycle | [WTM](https://github.com/KCallaghan/WTM) | GPL | Done, as far as it matters. Its question, how long groundwater holds water back, was answered with measurements: weeks, not half a year ([MODEL.md](MODEL.md#what-the-seasons-do-to-the-ground)). Water that flows underground from cell to cell is left out |
+| Erosion | [Landlab](https://github.com/landlab/landlab) | MIT | Many small parts. Landslides were there already: walls steeper than 35° slide. More of them would lower the land, which is a quarter too low. Still to look at: tidal marshes |
 | Ice | [Yelmo](https://github.com/palma-ice/yelmo) | GPL | How ice sheets flow |
 | Impacts | [Cratermaker](https://github.com/MintonGroup/cratermaker) | GPL | The shapes of craters and how they wear down. Written in Rust |
 | Plants | [BIOME4](https://github.com/jedokaplan/BIOME4) | GPL | Biomes worked out from the climate |
 | Plants | [pyrealm](https://github.com/ImperialCollegeLondon/pyrealm) | MIT | How much plants grow |
 | Air and carbon | [SCION](https://github.com/bjwmills/SCION) | none | A carbon cycle over geological time, to check the one here against |
-| Fantasy map | [Nortantis](https://github.com/jeheydorn/nortantis) | AGPL | How to draw mountains, rivers and coasts |
+| Fantasy map | [Nortantis](https://github.com/jeheydorn/nortantis) | AGPL | Done. The idea of mountains in ranges with hills at their feet came from it, no code |
 | Fantasy map | [Azgaar's generator](https://github.com/Azgaar/Fantasy-Map-Generator) | MIT | The same |
 | Fantasy map | [mapgen4](https://github.com/redblobgames/mapgen4) | Apache | The same |
 

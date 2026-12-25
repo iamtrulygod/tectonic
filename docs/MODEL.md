@@ -506,7 +506,10 @@ Each half of the average year has its own rain, temperature and evaporation. Fro
 yearly cycle adds up to over a step:
 
 - **Snow** falls in the cold half and waits. It runs off when the warm half comes, or turns to ice if summer cannot melt it.
-- **Groundwater** takes 40% of the runoff and feeds it to rivers evenly all year (assumed †).
+- **Groundwater** feeds 49–77% of the flow of rivers, but it drains within weeks: 4–8% of what is stored each day in most climates, 27% in deserts
+  ([Beck et al. 2013](https://openresearch-repository.anu.edu.au/items/251483f3-90da-4992-b766-321a460f5599), 3,394 rivers). Little is left for the other half of the year, so only 13% of a river's water comes evenly all year.
+  Held against 46 real rivers from the Lena to the Murray, 80% of the water now comes in the wetter half of the year, really 78%. With the 40% that were assumed before it was 71%. Single rivers are off by 12 points,
+  since the rain is not always right and the water of the largest rivers takes months to reach the sea, which is left out.
 - **Floods.** Each river adds up how much of its water comes in each half-year, and lakes even that out. A river cuts only
   when it floods: in fast-cutting rivers [6–20% of the time](https://wpg.forestry.oregonstate.edu/sites/default/files/seminars/Lague_2005.pdf)
   (Lague et al. 2005). Here that takes twice the mean flow, with daily flows scattered exponentially around each
@@ -602,7 +605,8 @@ has already lost, and it may never be larger than that. So mass stays balanced a
 [1.5 m per km](https://www.npshistory.com/publications/geology/pp/669/secd4b.htm) in the Grand Canyon and cuts
 [100–160 m per million years](https://rock.geosociety.org/net/gsatoday/archive/30/2/pdf/i1052-5173-30-2-8.pdf); it carried about 18 km³ of water a year (†).
 A river never cuts below the slope it needs to move its mud (assumed). Each wall retreats 1.5 km/Myr in average rock; cliffs of the
-Colorado Plateau retreat by [0.5–6.7](https://en.wikipedia.org/wiki/Scarp_retreat). A canyon therefore forms where land rises or a river
+Colorado Plateau retreat by [0.5–6.7](https://en.wikipedia.org/wiki/Scarp_retreat). Walls steeper than 35° slide until they no longer are: the slopes of real mountains seldom pass
+[35–40° on average](https://www.public.asu.edu/~aheimsat/publications/DiBiase%20et%20al%20ESPL%2012.pdf), however fast rivers cut below them (DiBiase et al. 2012). A canyon therefore forms where land rises or a river
 crosses dry high ground, widens, and disappears when the ground around it has worn down. In a test, a river like the Colorado
 crosses a plateau 2.2 km high for 6 million years and must cut a canyon 0.9–2.1 km deep and 8–32 km wide. The Grand Canyon is 1.6 km deep and 16–29 km wide.
 
@@ -771,8 +775,8 @@ height, the plants that the simulation grows there, swamps, deltas, ice, lakes, 
 no trees where even the warmest month is below 9.5 °C, tropical forest where even the coldest is above 15.5 °C (Köppen has 18). How much forest and green there is comes from the simulation. The rules only give it a name, and nothing in the
 physics depends on them. Past ages have biomes of their own: bare plains, microbe crust, moss country, and forests and prairies of ferns before there were flowers and grass.
 
-Tests: 43 real places get their real biome when given their real climate and plants, so the names fit. On a map of the Earth with the simulated climate only 19 of 30 places get a fitting one.
-The others are places where the climate is wrong: central India gets a quarter of its rain, the Great Plains get theirs in winter, and Belarus is 5 °C too cold.
+Tests: 43 real places get their real biome when given their real climate and plants, so the names fit. On a map of the Earth with the simulated climate 21 of 30 places get a fitting one.
+The others are mostly places where the climate is wrong: central India gets an eighth of its rain, Tennessee and Uruguay about a third, and Belarus is some 6 °C too cold (against figures from memory).
 
 ## The satellite view and the fantasy map
 

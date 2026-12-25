@@ -630,3 +630,9 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** the numbers were fitted to the real land, given in cells.
 - **Two wrong turns:** the first fit was made on a planet of ours, whose own faults it would have hidden. The second used the test map of the Earth, which consists of rectangles 500 km wide.
 - **Test:** `coasts_are_as_ragged_as_on_the_real_earth`, on cells of 240 and of 60 km.
+
+### Rivers that never ran dry
+- **Seen:** while replacing a number "from memory". 40% of the water reached the rivers evenly all year, so no river could get more than 80% of it in one half of the year. 22 of 46 real rivers do, and the Yana in Siberia gets 99%.
+- **Cause:** about half of all river water does come out of the ground, as remembered. But the ground gives it back within weeks, not over the year.
+- **Fix:** 13%, from how fast 3,394 real rivers drain their ground. Rivers in monsoon and snow country now cut up to 39% faster, so the speed of all rivers was lowered by a seventh to bring as much mud to the sea as before.
+- **Test:** `rivers_run_in_their_seasons`, which fails with the old number.
