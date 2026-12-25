@@ -84,7 +84,8 @@ fn rivers_never_climb() {
         assert!(rise < 1.0, "a river climbs {rise:.1} m at step {k}");
         checked += all;
     }
-    assert!(checked > 12_500, "only {checked} stretches were checked");
+    // How much land so young a planet has is largely chance: 17 of them had 8,300 to 31,800 stretches.
+    assert!(checked > 5_000, "only {checked} stretches were checked");
 }
 
 /// The ground of a moving plate looked rougher whenever its cells lined up with the grid, so shallow hollows and their

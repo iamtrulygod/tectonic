@@ -550,6 +550,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** they start with the mantle of their time, 1400 °C, and get 300 million years to come alive before anything is counted. Now plates move at 26–35 mm a year.
 - **Test:** `quiet_coasts_seldom_sink_unless_a_trench_runs_on_along_them`
 
+### A trench test on planets without trenches
+- **Seen:** the new test for strips that tear off found 51 places to try on one planet, and none at all on the other three.
+- **Cause:** such made-up planets start with 14 plates and no slabs. Nothing pulls the plates yet, so they weld: within 20 million years one planet had 2 left and the other three had 1. The test had waited 80 million years to be sure that trenches were there.
+- **Why it was noticed:** the test counts its places and asks for at least 200. Without that, one lucky planet would have passed it for all four. Planets in the app start four billion years ago and are not affected.
+- **Fix:** it takes six planets after ten steps, while they still have all their plates and 492 places to try.
+- **Test:** `strips_tear_off_behind_trenches_where_the_ground_is_hot`
+
 ### A limit that chance alone could break
 - **Seen:** a test of how often quiet coasts sink failed after a change to the winds: 4.7 times in 100 Myr, where 4.5 was allowed.
 - **Cause:** none in the model. Single planets have between 2.4 and 5.8, so even the mean of four is only good to 0.5. Twelve other planets gave 3.6 with the change and 4.3 without it.
@@ -582,6 +589,18 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
   regions answered up to five times as strongly. Each nudge went too far, and the next one too far back.
 - **Fix:** the answer is measured, and the nudge is as large as that asks for. The worst of 48 belts is now off by 0.9% of the sky, after four rounds as well as after 24.
 - **Test:** `every_region_is_as_cloudy_as_its_climate`, over four days of weather
+
+### Mountains that ate the continents
+- **Seen:** plates that squeeze the ground above trenches gave twelve planets land of just the right height after 500 million years, and all 200 tests passed. After 4 billion years the same rule left continents on 29% of the planet instead of 46%,
+  with a third of the crust gone and the land 1,180 m high.
+- **Cause:** squeezing takes area, and nothing gave it back. Smaller continents make room for the sea, so it falls. Then shelves run dry, mud no longer settles there and goes down the trenches, and the continents shrink faster still.
+- **Not a fix:** stretching as the counterpart, in three forms. Continents grew to more than half of the planet, and the mountains sank again. The rule is left out until what gives area back on Earth is in the model.
+- **Lesson:** a loss of half a percent in 100 million years looks like chance on a short run and decides the outcome of a long one. Where a change moves something that adds up over time, run whole histories first.
+
+### Land compared with ice
+- **Seen:** land here seemed a third too low, 530 m on average where the Earth has 800.
+- **Cause:** those 800 m are measured on top of the ice sheets, two kilometres thick in Antarctica. The model gives the ground below. Without the ice sheets the Earth has about 650 m.
+- **Lesson:** before closing a gap to the Earth, check that both numbers measure the same thing.
 
 ### Two rules for the same snow
 - **Seen:** by the user, who asked whether the snow on a mountain of the fantasy map is as much as it really has. It was not. Whole ranges were white that are bare from orbit.

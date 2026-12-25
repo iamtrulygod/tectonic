@@ -32,6 +32,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Only storms carry vapour, and dry air keeps it | 188 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Trenches spread along quiet coasts, and only real sea floor has an age | 190 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | A day of weather in the satellite view, with a slider for its clouds, and measured ground colours | 194 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
+| Hot ground behind trenches, and strips that tear off there | 192 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Mountains in ranges, hills at their feet and lit slopes on the fantasy map | 196 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Snow on the fantasy map as in the satellite view, and fewer lines around small islands | 199 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | The tallest mountains of the fantasy map are the highest, and mostly the snowy ones | 199 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
@@ -41,6 +42,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Soil keeps winter's water for summer: the share of rain that falls in summer is 18% off instead of 26%, and 47% of the land is in the right one of 13 zones | 203 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Coasts on the satellite and fantasy maps as ragged as 249 real ones, and as different from place to place | 204 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Groundwater drains in weeks: rivers get 80% of their water in the wetter half of the year instead of 71%, really 78% (46 rivers) | 205 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| All of the above together | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 Since ground colours follow climate, working out the pictures of a planet takes 13% more processor time (51.2 s against 45.2 s for the whole drawing test). The 28% in the message of that commit was measured while other programs ran.
 
@@ -67,6 +69,8 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | A satellite view that gets finer as one zooms in | – | – | – | – | – | – | – | – | – | – |
 | Only storms carry vapour, and dry air keeps it | 13.8 | 400 | 7 | 33 | 1.15 | 0.73 | 15 | 36 | 54 | 95 |
 | Trenches spread along quiet coasts, and only real sea floor has an age | 12.9 | 366 | 9 | 32 | 1.08 | 0.83 | 12 | 30 | 61 | 63, counted anew |
+| A day of weather in the satellite view, with a slider for its clouds, and measured ground colours | – | – | – | – | – | – | – | – | – | – |
+| Hot ground behind trenches, and strips that tear off there | 13.6 | 381 | 7 | 31 | 1.07 | 0.77 | 12 | 30 | 67 | 64 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -124,6 +128,8 @@ The change costs 4% computing time (processor time for the same 40 million years
 **Trenches spread** leaves the rest much as it was. Crust fell from 1.15 to 1.08 times today's, and the mantle ended at 1343 °C instead of 1365 (1350 on Earth), probably because more plates carry more of its heat out. Rain on land rose from 0.73 to 0.83 m a year and land under 0.25 m went back from 15 to 12%,
 7 to 15% on single planets, which may be chance: the climate itself has not changed. The age of the sea floor is not comparable with the rows above, which counted the rims of continents too. Single planets have 47 to 93 million years.
 
+**Hot ground behind trenches** hardly moves these averages. Single planets now differ more: 0.91 to 1.16 times today's crust, 6 to 23% dry land, 25 to 38 plates. The land stands 530 m high on average, where it was 600 (800 on Earth), a small step back if it is not chance.
+
 ### Quiet coasts and trenches
 
 Three histories each from four planets (seeds 1–4 at −500 Myr, 240 km cells, without the finer finish), measured every 5 million years until today. ± is the error of the mean.
@@ -157,6 +163,100 @@ Four times as many trial cracks for plates that tear, tried on four planets, cha
 | Land, % | 29 | 29.7 ± 0.6 | 25.8 ± 0.5 | **24.7 ± 0.5** |
 | Thickness of felsic crust in continents, km | – | 33.9 ± 0.2 | 33.4 ± 0.2 | 32.9 ± 0.2 |
 
+**Where that land goes.** No rock is lost: the volume of the crust stays the same. With the harder pull continents stand 75 m lower against the sea, partly because the sea stands 40 m higher and partly because they are 0.2 km thinner.
+So much land lies just above the water that this drowns 3% of the planet.
+
+**Trenches with a motion of their own** were tried next, and left out. The slab pulls its hinge back, and the mantle holds it: little near the ends of a trench, where it can flow around the slab, and firmly in the middle
+of a wide one ([Schellart and others 2007](https://www.nature.com/articles/nature05615); only the abstract was read). The ground behind trenches is thin and hot in all three trials, and strips tear off there. Four planets each, 500 million years:
+
+| | Earth | As built | Hinge pulled as hard as now | 3 times as hard | 5.5 times, as hard as the plate that sinks |
+|---|---|---|---|---|---|
+| How fast trenches fall back, mm a year | 11–15 | 3.9 ± 0.9 | 2.5 ± 0.1 | 4.7 ± 0.4 | 6.1 ± 0.3 |
+| Trenches that fall back, % of length | 62–78 | 58 ± 2 | 58 ± 0.5 | 67 ± 1 | 71 ± 1 |
+| How fast plates close there, mm a year | 55 | 35 ± 1 | 32 ± 0.6 | 32 ± 0.5 | 30 ± 0.5 |
+| Length of all trenches, thousand km | 62 | 88 ± 5 | 98 ± 2 | 95 ± 4 | 100 ± 7 |
+| Speed of plates, mm a year | 40 | 39 ± 1 | 37 ± 0.8 | 32 ± 0.6 | 30 ± 0.7 |
+| Plates under 1% of the surface | – | 9 ± 0.8 | 15 ± 0.5 | 19 ± 1 | 19 ± 0.5 |
+| Land, % | 29 | 29 ± 1.4 | 29 ± 1.1 | 24 ± 1.5 | 23 ± 1.3 |
+
+Small plates become more common, but trenches grow longer and plates slower, which is the wrong way, and a pull strong enough to matter again costs land. Time to compute was not the obstacle: it changed by about a tenth at most.
+
+**Hot ground behind trenches, and strips that tear off there**, came out of these trials and are built in, with the usual pull and no motion of the trench's own. The plate behind trenches was 90 km thick, where the Earth's is 50 to 60, and on ground
+that thick, letting strips tear changes little. Twelve histories as above:
+
+| | Earth | Trenches spread | and hot ground | and strips tear off, as built |
+|---|---|---|---|---|
+| Plates | 52, many too small for these cells | 28.6 ± 0.9 | 27.3 ± 1.3 | 32.1 ± 1.0 |
+| of them under 1% of the surface | – | 9.0 ± 0.4 | 8.5 ± 0.6 | 13.2 ± 0.6 |
+| Trenches with a small plate above them, % of length | – | – | 12 ± 1 | 27 ± 1 |
+| Trenches with a young sea behind them, % of length | – | – | 12.7 ± 0.4 | 13.7 ± 0.4 |
+| How fast trenches fall back, mm a year | 11–15 | 4.2 ± 0.4 | 3.5 ± 0.2 | 3.6 ± 0.2 |
+| Length of trenches, thousand km | 62 | 90 ± 2 | 88 ± 3 | 89 ± 3 |
+| Speed of plates, mm a year | 40 | 39.0 ± 0.7 | 40.2 ± 0.5 | 39.3 ± 0.7 |
+| Mean age of the sea floor, Myr | 64 | 66 ± 3 | 66 ± 2 | 67 ± 4 |
+| Mean age of quiet coasts, Myr | 104 today, about 120 before | 125 ± 4 | 125 ± 4 | 125 ± 5 |
+| Land, % | 29 | 29.7 ± 0.6 | 31.8 ± 0.8 | 30.2 ± 0.7 |
+| Thickness of felsic crust in continents, km | – | 33.9 ± 0.2 | 33.7 ± 0.2 | 33.1 ± 0.2 |
+| Times in 100 Myr that a strip tears off, and that plates weld | – | 0 and 7 | 0 and 8 | 11 and 15 |
+
+That gives half as many small plates again for 0.8 km of crust, and land and speeds stay the same within chance. Few seas open behind the strips, and trenches fall back no faster: most strips weld on to a plate again. The middle column was run with an earlier way
+to find the ground near a trench, which gives the same results within chance. A step takes less than 1% longer: 0.5 ms of 257 on 240 km cells and 4 of 3,700 on 60 km cells, single thread.
+
+### Squeezing, tried and left out
+
+A trench gives way only so fast. By measurements of real trenches, the plate above is neither squeezed nor stretched when it comes on at 25 mm a year less half the speed of the plate that sinks
+([Lallemand and others 2008](https://hal.archives-ouvertes.fr/hal-00411731/file/Lallemand2008-Tectonics.pdf)). In this trial, ground above a trench got narrower and thicker where its plate came on faster than that. It gave way with the cube of the push, once the weight of thick
+crust was taken off, over 900 km inland ([England and others 1985](https://earthref.org/ERR/35914)), and pushed back on both plates. Of these papers only search excerpts were read.
+
+**On ground laid out like the Andes it works:** they get 9.7 mm a year narrower under 9.5 TN/m, without being set to. Really it is [8 to 10](https://escholarship.org/content/qt4dk7t564/qt4dk7t564.pdf) over the long run, under [about 9](https://app.ingemmet.gob.pe/biblioteca/pdf/Reg-6.pdf).
+
+**On 500 million years it looked like a success.** Twelve histories:
+
+| | Earth | As built | Squeezed |
+|---|---|---|---|
+| Mean height of the ground on land, m | ~650 | 485 ± 15 | 662 ± 27 |
+| Land over 1, 2, 3 and 4 km high, % | 22, 7, 3 and 2 | 15, 4, 1.1 and 0.2 | 22, 6.5, 1.7 and 0.4 |
+| Continents, % of the surface | 41 | 45.9 ± 0.5 | 43.3 ± 0.6 |
+| Land, % of the surface | 29 | 30.2 ± 0.7 | 34.1 ± 0.6 |
+| Speed of plates, mm a year | 40 | 39.3 ± 0.7 | 40.4 ± 0.5 |
+| Length of trenches, thousand km | 62 | 89 ± 3 | 99 ± 3 |
+
+**Over a whole history no version is an improvement.** Four planets each, 4 billion years, as they are today:
+
+| | Earth | As built | Squeezed only | and stretched, by weight and as hard as the slab draws | and stretched, by weight alone | and stretched, with no limit to the pull |
+|---|---|---|---|---|---|---|
+| Continents, % of the surface | 41 | 46 | **29** | **58** | 51 | **54** |
+| Land, % of the surface | 29 | 31 | 28 | **12** | 27 | **17** |
+| Continental crust, today's = 1 | 1 | 1.07 | **0.70** | **1.31** | 1.19 | **1.25** |
+| Mean height of the ground on land, m | ~650 | 530 | **1180** | 380 | **400** | 425 |
+
+**Why.** Squeezing alone takes area and nothing gives it back. The sea falls, shelves run dry, and mud that used to settle there goes down the trenches, 3.6 km³ a year instead of 1.9. So crust is lost, and faster and faster. Stretching does the opposite, and too much of it.
+What adds and takes continental area, km² a year, on four planets over 300 million years:
+
+| | As built | Squeezed only | and stretched, as hard as the slab draws | and stretched, by weight alone |
+|---|---|---|---|---|
+| Squeezed above trenches | 0 | −0.08 | −0.06 | −0.07 |
+| Stretched above trenches | 0 | 0 | +0.17 | +0.10 |
+| Collisions | −0.18 | −0.17 | −0.18 | −0.18 |
+| Rifts | +0.08 | +0.07 | +0.05 | +0.05 |
+| New ground, from volcanoes and mud | +0.17 | +0.19 | +0.17 | +0.17 |
+| Ground worn or thinned to sea floor | −0.04 | −0.03 | −0.08 | −0.04 |
+| Mean height of the ground on land, m | 463 ± 32 | 572 ± 24 | 359 ± 24 | 417 ± 32 |
+
+By GPS the Earth loses 0.19 ± 0.02 today ([Hahn, Holt, Silver and Kreemer 2003](https://geodesy.unr.edu/cornekreemer/AGU03a.htm)): Asia 0.10, Europe with western Asia 0.05, South America 0.04 and North America 0.03, while Africa gains 0.02
+([the year before](https://geodesy.unr.edu/cornekreemer/AGU02a.htm)). So squeezing by 0.08 is about right, and stretching by 0.10 to 0.17 is far too much: it takes away the mountains that squeezing raised.
+Over 500 million years, breakups included, the loss is about 0.10 a year ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html)). Collisions and rifts here make that much already. These are short conference abstracts.
+
+Stretched by weight alone, continents no longer run away, but they end too large and too low. The Earth lies between that and squeezing alone, so with less stretching the two might balance. That has not been tried.
+
+**What would have to come first** is in the [roadmap](ROADMAP.md). The trial is kept on the branch `squeezing-trial`, which is not on GitHub.
+
+**Collisions that push far inland** were tried along with it. Rock that a collision crushes was shared out over the whole neighbourhood instead of within 420 km. Shared out by the strength of the ground, that made land lower on four planets, 446 ± 35 m instead of 550 ± 35 (this one counts ground under ice).
+By the law of creep, and together with squeezing, it changed nothing beyond chance. The push reaches further, but the same rock then raises broad low ground in place of mountains.
+
+**The Earth's height.** Land here was compared with 800 m so far. That is measured on top of the ice sheets, while the model gives the ground below. Without Antarctica the Earth has 660 m, and a little less without Greenland. This is worked out from
+[areas by height](https://stevedutch.net/usefuldata/earthhypso5min.htm), [Antarctica's 2,194 m](https://www.guinnessworldrecords.com/world-records/78613-highest-continent) and 800 m for all land †.
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
@@ -173,6 +273,13 @@ Run by hand, because each takes from a minute to hours.
 | | Which climates tip over | Pass |
 | | What each kind of land does | Pass |
 | Trenches spread along quiet coasts, and only real sea floor has an age | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Hot ground behind trenches, and strips that tear off there | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Ocean currents, soil water, seasonal rivers and hot ground behind trenches together | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+
+Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
+It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
+12,500, since single planets have 8,300 to 40,000.
 
 **Planets can be saved** changes no physics. An opened planet goes on bit for bit as if it had never been closed. A planet on 240 km cells with a finer finish (802 pictures
 and 40 full states) makes a file of 429 MB that opens in 5.6 s.

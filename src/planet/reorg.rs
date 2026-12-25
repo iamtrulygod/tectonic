@@ -26,6 +26,15 @@ enum Crack {
     Sink,
     /// A working trench runs on through old seafloor beside it.
     Run,
+    /// A strip of the plate above a trench tears off, and a sea opens behind it.
+    Strip,
+}
+
+impl Crack {
+    /// One side goes down beneath the other.
+    fn sinks(self) -> bool {
+        matches!(self, Crack::Sink | Crack::Run)
+    }
 }
 
 struct Split {
@@ -51,6 +60,10 @@ const RUN_ON: f32 = 170.0;
 pub(super) const REORG: f64 = 5.0;
 
 const MIN_PLATE_KM2: f32 = 6.0e5;
+
+/// How wide a strip behind a trench is, km, and at how many places one is tried each time. Volcanoes stand 166 km behind the trench, and seas open beside or behind them.
+const STRIP: f32 = 300.0;
+const STRIPS: usize = 8;
 
 /// Felsic crust that stays, km, when a column is left beneath another plate. The rest sinks.
 pub(super) fn welded(low: &Col) -> f32 {
@@ -433,15 +446,21 @@ impl Sim {
         let this = &*self;
         let stren: Vec<f32> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| this.strength(i)).collect();
         let mut out: Vec<Split> = jobs.par_iter().filter_map(|&(p, a, b, s)| this.evaluate_split(&stren, p, a, b, s)).collect();
+        let trench: Vec<u32> = (0..g.n as u32).filter(|&i| self.pulls(i as usize, 300.0)).collect();
+        if !trench.is_empty() {
+            let places: Vec<(u32, f32)> = (0..STRIPS).map(|_| (trench[self.rng.below(trench.len())], self.rng.range(600.0, 2000.0))).collect();
+            let this = &*self;
+            out.extend(places.par_iter().filter_map(|&(i, reach)| this.strip(&stren, i, reach)).collect::<Vec<_>>());
+        }
         out.sort_by(|a, b| b.score.total_cmp(&a.score));
         let mut used = vec![false; np];
         let mut done = 0;
         for s in out {
-            if used[s.plate] || self.plates.len() >= 40 || done >= 3 {
+            if used[s.plate] || self.plates.len() >= 40 || done >= 3 && s.kind != Crack::Strip {
                 continue;
             }
             used[s.plate] = true;
-            done += 1;
+            done += (s.kind != Crack::Strip) as usize;
             let part: Vec<u32> = s.side.iter().filter(|e| e.1).map(|e| e.0).collect();
             self.detach(s.plate, &part);
             for (list, slab) in [(&s.crack, 0.0), (&s.margin, 170.0)] {
@@ -456,14 +475,16 @@ impl Sim {
                         q.slab = q.slab.max(slab);
                         if slab == 0.0 {
                             q.weak = q.weak.max(0.8);
-                            if s.kind == Crack::Tear {
+                            if !s.kind.sinks() {
                                 q.lith *= 0.75;
                             }
                         }
                     }
                 }
             }
-            if s.kind != Crack::Tear {
+            if s.kind == Crack::Strip {
+                self.log(EventKind::Rift, format!("A strip of plate tears off behind a trench, {:.0} km long", s.crack.len() as f32 * 0.5 * g.dx), Some(s.at));
+            } else if s.kind.sinks() {
                 let what = match (s.kind, s.coastal) {
                     (Crack::Run, true) => "A subduction zone spreads along a coast",
                     (Crack::Run, false) => "A subduction zone spreads through old seafloor",
@@ -478,10 +499,10 @@ impl Sim {
     }
 
     /// Grow two regions from a pair of seeds so they meet along weak ground, then ask whether the
-    /// torques on the halves would really pull them apart (or push one under the other).
+    /// torques on the halves would really part them.
     fn evaluate_split(&self, stren: &[f32], p: usize, a: u32, b: u32, kind: Crack) -> Option<Split> {
         let g = &*self.g;
-        let subduction = kind != Crack::Tear;
+        let subduction = kind.sinks();
         let ow = p as u16;
         let mut lab = vec![0u8; g.n];
         let mut order: Vec<(u32, u8)> = vec![];
@@ -515,6 +536,51 @@ impl Sim {
         if n1 < min || order.len() - n1 < min {
             return None;
         }
+        self.judge(stren, p, &lab, &order, kind, (a.wrapping_mul(0x9E3779B1) ^ (self.steps as u32).wrapping_mul(0x85EBCA6B)) >> 16)
+    }
+
+    /// Is cell `i` the rim of a plate above a working trench whose slab is longer than `slab` km?
+    pub(super) fn pulls(&self, i: usize, slab: f32) -> bool {
+        self.btype[i] == B_TRENCH && self.overriding[i] && self.col[i].slab > slab
+    }
+
+    /// Does the pull of the slab tear off the strip of ground behind the trench at `i`, up to `reach` km along it either way? It does where that ground is thin
+    /// and hot, see `hot_ground`. A sea then opens behind the strip, as behind Japan and the Marianas.
+    fn strip(&self, stren: &[f32], i: u32, reach: f32) -> Option<Split> {
+        let g = &*self.g;
+        let p = self.own[i as usize];
+        // The trench cells that hang together with this one, then all of the plate that is near them.
+        let mut seen = vec![false; g.n];
+        seen[i as usize] = true;
+        let (mut run, mut k) = (vec![i], 0);
+        while k < run.len() {
+            for &j in g.nb(run[k] as usize) {
+                let near = g.pos[j as usize].dot(g.pos[i as usize]) > (reach / R_EARTH).cos();
+                if near && self.own[j as usize] == p && self.pulls(j as usize, 200.0) && !std::mem::replace(&mut seen[j as usize], true) {
+                    run.push(j);
+                }
+            }
+            k += 1;
+        }
+        if run.len() as f32 * g.dx < 700.0 {
+            return None;
+        }
+        let mut lab = vec![2u8; g.n];
+        for &k in &run {
+            g.disc(g.pos[k as usize], STRIP.max(1.2 * g.dx)).iter().for_each(|&(j, _)| lab[j as usize] = 1);
+        }
+        let order: Vec<(u32, u8)> = (0..g.n).filter(|&k| self.own[k] == p).map(|k| (k as u32, lab[k])).collect();
+        let part = order.iter().filter(|e| e.1 == 1).count();
+        if part as f32 * g.dx * g.dx * 0.866 < 1.2 * MIN_PLATE_KM2 || order.len() < 3 * part {
+            return None;
+        }
+        self.judge(stren, p as usize, &lab, &order, Crack::Strip, 0)
+    }
+
+    /// Would the torques on parts 1 and 2 of plate `p`, as marked in `lab` and listed in `order`, really pull them apart, or push one under the other?
+    fn judge(&self, stren: &[f32], p: usize, lab: &[u8], order: &[(u32, u8)], kind: Crack, luck: u32) -> Option<Split> {
+        let g = &*self.g;
+        let (ow, subduction) = (p as u16, kind.sinks());
         let old_lith = 0.86 * crust::ocean_lith_max(self.mantle.tp);
         // Torque and drag matrix of half 1; the crack's torque per unit tension.
         let (mut tq, mut m, mut nv) = ([0f64; 3], [0f64; 9], [0f64; 3]);
@@ -523,7 +589,7 @@ impl Sim {
         let (mut s_sum, mut l_sum, mut cont_len) = (0.0, 0.0, 0.0);
         let (mut age, mut ages, mut coast) = (0f64, 0f64, 0f64);
         let mut at = V3::ZERO;
-        for &(i, l) in &order {
+        for &(i, l) in order {
             let iu = i as usize;
             let x = g.pos[iu];
             let (t_, m_) = if l == 1 { (&mut tq, &mut m) } else { (&mut t2, &mut m2) };
@@ -592,7 +658,7 @@ impl Sim {
             } else {
                 lerp(0.08, 0.008, coast) * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, 6.0) as f32
             };
-            let luck = ((a.wrapping_mul(0x9E3779B1) ^ (self.steps as u32).wrapping_mul(0x85EBCA6B)) >> 16) as f32 / 65536.0;
+            let luck = luck as f32 / 65536.0;
             if score > 1.0 && luck < odds {
                 return Some(Split { plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin, score: score as f32, kind, coastal: coast > 0.5, continental: false, at });
             }
@@ -658,6 +724,29 @@ mod tests {
         };
         assert_eq!(left(7.0), 2, "two continents that close as fast as Africa and Eurasia");
         assert_eq!(left(1.0), 1, "two continents that have all but stopped");
+    }
+
+    /// Strips of plate tear off behind trenches where the ground is hot and weak, not where it is cold and thick. They never did, so small plates were few.
+    #[test]
+    fn strips_tear_off_behind_trenches_where_the_ground_is_hot() {
+        // Planets made this way soon weld into one plate, so they are taken while they have many.
+        let torn: Vec<[usize; 4]> = [1, 2, 3, 4, 5, 6].into_par_iter().map(|seed| {
+            let mut s = Sim::new(Params { level: 5, seed, impact_flux: 0.0, known_impacts: false, t_start: -700.0, tp0: 1400.0, crust0: 1.0, finish: false, ..Default::default() });
+            (0..10).for_each(|_| s.step());
+            // Every trench gets a slab of full length.
+            (0..s.g.n).for_each(|i| s.col[i].slab = if s.btype[i] == B_TRENCH && s.overriding[i] { 660.0 } else { 0.0 });
+            s.forces();
+            let trench: Vec<u32> = (0..s.g.n as u32).filter(|&i| s.pulls(i as usize, 300.0)).collect();
+            let mut count = |lith: f32, weak: f32| {
+                s.col.iter_mut().for_each(|c| (c.hc, c.lith, c.weak) = (35.0, lith, weak));
+                let stren: Vec<f32> = (0..s.g.n).map(|i| s.strength(i)).collect();
+                trench.iter().filter_map(|&i| s.strip(&stren, i, 1500.0)).inspect(|x| assert!(x.kind == Crack::Strip && x.crack.len() > 3 && x.margin.is_empty())).count()
+            };
+            [count(60.0, 0.8), count(110.0, 0.4), count(200.0, 0.0), trench.len()]
+        }).collect();
+        println!("strips that tear off where it is hot, as usual and cold, and trench cells tried: {torn:?}");
+        let [hot, usual, cold, all] = [0, 1, 2, 3].map(|k| torn.iter().map(|t| t[k]).sum::<usize>());
+        assert!(all > 200 && hot * 20 > all && usual * 5 < hot && cold == 0, "of {all} places {hot} tear where the ground is hot, {usual} where it is as usual and {cold} where it is cold");
     }
 
     /// Quiet coasts once turned into trenches 17 to 19 times in 100 Myr, and each one cut a plate in two. Earth has

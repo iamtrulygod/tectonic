@@ -703,6 +703,7 @@ impl Sim {
         self.mantle_step();
         lap(self, 3);
         self.magmatism();
+        self.hot_ground();
         self.enter(None);
         self.crust_flow();
         self.enter(None);

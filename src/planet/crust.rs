@@ -1,5 +1,6 @@
 //! Making, reworking and floating the crust.
 use super::*;
+use std::collections::VecDeque;
 
 /// Oceanic crust from decompression melting at a given potential temperature, km.
 /// ~7 km at 1350 C, ~27 km at 1550 C (after McKenzie & Bickle 1988).
@@ -55,6 +56,13 @@ pub fn float(c: &Col) -> f32 {
 /// Volcanoes stand where the slab has come to a depth of about 100 km. That is 166 km behind the trench on average, 60 more or less (Gill 1981 †).
 const BEHIND: f32 = 166.0;
 const STRAYS: f32 = 60.0;
+
+/// Behind trenches the plate is 50 to 60 km thick over 250 to more than 900 km, against 150 to 300 under old cores of continents (Currie &
+/// Hyndman 2006, Hyndman et al. 2005). Here it is worn down to `HOT_LITH` km, less so from 0.7 of `HOT_REACH` km on.
+const HOT_LITH: f32 = 60.0;
+const HOT_REACH: f32 = 700.0;
+/// How long the wear takes, Myr. A guess.
+const HOT_IN: f32 = 15.0;
 
 impl Sim {
     /// How much of the magma of the trenches near it each cell gets, compared with others. Volcanoes stand well behind the trench, and in groups
@@ -203,6 +211,33 @@ impl Sim {
             .sum();
         self.volc_total += add;
         self.books.flow(Flow::Basalt, add);
+    }
+
+    /// Water from the slab softens the mantle behind a trench. It churns, and wears the continent above down from below, as far as the next old core,
+    /// whose dry root holds. So the ground there is hot, high and weak. Once the trench is gone it cools and thickens again, see `evolve`.
+    pub(crate) fn hot_ground(&mut self) {
+        let g = self.g.clone();
+        // How far each cell lies behind the nearest trench of its plate, and that trench. Slabs give off water once they are deep.
+        let mut near: Vec<(f32, u32)> = (0..g.n).map(|i| (if self.pulls(i, 200.0) { 0.0 } else { HOT_REACH }, i as u32)).collect();
+        let mut todo: VecDeque<usize> = (0..g.n).filter(|&i| near[i].0 == 0.0).collect();
+        while let Some(i) = todo.pop_front() {
+            let from = near[i].1;
+            for &j in g.nb(i) {
+                let j = j as usize;
+                let d = (g.pos[j] - g.pos[from as usize]).len() * R_EARTH;
+                if self.own[j] == self.own[i] && d < near[j].0 {
+                    near[j] = (d, from);
+                    todo.push_back(j);
+                }
+            }
+        }
+        let (dt, col) = (self.dt, &self.col);
+        self.d.par_iter_mut().with_min_len(2048).zip(&near).zip(col).for_each(|((d, &(far, _)), c)| {
+            if c.cont() && far < HOT_REACH {
+                let soft = (1.0 - smooth(0.7, 1.0, far / HOT_REACH)) * (1.0 - smooth(0.42, 0.55, c.depl));
+                d.thin += (c.lith / HOT_LITH).ln().max(0.0) * (1.0 - (-dt * soft / HOT_IN).exp());
+            }
+        });
     }
 
     /// Over-thickened crust flows sideways under its own weight. Plateaus stayed below ~2 km until
@@ -410,6 +445,37 @@ mod tests {
             assert!(made > 0.0 && (all / made - 1.0).abs() < 0.01, "{all} km3 of {made} came up");
             assert!((120.0..230.0).contains(&mean), "level {level}: volcanoes stand {mean:.0} km behind the trench");
         }
+    }
+    /// The plate behind trenches was 90 km thick, against 50 to 60 on Earth.
+    #[test]
+    fn ground_behind_trenches_is_worn_thin_except_under_old_cores() {
+        let mut s = Sim::new(Params { level: 5, impact_flux: 0.0, ..Default::default() });
+        (0..20).for_each(|_| s.step());
+        let g = s.g.clone();
+        // Continents everywhere, half of them with old cores.
+        let core = |i: usize| g.pos[i].z > 0.0;
+        for i in 0..g.n {
+            (s.col[i].hc, s.col[i].lith, s.col[i].depl) = (35.0, 120.0, if core(i) { 0.6 } else { 0.34 });
+            s.col[i].slab = if s.overriding[i] { 500.0 } else { 0.0 };
+        }
+        let trench: Vec<usize> = (0..g.n).filter(|&i| s.btype[i] == B_TRENCH && s.overriding[i]).collect();
+        s.dt = 1.0;
+        for _ in 0..60 {
+            s.d.iter_mut().for_each(|d| *d = Delta::default());
+            s.hot_ground();
+            for i in 0..g.n {
+                s.col[i].lith *= (-s.d[i].thin).exp();
+            }
+        }
+        let far = |i: usize| trench.iter().filter(|&&j| s.own[j] == s.own[i]).map(|&j| (g.pos[i] - g.pos[j]).len() * R_EARTH).fold(f32::MAX, f32::min);
+        let mean = |old: bool, from: f32, to: f32| {
+            let l: Vec<f32> = (0..g.n).filter(|&i| core(i) == old && (from..to).contains(&far(i))).map(|i| s.col[i].lith).collect();
+            assert!(l.len() > 20, "only {} cells there", l.len());
+            l.iter().sum::<f32>() / l.len() as f32
+        };
+        let (near, old, away) = (mean(false, 0.0, 450.0), mean(true, 0.0, 450.0), mean(false, 750.0, f32::MAX));
+        assert!((50.0..70.0).contains(&near), "60 Myr after a trench began the plate behind it is {near:.0} km thick");
+        assert!(old > 115.0 && away > 119.9, "old cores went from 120 to {old:.0} km, ground far from trenches to {away:.0}");
     }
     /// Plates once shared loads between neighbouring cells, so on finer grids over a shorter distance. Mountains stood
     /// sharper there and their valleys were deeper.

@@ -2,39 +2,44 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: shorter, faster trenches
+## Next: ground that stretches as slowly as on Earth, then squeezed continents
+
+Continents here are squeezed only where two of them collide, so the land is too low: 530 m on average over four whole histories, where the Earth has about 650 m without its ice sheets. Squeezing the plate above a trench was tried
+and [left out for now](results.md#squeezing-tried-and-left-out). It gives land of the right height over 500 million years, but over 4 billion years continents shrink to 29% of the surface (46% as built, 41% on Earth).
+With high ground that spreads by its own weight as the counterpart they end at 51%, and the land is only 400 m high.
+
+Squeezing by itself takes a likely amount of area, 0.08 km² a year: by GPS, South and North America together lose 0.07. What is missing is what gives that area back, in the right amount. To do, in this order:
+
+1. **Ground that stretches as slowly as it really does.** The trial stretched it by 0.10 to 0.17 km² a year. On Earth only Africa gains area, 0.02 a year. The strength of hot ground should be set by how fast places like the Basin and Range and the Aegean widen, and thick crust
+   that already spreads by itself here must not be counted twice. Then squeeze again: the trial is ready on the branch `squeezing-trial`. Judge it by whole histories first, as 500 million years are too short to show continents that slowly run away.
+2. **If that does not balance: mud that builds new ground.** The people who measured the loss think that mud from worn mountains makes up for it: it settles on the sea floor off the coasts and becomes land again, about a quarter of all continental area in the last 500 million years
+   ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html), a conference abstract). Here most mud that passes the shelf goes down the trenches, and once squeezing had dried out the shelves, twice as much did. How much really goes down has to be looked up first.
+3. **Perhaps later: slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
+
+Collisions that push far inland, an idea from the notes of [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation), were tried along with it: they make mountains lower, not higher.
+
+## After that: shorter, faster trenches
 
 Trenches now spread along quiet coasts. That brought the age of coasts and sea floor and the number of small plates closer to the Earth (measured in [results.md](results.md#quiet-coasts-and-trenches)).
 Still off, on twelve histories of 500 million years with 240 km cells:
 
 | | Earth | Model |
 |---|---|---|
-| Length of all trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 90 |
-| How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 35 |
+| Length of all trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 89 |
+| How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 34 |
 | How fast trenches retreat on average, mm/yr | 11–15, by several studies | 4 |
-| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 60 |
+| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 59 |
 
 About as much sea floor goes down as on Earth, but along more and slower trenches.
 
-- **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
-  that plate goes. Two things were tried, and neither is built in ([figures](results.md#quiet-coasts-and-trenches)):
-  - Strips behind trenches may tear off, by the same balance of forces as any other crack. Alone that does little.
-  - The slab also pulls three times as hard on the plate above. Over twelve histories trenches then fall back at 7.2 mm a year instead of 4.2 and small plates go from 9 to 17, but land shrinks
-    from 30 to 25% of the surface, most of it from the harder pull alone.
-
-  The harder pull has no backing either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
-  30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so about half of it, 15 to 20%, falls to the one above.
-  So a slab should not pull harder but move by itself: it sinks steeply through the mantle, its hinge falls back, and the plate above follows or tears. That needs trenches with a motion of their own.
-
-## Later: mountains far behind a collision
-
-Best done straight after the trenches, since both change the shape of continents. The idea is from [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation).
-
-- **The push goes far inland.** Here the crust that a collision squeezes up lands within 420 km of the contact. India's push also raised the Tian Shan, 1500 to
-  2500 km away by World Orogen's notes: stiff old blocks pass the push on, and the weak ground behind them crumples. The strength of each place and its old
-  weak lines are known here already. The rock that rises there has to come from somewhere, so the crust must still add up.
-- **Slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
-- To test: do continents get ranges inland, and does the mean height of the land, now about a quarter too low, come closer to the Earth's 800 m?
+- **Trenches that fall back.** Here a trench is the rim of the upper plate and goes only where that plate goes. Three ways were tried, and none is built in
+  ([figures](results.md#quiet-coasts-and-trenches)): slabs that pull three times as hard on the plate above, with and without strips that tear off, and trenches with a motion of their own, where the slab
+  pulls its hinge back and the mantle holds it. Whatever made trenches fall back faster also cost land, 4 to 6% of the planet, and the last made trenches longer and plates slower.
+  - **Why land is lost:** no rock goes missing. Continents are stretched a little thinner and the sea stands higher, and much land lies just above it.
+  - **A harder pull has no backing** either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
+    30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so 15 to 20% falls to the one above.
+  - **What came of it:** the ground behind trenches is now thin and hot, and strips tear off there. That gives half as many small plates again and costs no land.
+  - **So first** let continents be squeezed as well (previous section). Then try this again.
 
 ## Later: learn from other projects, field by field
 
