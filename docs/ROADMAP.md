@@ -25,6 +25,16 @@ million years lies within 1000 km of a continent on its own plate. The large pla
 3. **A steadiness test.** Turn the planet by half a cell, so that nothing changes but where the cells lie, and count how much of the coast changes
    from land to sea or back. World Orogen has such a test. It would show how much of the flicker in the replay comes from the grid alone.
 
+## Later: learn from GPlates and PLATO
+
+Both are research programs about the plates of the real Earth, under the GPL: their ideas and numbers may be used here, but not their code.
+
+- [GPlates](https://github.com/GPlates/gplates) replays how the plates have moved, as worked out from evidence such as the magnetic stripes of the sea floor.
+  Its reconstructions could show how long trenches and quiet coasts last, how fast trenches move and how many plates there were at other times. The model is
+  compared with the present Earth so far, which is only one moment and may be an unusual one.
+- [PLATO](https://github.com/thomas-schouten/plato) works out the forces behind those movements. Its slabs pull more or less hard depending on how much mud
+  goes down with them, which this model leaves out. Its forces can also be set beside the ones here, plate by plate.
+
 ## Later: better rivers and coastlines, learned from others
 
 Other open-source projects have worked on the same problem. Read how they do it, try the best ideas on one of our planets, and compare the maps
