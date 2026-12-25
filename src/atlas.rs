@@ -9,6 +9,7 @@ use crate::biome::{Biome, Site};
 use crate::grid::{Grid, R_EARTH};
 use crate::history::{Frame, F};
 use crate::math::*;
+use crate::sky::Sky;
 use rayon::prelude::*;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
@@ -124,16 +125,19 @@ impl Cube {
         self.read_by(|i| v[i], q)
     }
     fn read_by(&self, v: impl Fn(usize) -> f32, q: V3) -> f32 {
+        let ([a, b, c, d], s, t) = self.around(q);
+        lerp(lerp(v(a), v(b), s), lerp(v(c), v(d), s), t)
+    }
+    /// The four pixels around a place, and how far it lies from the first to the second and to the third.
+    pub fn around(&self, q: V3) -> ([usize; 4], f32, f32) {
         let (f, a, b) = self.find(q);
         let k = |u: f32| (u + 1.0) * 0.5 * self.n as f32 - 0.5;
         let (a, b) = (k(a), k(b));
         let (x, y) = (a.floor(), b.floor());
         let n = self.n as i32;
-        let get = |x: i32, y: i32| {
-            v(if x >= 0 && y >= 0 && x < n && y < n { (f * self.n + y as usize) * self.n + x as usize } else { self.at(self.beside(f, x, y)) })
-        };
+        let at = |x: i32, y: i32| if x >= 0 && y >= 0 && x < n && y < n { (f * self.n + y as usize) * self.n + x as usize } else { self.at(self.beside(f, x, y)) };
         let (x, y, s, t) = (x as i32, y as i32, a - x, b - y);
-        lerp(lerp(get(x, y), get(x + 1, y), s), lerp(get(x, y + 1), get(x + 1, y + 1), s), t)
+        ([at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)], s, t)
     }
 }
 pub(crate) const EIGHT: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
@@ -186,6 +190,8 @@ pub struct Atlas {
     /// On the same cube, how much of the land is grass, thick forest, sand and ice.
     pub cover: Vec<[u8; 4]>,
     pub rivers: Vec<River>,
+    /// Clouds of a day, for the whole planet only.
+    pub sky: crate::sky::Sky,
 }
 
 /// Where the land is, in one bit for each pixel. Lakes count as land.
@@ -687,10 +693,11 @@ impl Ground<'_> {
         look.h = &smooth;
         let color = paint(&look, &biome);
         let (wash, cover) = if cube.window.is_none() { tint(self, cube, &biome, &water) } else { (vec![], vec![]) };
+        let sky = if cube.window.is_some() { Sky::clear() } else { Sky::new(self.f, if cube.n > QUICK { crate::sky::SIZE } else { crate::sky::QUICK }, self.seed as u64) };
         if !go_on(1.0) {
             return None;
         }
-        Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, wash, cover, rivers })
+        Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, wash, cover, rivers, sky })
     }
 }
 

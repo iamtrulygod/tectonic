@@ -8,6 +8,7 @@
 // A closer look at a part of the planet: the same as `relief` and `color`, on one flat square that touches the sphere at its middle.
 @group(0) @binding(6) var close_relief: texture_2d<f32>;
 @group(0) @binding(7) var close_color: texture_2d<f32>;
+@group(0) @binding(9) var day: texture_cube<f32>;     // clouds: margins of fronts, towers, low sheets and cells, see sky.rs
 struct Window {
     mid: vec4f,     // w = half its width, as the tangent of the angle
     east: vec4f,    // w = how far it has faded in, 0 for no window
@@ -50,20 +51,95 @@ fn fractal(q: vec3f, wide: f32, px: f32, most: i32) -> vec4f {
     return sum;
 }
 
-fn clouds(q: vec3f, thin: f32, cover: f32) -> f32 {
-    // Weather in bands drawn out along the parallels and bent by the eddies of the storm belts.
-    let c = vec3f(q.x, q.y * 1.9, q.z);
-    let bend = vec3f(fractal(c + 41.0, 0.45, thin, 3).w, fractal(c + 51.0, 0.45, thin, 3).w, fractal(c + 61.0, 0.45, thin, 3).w) * 0.22;
-    let x = c + bend;
-    let weather = fractal(x + 3.0, 0.34, thin, 8).w;
-    let ragged = fractal(x + 7.0, 0.050, thin, 7).w;
-    let puffs = fractal(q + 19.0, 0.012, thin, 5).w;
-    let v = weather * 1.25 + ragged * 0.55 + (cover - 0.60) * 1.25;
-    let thick = smoothstep(0.02, 0.75, v + puffs * 0.30);
-    // Fields of small clouds around it, and thin veils.
-    let field = smoothstep(0.10, 0.45, puffs + ragged * 0.5 + (v - 0.05) * 0.6) * smoothstep(-0.40, 0.10, v) * 0.5;
-    let veil = smoothstep(-0.25, 0.50, v) * 0.18;
-    return clamp(max(thick, field) + veil * (1.0 - thick), 0.0, 1.0);
+// Noise as rough as real clouds, with a spread of about 1. Their detail fades by only a fifth from one scale to the next one half as large, a spectrum
+// of k^-5/3 (Cahalan & Snider 1989), where the ground above loses half. From layer `puffy` on it swells into round heads with creases between.
+fn fluff(q: vec3f, wide: f32, px: f32, most: i32, puffy: i32) -> f32 {
+    const KEEP: f32 = 0.79;
+    var sum = 0.0; var all = 0.0;
+    var f = 1.0 / wide; var amp = 1.0;
+    var m = TURN;
+    for (var o = 0; o < most; o++) {
+        all += amp * amp;
+        let seen = smoothstep(1.0, 0.35, f * px);
+        if seen > 0.0 {
+            let v = noised(m * q * f + vec3f(f32(o) * 7.3)).w;
+            sum += select(v, (sqrt(v * v + 0.012) - 0.31) * 1.75, o >= puffy) * amp * seen;
+        }
+        amp *= KEEP; f *= 2.03;
+        m = TURN * m;
+    }
+    return sum / (0.35 * sqrt(all));
+}
+// Separate round heads some `wide` radians apart, with a spread of about 1.
+fn heads(q: vec3f, wide: f32, px: f32) -> f32 {
+    let seen = smoothstep(1.0, 0.35, px / wide);
+    if seen <= 0.0 { return 0.0; }
+    let x = q / wide; let i = floor(x); let f = x - i;
+    var near = 9.0;
+    for (var k = 0; k < 27; k++) {
+        let c = vec3f(f32(k % 3), f32(k / 3 % 3), f32(k / 9)) - 1.0;
+        let at = vec3i(i + c);
+        let d = c + 0.5 + 0.45 * vec3f(hash(at), hash(at + 101), hash(at + 211)) - f;
+        near = min(near, dot(d, d));
+    }
+    return (0.52 - sqrt(near)) * 5.5 * seen;
+}
+// Clouds of the day: the share of sunlight that they throw back (x), and how high they tower (y).
+// The texture holds how much more than needed for a cloud there is, in units of the spread, with all shapes that it is fine enough for. Noise adds the
+// smaller ones. They are younger than a few hours, so they stand where they formed. Their spread must be what `SMALL` says in sky.rs.
+fn clouds(q: vec3f, thin: f32) -> vec2f {
+    let m = textureSampleLevel(day, smp, q, 0.0) * 6.0 - 3.0;
+    // Far from any cloud there is nothing to add.
+    let near = m > vec4f(-1.4, -2.0, -2.0, -2.8);
+    if !any(near) { return vec2f(0.0); }
+    let ragged = fluff(q + 11.0, 0.05, thin, 8, 2);
+    var puffs = 0.0; var round = 0.0;
+    if near.y || near.z { puffs = fluff(q + 19.0, 0.014, thin, 6, 0); }
+    if near.w { round = heads(q + 5.0, 0.0058, thin); }
+    let fronts = m.x + 0.40 * 0.48 * ragged;
+    let towers = m.y + 0.80 * (0.33 * ragged + 0.28 * puffs);
+    let sheets = m.z + 0.75 * (0.45 * ragged + 0.48 * puffs);
+    let cells = m.w + 0.90 * (0.36 * round + 0.70 * ragged);
+    // Optical depth. That of real clouds is spread over a factor of a hundred, from veils to storms (Rossow & Schiffer 1999).
+    let depth = 5.0 * exp(2.2 * fronts) * smoothstep(-0.7, 0.3, fronts) + 7.0 * exp(1.6 * towers) * smoothstep(-0.4, 0.4, towers)
+        + 5.0 * exp(0.7 * sheets) * smoothstep(-0.3, 0.3, sheets) + 5.0 * exp(1.0 * cells) * smoothstep(-0.2, 0.5, cells);
+    // Light that drops scatter mostly goes on ahead, so it takes a depth of 13 to throw half of it back (two streams, g = 0.85).
+    return vec2f(depth / (depth + 13.3), log(1.0 + depth) * 0.25);
+}
+
+// The air, as the eye sees it from orbit. Sunlight scattered once on its way through, by molecules (which scatter blue the most) and by haze, in the
+// closed form for a thin layer (Chandrasekhar 1960). Light scattered more often is added as a share. A white floor under the sun has brightness 1.
+const MOLECULES = vec3f(0.046, 0.108, 0.265);  // optical depth straight up, for red, green and blue
+const HAZE = 0.05;
+const TALL = 8.0 / R;                          // height in which the air thins to 1/e, in radii of the planet
+// How many times as much air as straight up lies along a line at this angle, on a round planet: 1 overhead, some 35 along the horizon.
+fn slant(mu: f32) -> f32 {
+    let m = max(mu, 0.0);
+    return 1.0 / (m + 0.15 * pow(max(93.885 - degrees(acos(min(m, 1.0))), 0.1), -1.253));
+}
+// The sun does not set at once for the air: it still reaches high layers when the ground is dark.
+fn dusk(mu: f32) -> f32 { return smoothstep(-0.16, 0.10, mu); }
+// `seen` and `lit`: cosines of the angles at which the ground is seen and lit. `turn`: cosine between the ways of the light in and out.
+struct Air { through: vec3f, glow: vec3f };
+fn air(seen: f32, lit: f32, turn: f32, above: f32) -> Air {
+    let a = slant(seen); let b = slant(lit);
+    let depth = (MOLECULES + HAZE * 0.6) * above;
+    // Half of what is scattered goes on downwards and lights the ground all the same.
+    let through = exp(-0.5 * depth * (a + b));
+    let phase = 0.75 * (1.0 + turn * turn);
+    let once = 0.25 * phase * a / (a + b) * (1.0 - exp(-depth * (a + b)));
+    return Air(through, once * (1.0 + 0.9 * depth) * dusk(lit));
+}
+// Beyond the rim: air seen edge on, `up` radii above the ground.
+fn rim(up: f32, lit: f32) -> vec3f {
+    let depth = (MOLECULES + HAZE * 0.3) * sqrt(2.0 * PI / TALL) * exp(-up / TALL);
+    return 0.25 * (1.0 - exp(-depth)) * 0.9 * dusk(lit) * exp(-0.5 * MOLECULES * slant(lit) * exp(-up / TALL));
+}
+// The same for a pixel `r` radii from the middle of the globe. The air would be a hair's breadth there, so it is never drawn thinner than a pixel.
+fn beyond(frag: vec2f, r: f32) -> vec3f {
+    let s = (frag - u.rect.xy) * vec2f(1.0, -1.0);
+    let up = max(r - 1.0, 0.0) * min(1.0, TALL * u.rect.z / 0.8);
+    return to_screen(rim(up, dot(normalize(vec3f(s, 0.0)), normalize(vec3f(-0.48, 0.38, 0.80)))));
 }
 
 fn satellite(p: Place) -> vec3f {
@@ -97,30 +173,31 @@ fn satellite(p: Place) -> vec3f {
     let nrm = normalize(q - (p.lx * gx + p.ly * gy) * steep);
     let look = select(q, u.fwd.xyz, globe);
     let sun = normalize(select(q * 0.72 + p.ly * 0.45 - p.lx * 0.55, u.fwd.xyz * 0.80 + u.up.xyz * 0.38 - u.right.xyz * 0.48, globe));
-    let day = select(1.0, smoothstep(-0.12, 0.45, dot(q, sun)), globe);
+    let day_light = select(1.0, smoothstep(-0.12, 0.45, dot(q, sun)), globe);
     let direct = max(dot(nrm, sun), 0.0) / select(dot(q, sun), 0.80, globe);
     let sky = vec3f(0.10, 0.13, 0.19);
-    col = col * (vec3f(1.04, 1.0, 0.94) * direct * 0.92 + sky * day * 1.2);
+    col = col * (vec3f(1.04, 1.0, 0.94) * direct * 0.92 + sky * day_light * 1.2);
+    // Only the globe is seen through its air. Maps show the ground as it is.
+    var above = Air(vec3f(1.0), vec3f(0.0)); var high = above;
+    if globe {
+        above = air(p.z, dot(q, sun), dot(look, sun), 1.0);
+        // Clouds reach through the thickest third of it.
+        high = air(p.z, dot(q, sun), dot(look, sun), 0.6);
+    }
     // The sun's reflection on water, broad because waves tilt it.
     if globe {
         let half = normalize(sun + look);
         let spark = pow(max(dot(q, half), 0.0), 260.0) * 0.10 + pow(max(dot(q, half), 0.0), 2500.0) * 0.22;
-        col += vec3f(1.0, 0.93, 0.80) * spark * base.a * day;
+        col += vec3f(1.0, 0.93, 0.80) * spark * base.a * day_light;
     }
+    col = col * above.through + above.glow;
     if u.back.w > 0.5 {
-        let cover = textureSampleLevel(wash, smp, q, max(lod, 3.0)).a;
-        let c = clouds(q, p.thin, cover);
-        let shadow = clouds(normalize(q + (sun - q * dot(sun, q)) * 0.006), p.thin, cover);
-        col *= 1.0 - 0.45 * shadow * (1.0 - c);
-        let lit = select(1.0, max(dot(q, sun), 0.0) / 0.80, globe);
-        col = mix(col, vec3f(0.90, 0.92, 0.95) * (0.06 + 0.94 * lit) * day, c * 0.93);
-    }
-    if globe {
-        // Air scatters blue light, most where one looks through the most of it.
-        let depth = pow(1.0 - p.z, 3.0);
-        col = mix(col, vec3f(0.20, 0.42, 0.85) * day, 0.05 + 0.60 * depth);
-    } else {
-        col = mix(col, vec3f(0.20, 0.42, 0.85), 0.03);
+        let c = clouds(q, p.thin);
+        let behind = clouds(normalize(q + (sun - q * dot(sun, q)) * 0.006), p.thin);
+        col *= 1.0 - 0.45 * behind.x * (1.0 - c.x);
+        // Slopes of the clouds that face the sun are bright, those behind higher ones lie in the shade.
+        let lit = select(1.0, max(dot(q, sun), 0.0) / 0.80, globe) * clamp(1.0 + 0.45 * (c.y - behind.y), 0.66, 1.10);
+        col = mix(col, vec3f(0.90, 0.92, 0.95) * (0.06 + 0.94 * lit) * day_light * high.through + high.glow, c.x);
     }
     return to_screen(col * 1.08);
 }
@@ -232,14 +309,12 @@ fn fantasy(p: Place, x: vec2f) -> vec3f {
     }
     if !p.on {
         if !globe { discard; }
-        // Air beyond the rim, bright on the side of the sun.
-        let s = (frag.xy - u.rect.xy) / u.rect.z * vec2f(1.0, -1.0);
-        let side = 0.5 + 0.5 * dot(normalize(s), normalize(vec2f(-0.48, 0.38)));
-        let glow = (exp(-(p.r - 1.0) * 60.0) * 0.55 + exp(-(p.r - 1.0) * 14.0) * 0.10) * (0.25 + 0.75 * side) * smoothstep(1.0, 1.0 + 2.0 * px, p.r);
-        return vec4f(vec3f(0.36, 0.60, 1.0) * glow, 0.0);
+        return vec4f(beyond(frag.xy, p.r), 0.0);
     }
     var col = satellite(p);
     if u.show.z > 0.5 { col = over(col, vec3f(0.85, 0.88, 0.92), graticule(p) * 0.28); }
     col = over(col, vec3f(1.0), picked(frag.xy));
-    return vec4f(col * p.alpha, p.alpha);
+    // The last pixel of the ground fades into the air behind it.
+    let behind = select(vec3f(0.0), beyond(frag.xy, 1.0), globe);
+    return vec4f(col * p.alpha + behind * (1.0 - p.alpha), p.alpha);
 }

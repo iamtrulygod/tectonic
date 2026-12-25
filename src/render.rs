@@ -259,7 +259,7 @@ struct Views {
     smp: wgpu::Sampler,
     /// The pictures in use, and the closer look at a part of them if there is one.
     of: Option<(Arc<Pictures>, Option<Arc<Close>>, wgpu::BindGroup)>,
-    /// The four large pictures, which stay when only the closer look changes.
+    /// The large pictures, which stay when only the closer look changes.
     wide: Vec<wgpu::TextureView>,
     window: wgpu::Buffer,
     /// The last scene is one of the two.
@@ -346,6 +346,8 @@ pub struct Pictures {
     color: Vec<Vec<[u8; 4]>>,
     wash: Vec<Vec<[u8; 4]>>,
     cover: Vec<Vec<[u8; 4]>>,
+    /// Clouds of the day, see sky.rs.
+    day: Vec<Vec<[u8; 4]>>,
 }
 /// A window's height, distance to the shore and colours, see `Atlas::closer`.
 pub struct Close {
@@ -399,7 +401,7 @@ fn half(x: f32) -> u16 {
 impl Pictures {
     pub fn new(a: &Atlas) -> Pictures {
         let n = a.cube.n;
-        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover) }
+        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover), day: colors(a.sky.cube.n, &a.sky.kinds) }
     }
 }
 
@@ -413,14 +415,18 @@ impl Views {
                 4 => wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 _ => wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: if b < 6 { wgpu::TextureViewDimension::Cube } else { wgpu::TextureViewDimension::D2 },
+                    view_dimension: if !(6..8).contains(&b) { wgpu::TextureViewDimension::Cube } else { wgpu::TextureViewDimension::D2 },
                     multisampled: false,
                 },
             },
             count: None,
         };
-        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 9, _>(|b| entry(b as u32)) });
-        let pipeline = pipeline(d, format, &layout, concat!(include_str!("sphere.wgsl"), include_str!("views.wgsl")));
+        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 10, _>(|b| entry(b as u32)) });
+        let code = concat!(include_str!("sphere.wgsl"), include_str!("views.wgsl")).to_string();
+        // Tests can try out a changed shader without a new build.
+        #[cfg(test)]
+        let code = std::env::var("SHADERS").map_or(code, |d| ["sphere.wgsl", "views.wgsl"].map(|f| std::fs::read_to_string(format!("{d}/{f}")).unwrap()).concat());
+        let pipeline = pipeline(d, format, &layout, &code);
         let smp = d.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default()
         });
@@ -441,7 +447,8 @@ impl Views {
         }
         self.of = None;
         let picture = |format: wgpu::TextureFormat, levels: Vec<&[u8]>, faces: u32| {
-            let edge = (levels[0].len() / 4 / faces as usize).isqrt() as u32;
+            let bytes = format.block_copy_size(None).unwrap();
+            let edge = (levels[0].len() / (bytes * faces) as usize).isqrt() as u32;
             let size = wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: faces };
             let tex = d.create_texture(&wgpu::TextureDescriptor {
                 label: Some("finished planet"), size, mip_level_count: levels.len() as u32, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
@@ -454,7 +461,7 @@ impl Views {
                     queue.write_texture(
                         wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: k as u32, origin: wgpu::Origin3d { x: 0, y: 0, z: f as u32 }, aspect: wgpu::TextureAspect::All },
                         face,
-                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * 4), rows_per_image: Some(n) },
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(n * bytes), rows_per_image: Some(n) },
                         wgpu::Extent3d { width: n, height: n, depth_or_array_layers: 1 },
                     );
                 }
@@ -465,14 +472,14 @@ impl Views {
         const FOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
         if !same {
             self.wide = vec![picture(PAIR, p.relief.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)];
-            self.wide.extend([&p.color, &p.wash, &p.cover].map(|v| picture(FOUR, v.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)));
+            self.wide.extend([&p.color, &p.wash, &p.cover, &p.day].map(|v| picture(FOUR, v.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)));
         }
         let near = match close {
             Some(c) => [picture(PAIR, c.relief.iter().map(|v| bytemuck::cast_slice(v)).collect(), 1), picture(FOUR, c.color.iter().map(|v| bytemuck::cast_slice(v)).collect(), 1)],
             None => [PAIR, FOUR].map(|f| picture(f, vec![&[0; 4]], 1)),
         };
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }, wgpu::BindGroupEntry { binding: 8, resource: self.window.as_entire_binding() }];
-        entries.extend([1, 2, 3, 5, 6, 7].iter().zip(self.wide.iter().chain(&near)).map(|(&binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.extend([1, 2, 3, 5, 9, 6, 7].iter().zip(self.wide.iter().chain(&near)).map(|(&binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
         entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.smp) });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("views"), layout: &self.layout, entries: &entries });
         self.of = Some((p.clone(), close.cloned(), bind));
@@ -604,6 +611,31 @@ pub mod offscreen {
         }
     }
 
+    /// Milliseconds for one of `n` frames that are drawn but never fetched.
+    pub(super) fn pace(gpu: &Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32, n: u32) -> f32 {
+        let tex = dev.create_texture(&wgpu::TextureDescriptor {
+            label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
+            dimension: wgpu::TextureDimension::D2, format, usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        let start = std::time::Instant::now();
+        for _ in 0..n {
+            let mut enc = dev.create_command_encoder(&Default::default());
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view, depth_slice: None, resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            });
+            gpu.draw(&mut pass);
+            drop(pass);
+            queue.submit([enc.finish()]);
+        }
+        dev.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        start.elapsed().as_secs_f32() * 1e3 / n as f32
+    }
+
     pub(super) fn render(gpu: &Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Vec<u8> {
         let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let tex = dev.create_texture(&wgpu::TextureDescriptor {
@@ -661,6 +693,7 @@ pub mod offscreen {
 mod tests {
     use super::offscreen::*;
     use super::*;
+    use std::time::Instant;
     #[test]
     fn projections_invert() {
         let r = Rect::from_min_size(Pos2::new(40.0, 20.0), egui::vec2(1200.0, 700.0));
@@ -671,6 +704,32 @@ mod tests {
                 let b = v.unproject(r, v.project(r, q).unwrap()).unwrap();
                 assert!((b - q).len() < 2e-3, "{kind:?} {la} {lo} {}", (b - q).len());
             }
+        }
+    }
+
+    /// cargo test --release --lib how_long_a_frame_takes -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn how_long_a_frame_takes() {
+        let Some((dev, queue)) = card() else { return };
+        let mut sim = crate::planet::Sim::new(crate::params::Params { level: 5, t_start: -100.0, ..Default::default() });
+        sim.step();
+        let start = Instant::now();
+        let atlas = crate::atlas::Atlas::new(&Frame::of(&sim), crate::atlas::QUICK, 1);
+        eprintln!("{:.2} s for the rough picture of the planet", start.elapsed().as_secs_f32());
+        let pictures = Arc::new(Pictures::new(&atlas));
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let (w, h) = (1920, 1080);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        for (name, zoom, clouds) in [("globe", 1.0, false), ("globe with clouds", 1.0, true), ("close up", 6.0, false), ("close up with clouds", 6.0, true)] {
+            let mut gpu = Gpu::new(dev, format);
+            let scene = Arc::new(Scene { grid: Arc::new(Grid::new(1)), cells: vec![], plates: vec![], lut: vec![], kind: Kind::Satellite, o2: 0.0, id: 1 });
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
+            let view = View { kind: Projection::Globe, lon: 20.0, lat: 20.0, zoom };
+            Draw { scene, view, rect: r, show, pick: None, finished: Some((Kind::Satellite, pictures.clone())), close: None, panel: r.size() }.upload(&mut gpu, dev, queue, 1.0);
+            let mut ms: Vec<f32> = (0..9).map(|_| pace(&gpu, dev, queue, format, w, h, 10)).collect();
+            ms.sort_by(f32::total_cmp);
+            eprintln!("{:6.1} ms for a frame of the {name}, {:.1} at best", ms[4], ms[0]);
         }
     }
 
@@ -733,7 +792,7 @@ mod tests {
                 t: 0.0, cube, height: side.clone(), water: vec![], biome: vec![], coast: side.iter().map(|x| x * 6371.0).collect(), rivers: vec![], delta: vec![],
                 color: side.iter().map(|&x| if x > 0.0 { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(),
                 wash: (0..small.len()).map(|i| if along(small.dir(i)) > 0.0 { [250, 120, 40, 0] } else { [168, 196, 194, 0] }).collect(),
-                cover: vec![[0; 4]; small.len()],
+                cover: vec![[0; 4]; small.len()], sky: crate::sky::Sky::clear(),
             };
             let p = Arc::new(Pictures::new(&a));
             for kind in [Kind::Satellite, Kind::Fantasy] {
@@ -775,7 +834,7 @@ mod tests {
             let on: Vec<bool> = (0..cube.len()).map(|i| land(cube.dir(i))).collect();
             Atlas {
                 t: 0.0, cube, height: on.iter().map(|&l| if l { 0.3 } else { -3.0 }).collect(), water: vec![], biome: vec![], coast: on.iter().map(|&l| if l { 500.0 } else { -500.0 }).collect(), rivers: vec![],
-                delta: vec![], color: on.iter().map(|&l| if l { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(), wash: vec![[0; 4]; 6 * 16 * 16], cover: vec![[0; 4]; 6 * 16 * 16],
+                delta: vec![], color: on.iter().map(|&l| if l { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(), wash: vec![[0; 4]; 6 * 16 * 16], cover: vec![[0; 4]; 6 * 16 * 16], sky: crate::sky::Sky::clear(),
             }
         };
         let wide = Arc::new(Pictures::new(&picture(crate::atlas::Cube::new(64), &|_| false)));
@@ -858,7 +917,7 @@ mod tests {
         let coast: Vec<f32> = (0..cube.len()).map(|i| isles.iter().map(|m| radius - m.dot(cube.dir(i)).clamp(-1.0, 1.0).acos()).fold(-0.11, f32::max) * 6371.0).collect();
         let a = Atlas {
             t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[90; 4]; cube.len()],
-            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], coast,
+            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], coast, sky: crate::sky::Sky::clear(),
         };
         let p = Arc::new(Pictures::new(&a));
         let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };

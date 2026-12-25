@@ -203,13 +203,10 @@ mod tests {
         assert!((s.rain_closure - 1.0).abs() < 0.01, "slopes make or lose vapour: {}", s.rain_closure);
     }
 
-    /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places
-    /// need only fall in one of a few neighbouring kinds.
-    #[test]
-    fn earth_has_its_real_biomes() {
-        use crate::biome::{Biome::*, Site};
+    /// The map of the Earth with its climate and plants, and as a moment to draw.
+    fn settled(level: u32) -> (Sim, crate::history::Frame) {
         use crate::history::{Frame, F};
-        let mut s = earth(5);
+        let mut s = earth(level);
         settle(&mut s, 60);
         let mut f = Frame::of(&s);
         // The ground is that of some other planet. Give it the ordinary kind, with sand where it is dry.
@@ -220,6 +217,84 @@ mod tests {
             }
             f.marks[i] = 0;
         }
+        (s, f)
+    }
+    /// Pictures of the Earth from orbit, to set beside real ones. They go to the folder `PICTURES`, or to out/earth.
+    /// `cargo test --release --lib draws_the_earth -- --ignored`
+    #[test]
+    #[ignore]
+    fn draws_the_earth() {
+        use crate::render::{offscreen, Overlays, Pictures, Projection, View};
+        let dir = std::env::var("PICTURES").unwrap_or("out/earth".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        let (_, f) = settled(6);
+        let began = std::time::Instant::now();
+        let a = crate::atlas::Atlas::new(&f, 768, 1);
+        eprintln!("drawn in {:.1} s", began.elapsed().as_secs_f32());
+        let p = std::sync::Arc::new(Pictures::new(&a));
+        // With `AGAIN` naming a file, draw again whenever that file changes, until it is gone.
+        let again = std::env::var("AGAIN").ok();
+        let stamp = || again.as_ref().and_then(|f| std::fs::metadata(f).ok()?.modified().ok());
+        let mut last = stamp();
+        loop {
+            for (name, kind, lat, lon, zoom, clouds) in [
+                ("atlantic", Projection::Globe, 25.0, -30.0, 1.0, true), ("pacific", Projection::Globe, 5.0, -140.0, 1.0, true), ("africa", Projection::Globe, 0.0, 30.0, 1.0, true),
+                ("south", Projection::Globe, -55.0, 20.0, 1.0, true), ("north", Projection::Globe, 50.0, -40.0, 2.6, true), ("map", Projection::Mollweide, 0.0, 0.0, 1.0, true),
+                ("clear", Projection::Mollweide, 0.0, 0.0, 1.0, false), ("flat", Projection::Equirect, 0.0, 0.0, 1.0, true),
+            ] {
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
+                let (w, h) = match kind { Projection::Globe => (1024, 1024), Projection::Equirect => (2048, 1024), _ => (1536, 800) };
+                let Some(px) = offscreen::view(p.clone(), crate::layers::Kind::Satellite, View { kind, lon, lat, zoom }, show, w, h) else { return };
+                let file = std::io::BufWriter::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap());
+                let mut e = png::Encoder::new(file, w, h);
+                e.set_color(png::ColorType::Rgba);
+                let px: Vec<u8> = px.chunks(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+                e.write_header().unwrap().write_image_data(&px).unwrap();
+            }
+            eprintln!("drawn");
+            while last.is_some() && stamp() == last { std::thread::sleep(std::time::Duration::from_millis(300)); }
+            last = stamp();
+            if last.is_none() { break; }
+        }
+    }
+    /// The colour of each biome on NASA's cloudless photograph of the Earth (Blue Marble Next Generation, Stockli et al. 2005). The biomes come from the real
+    /// climate of each place (Beck et al. 2023) by the rules of this program, so that errors of its climate leave no trace in the colours.
+    /// `places.f32` holds, for each degree of land: latitude, longitude, mean and swing in C, rain of the warm and the cold half in m, and colours in summer and winter.
+    #[test]
+    #[ignore]
+    fn colours_of_the_real_biomes() {
+        use crate::biome::Site;
+        use crate::history::F;
+        let raw = std::fs::read(std::env::var("PLACES").unwrap()).unwrap();
+        let rows: Vec<[f32; 12]> = raw.chunks_exact(48).map(|r| std::array::from_fn(|k| f32::from_le_bytes(r[k * 4..k * 4 + 4].try_into().unwrap()))).collect();
+        let (_, f) = settled(6);
+        let life = life::Biota::at(0.0, 0.0, 1.0);
+        let mut all: HashMap<crate::biome::Biome, Vec<[f32; 9]>> = HashMap::new();
+        for r in &rows {
+            let i = f.grid.nearest(V3::from_lat_lon(r[0], r[1])) as usize;
+            if !f.land(i) { continue; }
+            let wind = f.get(F::WindE, i).hypot(f.get(F::WindN, i));
+            let x = Site::of(&f, i);
+            let need = |sign: f32| water::demand(r[2] + sign * winds::HALF_YEAR * r[3], 14.0) * water::drying(x.damp, wind);
+            let c = life.grow(&life::Site { temp: r[2], swing: r[3], rain: [r[4] * 2.0, r[5] * 2.0], thirst: [need(1.0), need(-1.0)], banks: 0.0, sand: x.sand });
+            let x = Site { temp: r[2], swing: r[3], rain: r[4] + r[5], summer: r[4] / (r[4] + r[5]).max(1e-6), veg: c.green(), wood: c.wood, ..x };
+            all.entry(x.biome()).or_default().push([r[6], r[7], r[8], r[9], r[10], r[11], c.green(), c.wood, r[0].to_radians().cos()]);
+        }
+        let mut all: Vec<_> = all.into_iter().collect();
+        all.sort_by_key(|(b, _)| *b as u8);
+        eprintln!("{:30} {:>5} {:>18} {:>18} {:>18}  green wood", "", "cells", "summer", "winter", "ours");
+        for (b, v) in all {
+            let mid = |k: usize| { let mut x: Vec<f32> = v.iter().map(|r| r[k]).collect(); x.sort_by(f32::total_cmp); x[x.len() / 2] };
+            let c = |k: usize| format!("{:4.0} {:4.0} {:4.0}", mid(k) * 255.0, mid(k + 1) * 255.0, mid(k + 2) * 255.0);
+            eprintln!("{:30} {:5} {:>18} {:>18} {:>18}  {:.2} {:.2}", b.info().name, v.len(), c(0), c(3), format!("{:?}", b.info().canopy), mid(6), mid(7));
+        }
+    }
+    /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places
+    /// need only fall in one of a few neighbouring kinds.
+    #[test]
+    fn earth_has_its_real_biomes() {
+        use crate::biome::{Biome::*, Site};
+        let (s, f) = settled(5);
         let places: [(&str, f32, f32, &[crate::biome::Biome]); 30] = [
             ("Amazon", -5.0, -62.0, &[Rainforest, MonsoonForest]), ("Congo", 0.0, 22.0, &[Rainforest, MonsoonForest]), ("Borneo", 1.0, 114.0, &[Rainforest]),
             ("Thailand", 16.0, 103.0, &[MonsoonForest, DryForest, Savanna]), ("Central India", 22.0, 79.0, &[MonsoonForest, DryForest, Savanna, ThornScrub]),

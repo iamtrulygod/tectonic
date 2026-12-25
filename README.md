@@ -91,3 +91,6 @@ its number, such as `v0.1.0`: once all tests pass, the files for all three appea
 ## Licence
 
 [Apache License 2.0](LICENSE). You may use, change and pass on the program and its code, also in products you sell, as long as you keep the licence and its notices with it.
+
+The ground colours of the satellite view are measured on NASA's [Blue Marble: Next Generation](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/) (NASA Earth
+Observatory).

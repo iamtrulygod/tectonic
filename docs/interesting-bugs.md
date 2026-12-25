@@ -550,3 +550,11 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** after five repairs, the new pictures were the same as the old ones down to the last byte.
 - **Cause:** two copies of the project shared one build folder. Each took the other's library for its own, so the build failed and the old program ran again.
 - **Lesson:** a script that builds and then runs must stop when the build fails. Two copies need two build folders.
+
+### Clouds with teeth
+- **Seen:** fronts in the satellite view had evenly spaced notches along their edges, like a saw.
+- **Not the cause:** steps in time that were too long, the outline of the grid's cells, or jumps in the wind between them. Each was as wide as a tooth, each was repaired, and the teeth
+  stayed.
+- **Cause:** the small whirls in the wind came from noise on a square lattice, so along a front they stood in line. An older picture without whirls had no teeth.
+- **Fix:** each layer of whirls lies on two lattices, turned at random.
+- **Lesson:** a fitting size is not proof. Look for the last version without the fault first, then ask what has changed since.

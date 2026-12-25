@@ -15,7 +15,7 @@ const STIR: f32 = 850.0;
 /// Mixing by storms, m^2/s, where warmth changes by `slope` C/km. Storms feed on that contrast: they grow at 0.31 g / (N T) times the slope
 /// (Eady 1949), about once a day and a half at 50 degrees, and mix as far as they reach. They are N H / f wide, some 1000 km halfway to the poles and more
 /// where the spin is felt less, and cannot feed on contrasts that are no wider than themselves. `y` is the sine of latitude.
-pub(super) fn storms(slope: f32, y: f32, spin: f32) -> f32 {
+pub fn storms(slope: f32, y: f32, spin: f32) -> f32 {
     const WIDE: f32 = 2000.0;
     let growth = 0.31 * 9.8 / (0.01 * 280.0) * slope * 1e-3;
     let size = 685.0 / (spin * y.abs()).max(1e-3);
