@@ -82,6 +82,20 @@ pub(super) fn evaporated_share(rain: f32, demand: f32, w: f32) -> f32 {
     (1.0 + w * p) / (1.0 + w * p + 1.0 / p)
 }
 
+/// What the first half of the year evaporates of the water that the soil kept from the second, m/yr, and which share of its own it keeps for the second
+/// instead: one of the two is 0. What evaporates in a year is shared out by what the air can take up in each half, as far as the soil can `hold` it, m. In Siberia the snow and rain of the cold half so go up
+/// in summer and fall again as summer rain. When each half gave back a share of its own rain, snow evaporated at 20 below zero, and 14% of the Earth's
+/// land was cold with dry summers, where under 1% really is.
+pub(super) fn kept_over(rain: [f32; 2], need: [f32; 2], reach: f32, hold: f32) -> (f32, f32) {
+    let share = evaporated_share(0.5 * (rain[0] + rain[1]), 0.5 * (need[0] + need[1]), reach);
+    let due = share * (rain[0] + rain[1]) * need[0] / (need[0] + need[1]).max(1e-6);
+    let own = share * rain[0];
+    // Half a year is what separates the halves.
+    let moved = (due - own).clamp(-2.0 * hold, 2.0 * hold);
+    // A share of what falls now, since a fixed amount could be more than that where rain fades from one step to the next.
+    (moved.max(0.0), sat(-moved / own.max(1e-6)))
+}
+
 /// Transport between cells in one season.
 #[derive(Clone, Default)]
 pub struct Air {
@@ -151,11 +165,13 @@ pub(super) struct Ground {
     pub reach: f32,
     /// Evaporation from lakes, m/yr.
     pub lakes: f32,
+    /// See `kept_over`, m/yr and a share.
+    pub kept: (f32, f32),
 }
 impl Ground {
     fn share(&self, rain: f32, need: f32) -> f32 {
         let (r, d) = self.other.unwrap_or((rain, need));
-        evaporated_share(0.5 * (rain + r), 0.5 * (need + d), self.reach)
+        evaporated_share(0.5 * (rain + r), 0.5 * (need + d), self.reach) * (1.0 - self.kept.1)
     }
 }
 pub(super) struct Weather {
@@ -194,7 +210,7 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
                 (from + need + more * w[i] - r) / (air.out[i] + need / full + more)
             } else {
                 let keep = 1.0 - ground[i].share(r, need);
-                (from + ground[i].lakes + keep * (more * w[i] - r)) / (air.out[i] + more * keep).max(1e-6)
+                (from + ground[i].lakes + ground[i].kept.0 + keep * (more * w[i] - r)) / (air.out[i] + more * keep).max(1e-6)
             };
         });
         std::mem::swap(vapour, &mut next);
@@ -202,7 +218,7 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
     let budget = |w: &[f32]| {
         let rain: Vec<f32> = (0..g.n).map(|i| pours(w[i], cell[i].1, cell[i].2).0).collect();
         let share: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { 0.0 } else { ground[i].share(rain[i], cell[i].0) }).collect();
-        let open: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { (cell[i].0 * (1.0 - w[i] / cell[i].1)).max(0.0) } else { ground[i].lakes }).collect();
+        let open: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { (cell[i].0 * (1.0 - w[i] / cell[i].1)).max(0.0) } else { ground[i].lakes + ground[i].kept.0 }).collect();
         let (mut up, mut down) = (0f64, 0f64);
         for i in 0..g.n {
             up += (open[i] * g.area[i]) as f64;
@@ -232,7 +248,7 @@ mod tests {
             .map(|&p| {
                 let z = land(p);
                 let temp = 28.0 - 45.0 * p.y * p.y - 6.0 * z.unwrap_or(0.0);
-                Ground { temp, air: temp, sea: z.is_none(), ice: 0.0, reach: 1.0, lakes: 0.0, other: None }
+                Ground { temp, air: temp, sea: z.is_none(), ice: 0.0, reach: 1.0, lakes: 0.0, kept: (0.0, 0.0), other: None }
             })
             .collect()
     }
@@ -253,6 +269,23 @@ mod tests {
                 assert!(rain >= 0.0 && (said - slope).abs() < 0.02 * slope.abs() + 0.01, "{said} instead of {slope} at {w}, {wring}");
             }
         }
+    }
+    #[test]
+    fn soil_keeps_the_water_of_winter_for_summer() {
+        // Rain and demand of Yakutsk, of Rome and of a rainforest, summer first, m/yr.
+        let halves = |rain: [f32; 2], need: [f32; 2], reach: f32, hold: f32| {
+            let share = evaporated_share(0.5 * (rain[0] + rain[1]), 0.5 * (need[0] + need[1]), reach);
+            let [a, b] = [kept_over(rain, need, reach, hold), kept_over([rain[1], rain[0]], [need[1], need[0]], reach, hold)];
+            let out = [share * rain[0] * (1.0 - a.1) + a.0, share * rain[1] * (1.0 - b.1) + b.0];
+            assert!((out[0] + out[1] - share * (rain[0] + rain[1])).abs() < 1e-6, "what one half saves the other must spend");
+            out
+        };
+        let [warm, cold] = halves([0.35, 0.15], [0.75, 0.02], 1.5, 0.16);
+        assert!(cold < 0.03 && warm > 0.3 && warm < 0.75, "Yakutsk evaporates {warm} in summer and {cold} in winter");
+        let ([warm, cold], [more, _]) = (halves([0.4, 1.0], [1.3, 0.5], 0.5, 0.08), halves([0.4, 1.0], [1.3, 0.5], 0.5, 1.0));
+        assert!(warm < cold && more > 1.3 * warm, "Rome evaporates {warm} in summer and {cold} in winter, as its soil holds only so much, or {more} with deep soil");
+        let [warm, cold] = halves([2.0, 2.0], [1.2, 1.2], 2.0, 0.2);
+        assert!((warm - cold).abs() < 1e-6, "a forest without seasons has none");
     }
     /// Storms on a planet that is as much colder towards the poles as the Earth.
     fn earthly(g: &Grid) -> Vec<f32> {
@@ -312,7 +345,7 @@ mod tests {
                         let (now, then) = if y > 0.0 { (at(north), at(south)) } else { (at(south), at(north)) };
                         let mean = 0.5 * (now + then);
                         let sea = !(land && y > 0.94);
-                        Ground { temp: now, air: mean + 0.6 * (now - mean), sea, ice: smooth(-1.5, -7.0, now), reach: 1.0, lakes: 0.0, other: None }
+                        Ground { temp: now, air: mean + 0.6 * (now - mean), sea, ice: smooth(-1.5, -7.0, now), reach: 1.0, lakes: 0.0, kept: (0.0, 0.0), other: None }
                     })
                     .collect();
                 let mut w: Vec<f32> = s.iter().map(|s| 0.6 * capacity(s.air)).collect();

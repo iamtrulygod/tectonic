@@ -327,19 +327,21 @@ that varies as it should but falls in some wrong places. Tuning by the error alo
 The Amazon and the Sahel are now about right, and the Congo gets nearly half as much again as it should. India and the warm eastern coasts of China and America still get only a quarter to a third of their rain, and the north of India a little less than before. There the column with the real winds shows what is missing: the real
 wind brings moist air round the great highs over the oceans, and the model has no such highs at that latitude. Tests hold these scores at their present level.
 
-**The climate of all land** is held against Köppen's zones, in 2,509 squares of 3° with the measured climate of 1991–2020 ([Beck et al. 2023](https://doi.org/10.1038/s41597-023-02549-6)). 60% of the land falls into the right one of seven kinds
-(ice, tundra, desert, steppe, tropical, mild, cold; Cohen's kappa 0.52, where 0 is luck and 1 is perfect), and 43% into the right one of thirteen, which also tell apart dry winters, dry summers and neither. Yearly means are 5.4 °C off and rain
-by a factor of 2.0 (RMS). What is most wrong:
+**The climate of all land** is held against Köppen's zones, in 2,509 squares of 3° with the measured climate of 1991–2020 ([Beck et al. 2023](https://doi.org/10.1038/s41597-023-02549-6)). 59% of the land falls into the right one of seven kinds
+(ice, tundra, desert, steppe, tropical, mild, cold; Cohen's kappa 0.51, where 0 is luck and 1 is perfect), and 47% into the right one of thirteen, which also tell apart dry winters, dry summers and neither. Yearly means are 5.3 °C off and rain
+by a factor of 2.1 (RMS). The share of a year's rain that falls in its warm half is 18% off. What was most wrong, and what became of it when [soil began to keep water](#winds-and-the-water-cycle) from one half of the year for the other:
 
-| | Share of the land, really | In the model |
-|---|---|---|
-| Cold, with dry summers | 0.7% | 13.6% |
-| Cold, with dry winters | 5.1% | 0.0% |
-| Cold, neither | 21.1% | 12.9% |
-| Tundra | 4.0% | 8.9% |
-| Desert | 17.4% | 11.4% |
+| | Really | Each half evaporated a share of its own rain | Soil keeps water (now) |
+|---|---|---|---|
+| Rain in the warm half of the year, RMS error: cold / mild / warm land | | 31% / 29% / 18% | 18% / 20% / 17% |
+| Land that is cold, with dry summers | 0.7% | 13.4% | 1.8% |
+| Cold, with dry winters | 5.1% | 0.0% | 1.0% |
+| Cold, neither | 21.1% | 13.3% | 23.3% |
+| Tropical, with dry winters | 10.4% | 6.6% | 4.6% |
+| Tundra | 4.0% | 8.6% | 8.7% |
+| Desert | 17.4% | 11.6% | 12.6% |
 
-So cold countries get their rain and snow in the wrong half of the year. In Siberia about three quarters really fall in summer.
+Winters are still too wet, by 9% of the year's rain on cold land. In the savannas the dry season is now a little too weak to count as one, though the timing of their rain is no further off.
 
 **Tried and left out:**
 
@@ -361,6 +363,10 @@ Recycling matters: on Earth [40% of the rain on land](https://infoscience.epfl.c
 **Land** evaporates a share of its rain that depends on warmth and on how much soil water plants can reach
 ([Zhang et al. 2001](https://agris.fao.org/search/en/records/65dfbc5463b8185d9cae5c27); the coefficients are from memory †).
 Potential evaporation follows Turc (1954 †).
+
+**Soil keeps water from one half of the year for the other.** What evaporates in a year is shared out between its halves by how much the air can take up in each, as far as the soil around the roots can hold it: 4 cm of water under bare ground,
+some 20 under forest. So the snow and rain of a Siberian winter evaporate in summer and fall again as summer rain. Before, each half gave back a share of its own rain, and snow evaporated at 20 below zero. Where rain and warmth come in different
+halves, as around the Mediterranean, the soil soon runs dry and most of the winter's rain runs off. Rivers follow what is left after evaporation, and no longer the rain itself.
 
 ## Glaciers
 

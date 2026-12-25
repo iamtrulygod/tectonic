@@ -612,3 +612,14 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
   48% of the rain in summer instead of 93%.
 - **Fix:** April to September is summer in the north, October to March in the south, as in the model and in Köppen's own rule.
 - **Lesson:** when a model and the data disagree, check that both mean the same thing.
+
+### Snow that evaporated at 20 below zero
+- **Seen:** the first score of all climates said that 14% of the Earth's land is cold with dry summers. Under 1% is. Siberia had its rain in winter.
+- **Cause:** each half of the year evaporated a share of its own rain. So winter snow went straight back into the frozen air and fell again as more winter snow, and nothing was left for the summer.
+- **Fix:** the soil keeps water for the half of the year in which the air can take it up.
+- **Test:** `soil_keeps_the_water_of_winter_for_summer`, and the climate of all land is now also scored by when its rain falls.
+
+### Evaporating less than nothing
+- **Seen:** `a_planet_without_a_sun_stays_above_absolute_zero` failed after the fix above.
+- **Cause:** the soil saved as much of the wet season's water as in the season before. As the planet froze, its rain faded so fast that this was more than fell, and evaporation came out below zero.
+- **Fix:** it saves a share of what would evaporate now, which can never be more than there is.

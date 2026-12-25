@@ -36,11 +36,6 @@ Best done straight after the trenches, since both change the shape of continents
 - **Slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
 - To test: do continents get ranges inland, and does the mean height of the land, now about a quarter too low, come closer to the Earth's 800 m?
 
-## Later: summer rain in cold countries
-
-The climate of all land is now held against Köppen's zones, and 60% of it falls into the right one of seven kinds. The largest fault it found: 14% of the land is cold with dry summers, and
-really hardly any is. Siberia, Canada and Manchuria get most of their rain in summer. Find out why it comes in winter here, before tuning anything.
-
 ## Later: learn from other projects, field by field
 
 Study each of these, compare it with what is done here, and write down what was learned, also where nothing was worth taking. Then try the best ideas on the same seeds and on

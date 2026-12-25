@@ -335,6 +335,8 @@ mod tests {
         let (s, f) = settled(5);
         let mut table = [[0f32; 13]; 13];
         let mut off = [0f32; 5];
+        // Share of the rain that falls in the warm half of the year: cold, mild and tropical land, each with its area, error and squared error.
+        let mut timing = [[0f32; 3]; 3];
         for r in CLIMATES.chunks_exact(8) {
             let (lat, lon) = (88.5 - 3.0 * r[0] as f32, 3.0 * r[1] as f32 - 178.5);
             let i = s.g.nearest(V3::from_lat_lon(lat, lon)) as usize;
@@ -351,6 +353,11 @@ mod tests {
             let wet = ((ours.2 + ours.3 + 0.05) / (real.2 + real.3 + 0.05)).ln();
             for (sum, v) in off.iter_mut().zip([a, a * (ours.0 - real.0), a * (ours.0 - real.0).powi(2), a * (ours.1 - real.1).powi(2), a * wet.powi(2)]) {
                 *sum += v;
+            }
+            // Where hardly any rain falls its timing is chance.
+            if real.2 + real.3 > 0.1 && ours.2 + ours.3 > 0.1 {
+                let (late, t) = (x.summer - real.2 / (real.2 + real.3), &mut timing[(real.0 > 5.0) as usize + (real.0 > 18.0) as usize]);
+                t.iter_mut().zip([a, a * late, a * late * late]).for_each(|(sum, v)| *sum += v);
             }
         }
         let all = off[0];
@@ -372,8 +379,15 @@ mod tests {
         let kappa = (right - luck) / (1.0 - luck);
         eprintln!("{:.0}% of the land in the right one of 7 kinds (kappa {kappa:.2}), {:.0}% in the right one of 13 zones", 100.0 * right, 100.0 * exact);
         eprintln!("mean {bias:+.1} C, RMS error {:.1} C; swing {:.1} C; rain a factor of {:.2}", temp.sqrt(), swing.sqrt(), rain.sqrt().exp());
+        for ([a, late, square], name) in timing.iter().zip(["cold", "mild", "warm"]) {
+            eprintln!("rain that falls in the warm half of the year, {name} land: off by {:+.0}%, RMS error {:.0}%", 100.0 * late / a, 100.0 * (square / a).sqrt());
+        }
+        let [a, _, square] = [0, 1, 2].map(|k| timing.iter().map(|t| t[k]).sum::<f32>());
+        let timing = (square / a).sqrt();
+        eprintln!("rain that falls in the warm half of the year, all land: RMS error {:.0}%", 100.0 * timing);
         // Where it stands now, with a little room.
-        assert!(kappa > 0.47 && exact > 0.39, "{:.0}% of the land has the right climate, kappa {kappa:.2}", 100.0 * exact);
+        assert!(timing < 0.2, "the share of the rain that falls in the warm half of the year is {:.0}% off", 100.0 * timing);
+        assert!(kappa > 0.47 && exact > 0.42, "{:.0}% of the land has the right climate, kappa {kappa:.2}", 100.0 * exact);
         assert!(temp.sqrt() < 5.9 && swing.sqrt() < 3.8 && rain.sqrt().exp() < 2.2, "off by {:.1} C, {:.1} C and a factor of {:.2}", temp.sqrt(), swing.sqrt(), rain.sqrt().exp());
     }
     /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places

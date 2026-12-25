@@ -38,6 +38,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Ground colours that follow climate, rock, sand and wind instead of biomes | 200 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | The climate of all land is held against the real one: 60% in the right one of 7 kinds, 43% of 13 zones | 201 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Cold water sinks in both hemispheres; salt tried and left out | 202 pass | 4.1 | 3.2 | 0.54 / 0.59 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Soil keeps winter's water for summer: the share of rain that falls in summer is 18% off instead of 26%, and 47% of the land is in the right one of 13 zones | 203 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 ## Whole histories
 

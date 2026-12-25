@@ -527,7 +527,7 @@ impl Sim {
             let cold = winds::off_ice(cg, &icy, belts.spin);
             let driven = winds::driven(cg, &self.edges, &self.air.beyond_latitude(cg, sign), belts.spin, &mut self.press[s]);
             let push: Vec<(V3, V3)> = driven.iter().zip(&cold).map(|(v, c)| (*v + *c, *c * winds::RETURNS)).collect();
-            let o = &self.seasons[1 - s];
+            let (own, o) = (&self.seasons[s], &self.seasons[1 - s]);
             let ground: Vec<water::Ground> = (0..g.n)
                 .into_par_iter()
                 .with_min_len(1024)
@@ -537,7 +537,9 @@ impl Sim {
                     let (temp, air) = (self.temp[i] + warmer, self.temp[i] + AIR_SWING * warmer);
                     let ice = if sea { smooth(-1.5, -7.0, temp) } else { sat(self.ice[i] / 0.5) };
                     let other = (!o.rain.is_empty()).then(|| (o.rain[i], o.need[i]));
-                    water::Ground { temp, air, sea, ice, reach: self.cover[i].reach(), lakes: self.lake_evap[i], other }
+                    let (reach, hold) = (self.cover[i].reach(), self.cover[i].soil(1.0));
+                    let kept = if sea || own.rain.is_empty() || o.rain.is_empty() { (0.0, 0.0) } else { water::kept_over([own.rain[i], o.rain[i]], [own.need[i], o.need[i]], reach, hold) };
+                    water::Ground { temp, air, sea, ice, reach, lakes: self.lake_evap[i], kept, other }
                 })
                 .collect();
             let e = &mut self.seasons[s];

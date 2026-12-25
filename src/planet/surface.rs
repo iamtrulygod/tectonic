@@ -130,16 +130,16 @@ impl Sim {
         // Rivers follow their valley floors, so they can hold their course through land that rises across it.
         let old: Vec<Valley> = self.col.iter().map(Valley::of).collect();
         let mut v = Rivers::new(&g, z, &old, sea, sl, &runoff, &loss, &self.swamp);
-        // When the water comes. Snow waits for the warm half of the year and then runs off at once.
+        // When the water comes: with what the ground does not give back to the air. Snow waits for the warm half of the year and then runs off at once.
         let first: Vec<f32> = (0..n)
             .into_par_iter()
             .with_min_len(1024)
             .map(|i| {
                 let [a, b] = &self.seasons;
                 let half = self.lean(i);
-                let (sa, sb) = (glaciers::snow_share(self.temp[i] + half).powi(2) * a.rain[i], glaciers::snow_share(self.temp[i] - half).powi(2) * b.rain[i]);
+                let (sa, sb) = (glaciers::snow_share(self.temp[i] + half).powi(2) * a.spare[i].max(0.0), glaciers::snow_share(self.temp[i] - half).powi(2) * b.spare[i].max(0.0));
                 let late = if half > 0.0 { sa + sb } else { 0.0 };
-                lerp(sat((a.rain[i] - sa + late) / (a.rain[i] + b.rain[i]).max(1e-6)), 0.5, GROUND)
+                lerp(sat((a.spare[i] - sa + late) / (a.spare[i] + b.spare[i]).max(1e-6)), 0.5, GROUND)
             })
             .collect();
         let timing = v.summer_flow(&g, &runoff, &first);
