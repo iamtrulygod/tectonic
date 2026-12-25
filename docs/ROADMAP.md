@@ -23,6 +23,55 @@ million years lies within 1000 km of a continent on its own plate. The large pla
 2. **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
    that plate goes. This would also give more small plates.
 
+## Later: mountains far behind a collision
+
+Best done straight after the trenches, since both change the shape of continents. The idea is from [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation).
+
+- **The push goes far inland.** Here the crust that a collision squeezes up lands within 420 km of the contact. India's push also raised the Tian Shan, 1500 to
+  2500 km away by World Orogen's notes: stiff old blocks pass the push on, and the weak ground behind them crumples. The strength of each place and its old
+  weak lines are known here already. The rock that rises there has to come from somewhere, so the crust must still add up.
+- **Slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
+- To test: do continents get ranges inland, and does the mean height of the land, now about a quarter too low, come closer to the Earth's 800 m?
+
+## Later: a climate score for the whole Earth
+
+The climate is compared with the Earth at 41 places and by latitude. A score for all land would find faults that fall between those places: name the climate of
+every cell on the map of the Earth after Köppen, and count on how much of the land it is the real one. World Orogen does this, and gets 47 to 50% right by its own
+report. The real map has to be downloaded for the test, and its terms looked at first.
+
+## Later: learn from other projects, field by field
+
+Study each of these, compare it with what is done here, and write down what was learned, also where nothing was worth taking. Then try the best ideas on the same seeds and on
+the map of the Earth, and keep only what helps. So far only descriptions and some of the code were read, and nothing was run. What each could improve is a guess until it is tested.
+
+**First**, because they aim at faults that have been measured:
+
+1. **Ocean currents: [cGENIE](https://github.com/derpycode/cgenie.muffin)** (MIT). A simple and fast ocean with salt, and with currents that can run all the way around a
+   continent. Both are missing here, which may be part of why Antarctica is 10 °C too warm and the sea north of Norway 11 °C too cold on the map of the Earth.
+2. **Climate: [CLIMBER-X](https://github.com/cxesmc/climber-x)** (GPL). Works out how mountains and warm or cold ground bend the winds into lasting highs and lows, and runs
+   [about 10,000 years a day](https://gmd.copernicus.org/articles/15/5905/2022/). An attempt at the highs and lows of the tropics did not help here. To test: do India and the
+   warm eastern coasts, now too dry, get more rain?
+3. **Coastlines: [CEM](https://github.com/csdms-contrib/cem)** (MIT). Waves carry sand along the shore and build spits and capes. Here the finer bends of a coast are noise.
+
+**Then the rest:**
+
+| Field | Project | Licence | What to look for |
+|---|---|---|---|
+| Water cycle | [WTM](https://github.com/KCallaghan/WTM) | GPL | Groundwater that moves. Here it is a fixed 40% of the runoff |
+| Erosion | [Landlab](https://github.com/landlab/landlab) | MIT | Many small parts, among them landslides, rock types and tidal marshes |
+| Ice | [Yelmo](https://github.com/palma-ice/yelmo) | GPL | How ice sheets flow |
+| Impacts | [Cratermaker](https://github.com/MintonGroup/cratermaker) | GPL | The shapes of craters and how they wear down. Written in Rust |
+| Plants | [BIOME4](https://github.com/jedokaplan/BIOME4) | GPL | Biomes worked out from the climate |
+| Plants | [pyrealm](https://github.com/ImperialCollegeLondon/pyrealm) | MIT | How much plants grow |
+| Air and carbon | [SCION](https://github.com/bjwmills/SCION) | none | A carbon cycle over geological time, to check the one here against |
+| Fantasy map | [Nortantis](https://github.com/jeheydorn/nortantis) | AGPL | How to draw mountains, rivers and coasts |
+| Fantasy map | [Azgaar's generator](https://github.com/Azgaar/Fantasy-Map-Generator) | MIT | The same |
+| Fantasy map | [mapgen4](https://github.com/redblobgames/mapgen4) | Apache | The same |
+
+- **Licences.** Code under the MIT and Apache licences can be used here if its notice comes with it. From the others, and from SCION, which has no licence, take ideas only.
+- **Clean up afterwards.** Copies downloaded for study go into a temporary folder, never into this repository. Delete each one when its lessons are written down, to free up the
+  space. This holds for the projects in every other section as well, and for the copies of plate simulators that were downloaded earlier.
+
 ## Later: learn from GPlates and PLATO
 
 Both are research programs about the plates of the real Earth, under the GPL: their ideas and numbers may be used here, but not their code.
