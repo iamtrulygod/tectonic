@@ -2,20 +2,18 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: mud that builds new ground, then squeezed continents and faster trenches
+## Set aside: higher land
 
-Continents here are squeezed only where two of them collide, and the land is too low: 530 m on average over four whole histories, where the Earth has about 650 m without its ice sheets. Squeezing the plate above a trench was tried twice
-and [left out for now](results.md#squeezing-tried-and-left-out). With forces measured in real places, continents keep their size over 4 billion years, but the land gets no higher, because trenches here are too slow. If the squeezing is told that they are as fast as the Earth's,
-land gets high enough at first, and after 4 billion years only 5% of the surface is continent. Rock worn off high land goes down the trenches and never comes back. So, in this order:
+The land is too low: 545 m on average over the last billion years of four planets, where the Earth has about 650 m without its ice sheets. Three remedies were tried one by one and together, each over whole histories, and none is better than what is built in:
 
-1. **Mud that builds new ground.** Those who measured how fast continents shrink think that mud from worn mountains makes up for it: it settles on the sea floor off the coasts and becomes land again, about a quarter of all continental area in the last 500 million years
-   ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html), a conference abstract). Here most mud that passes the shelf goes down the trenches. To look up first: how much really goes down, how much is scraped off, and how fast coasts build out.
-2. **Then squeezing and faster trenches together** (next section), as each needs the other. The law of squeezing is ready on the branch `squeezing-trial`. Judge both by whole histories first: twice now, land was right after 300 to 500 million years and the continents were lost in the end.
-3. **Perhaps later: slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
+- **[Squeezing the ground above trenches](results.md#squeezing-tried-and-left-out)** by a measured law leaves land as low as it was.
+- **[Mud that builds new ground](results.md#mud-that-builds-new-ground-tried-and-left-out)** in front of coasts makes continents too large and too low. With squeezing they keep their size, but the land is still lower than now.
+- **Squeezing as if plates came on faster** raises the land, and then the continents wear away and are lost, with new ground as without.
 
-Collisions that push far inland, an idea from the notes of [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation), were tried along with it: they make mountains lower, not higher.
+Which of these comes out hangs on 4 mm a year in the speed of plates, less than is known from measurements. So this waits for a new idea or a better number. The trials are kept on the branches `squeezing-trial`, `coasts-move-out` and `new-ground`, which are not on GitHub.
+Collisions that push far inland, from the notes of [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation), make mountains lower, not higher. Not tried yet: slabs that slide along flat under a continent and raise land far from the coast, as in the Rockies (†).
 
-## After that: shorter, faster trenches
+## Also open: shorter, faster trenches
 
 Trenches now spread along quiet coasts. That brought the age of coasts and sea floor and the number of small plates closer to the Earth (measured in [results.md](results.md#quiet-coasts-and-trenches)).
 Still off, on twelve histories of 500 million years with 240 km cells:
@@ -36,7 +34,8 @@ About as much sea floor goes down as on Earth, but along more and slower trenche
   - **A harder pull has no backing** either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
     30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so 15 to 20% falls to the one above.
   - **What came of it:** the ground behind trenches is now thin and hot, and strips tear off there. That gives half as many small plates again and costs no land.
-  - **So first** let mud build new ground (previous section). Then try this again together with squeezing: without it, faster trenches stretch continents thinner.
+  - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
+  - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
 
 ## Later: learn from other projects, field by field
 

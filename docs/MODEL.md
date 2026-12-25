@@ -158,6 +158,9 @@ weakness and slab length.
 - **Losses** are subducted sediment, crust scraped off beneath arcs, dense roots that peel away, and crust that goes down where
   continents collide. [Clift et al. 2009](https://flore.unifi.it/bitstream/2158/375652/1/2009_Clift_Vann_JPM_Rev.pdf) give
   1.65, 1.3, 1.1 and 0.4 km³/yr.
+- **Trenches swallow half of the mud** that reaches them and scrape the rest off onto the plate above. At 43 stretches of real trench, 41,000 km in all, 48% goes down (worked out from the tables of
+  [Lallemand and others 2024](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.252.pdf)). On Earth much of what is scraped off becomes new ground in front of the coast. Here it thickens the ground behind the trench:
+  new ground was tried, and made planets [less like the Earth](results.md#mud-that-builds-new-ground-tried-and-left-out).
 - **Arcs** make continental crust in proportion to seafloor consumed. At today's rate that makes good these losses, about 1.3 km³ for each km²
   of seafloor, as the crust has held steady for long. It was up to 40% more when slabs were hot enough to melt (**tuned** to how fast the crust grew).
   Volcanoes stand 166 ± 60 km behind the trench (Gill 1981 †), where the slab is about 100 km deep, in groups some hundred km long with quieter stretches between.

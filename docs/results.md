@@ -268,15 +268,51 @@ Continents now hold their size, at 44.5 ± 0.9% of the surface over the last bil
 | Continents after 4 billion years, % of the surface | 41 | 44 | **9** | **5** |
 | Continental crust after 4 billion years, today's = 1 | 1 | 1.04 | **0.26** | **0.18** |
 
-The last two rows are from two planets each for the faster ones, and four for the first. So the land gets as high as the Earth's, and then the continents are gone. High land wears away fast, its mud goes down the trenches, 4.5 to 5.1 km³ a year in the end with trenches 7.5 mm a year faster instead of 1.8 as built, and nothing brings it back. That is what is missing, not a better law for squeezing.
+The last two rows are from two planets each for the faster ones, and four for the first. So the land gets as high as the Earth's, and then the continents are gone. High land wears away fast, its mud goes down the trenches, 4.5 to 5.1 km³ a year in the end with trenches 7.5 mm a year faster instead of 1.8 as built, and nothing brings it back. Mud that builds new ground was tried [next](#mud-that-builds-new-ground-tried-and-left-out), and is not enough.
 
-**What has to come first** is in the [roadmap](ROADMAP.md). The trial is kept on the branch `squeezing-trial`, which is not on GitHub.
+The trial is kept on the branch `squeezing-trial`, which is not on GitHub.
 
 **Collisions that push far inland** were tried along with it. Rock that a collision crushes was shared out over the whole neighbourhood instead of within 420 km. Shared out by the strength of the ground, that made land lower on four planets, 446 ± 35 m instead of 550 ± 35 (this one counts ground under ice).
 By the law of creep, and together with squeezing, it changed nothing beyond chance. The push reaches further, but the same rock then raises broad low ground in place of mountains.
 
 **The Earth's height.** Land here was compared with 800 m so far. That is measured on top of the ice sheets, while the model gives the ground below. Without Antarctica the Earth has 660 m, and a little less without Greenland. This is worked out from
 [areas by height](https://stevedutch.net/usefuldata/earthhypso5min.htm), [Antarctica's 2,194 m](https://www.guinnessworldrecords.com/world-records/78613-highest-continent) and 800 m for all land †.
+
+### Mud that builds new ground, tried and left out
+
+**The question.** Three quarters of what trenches scrape off the sinking plate lands on crust that is thick already. On Earth it piles up in front of the coast, and the coast moves out to sea: fans of mud 4 to 5 km thick became continent that way,
+in belts 200 to 750 km wide ([Foster and Goscombe 2013](https://www.mdpi.com/2076-3263/3/3/354/htm)). Is that why squeezed continents here lose their rock?
+
+**How much mud goes down is right already.** The model lets trenches swallow half. At 43 stretches of real trench, 41,000 km in all, 48% goes down, and one fixed share fits them better than a layer of fixed thickness
+(worked out from the tables of [Lallemand and others 2024](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.252.pdf)). Nor does mud settle too far out: 2.8 to 3.8 km of it lie off the coasts here,
+2.3 on Earth ([LaRowe and others 2017](https://sese.asu.edu/sites/default/files/2021-04/2017-LaRowe%20et%20al.%20%28Geology%29.pdf)).
+
+**The trial.** What a trench scrapes off is saved up until it pays for a column of new ground 25 km thick, which is then added in front of the coast. No rock is made or lost. A first version did so at 0.08 to 0.09 km² a year. Mud should make about a quarter
+of all continents in 500 million years ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html)), which is about 0.1.
+
+Whole histories on 240 km cells, four planets each, mean of the last billion years:
+
+| | Earth | As built | New ground | and squeezing, as measured | and squeezing, 4 mm a year faster |
+|---|---|---|---|---|---|
+| Continents, % of the surface | 41 | 41.8 ± 0.9 | **52.4 ± 0.6** | 43.1 ± 2.3 | **34.5 ± 2.9** |
+| Continental crust, today's = 1 | 1 | 1.02 ± 0.02 | **1.28 ± 0.02** | 1.03 ± 0.06 | **0.83 ± 0.07** |
+| Land, % of the surface | 29 | 29.0 ± 1.0 | **19.0 ± 0.3** | 27.7 ± 0.3 | 29.0 ± 0.7 |
+| Mean height of the ground on land, m | ~650 | 545 ± 24 | **402 ± 18** | **438 ± 25** | 697 ± 90 |
+| Mud that goes down trenches, km³ a year | ~1.5 | 2.2 ± 0.1 | 1.2 ± 0.0 | 2.0 ± 0.1 | 3.1 ± 0.3 |
+
+**None is better than what is built in.** The bar was set before the runs: no step back in the first four rows, and a clear gain in at least one thing.
+
+- **New ground alone** makes continents too large and too low. The sea stands higher on them and covers a third of the land.
+- **With squeezing by the measured law** continents hold their size, but the land is 107 ± 35 m lower.
+- **With plates that come on 4 mm a year faster** land is high enough, but three of four planets lose their continents, and still do at the end. High land wears away fast, and trenches swallow half of its mud, whatever happens in front of the coast.
+
+**A number that fits one version of the model need not fit the next.** On the version before the new currents and soil, the last column was the best of all, with 41.5% continents and 29.5% land. The 4 mm were chosen there. The measurements allow them, as
+they count a trench as neither squeezing nor stretching up to 10 mm a year of either ([Lallemand and others 2007](https://meetings.copernicus.org/www.cosis.net/abstracts/EGU2007/06193/EGU2007-J-06193.pdf)). But so small a change moves the continents by 9 ± 4% of the surface
+and decides whether they last. What hangs on a number that nobody knows that well cannot be built in.
+
+**Pressed still harder**, planets lose their continents even with new ground: told that plates come on 7.5 mm a year faster, two planets of that older version ended with 28% instead of 9%, and 15 mm a year faster with 9% instead of 5%.
+
+The first version of the trial, which took the rock back from the ground behind the coast and lowered it by hundreds of metres at once, is on the branch `coasts-move-out`, the one measured here on `new-ground`. Neither is on GitHub. Together with squeezing it takes 7% longer a step.
 
 ## Slow tests
 
