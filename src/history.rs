@@ -1,7 +1,7 @@
 //! What the renderer needs from one moment, and a compact archive of past moments.
 use crate::grid::{Grid, R_EARTH};
 use crate::math::*;
-use crate::params::CONT;
+use crate::params::{CONT, RIM};
 use crate::planet::*;
 use rayon::prelude::*;
 use std::sync::Arc;
@@ -221,6 +221,10 @@ impl Frame {
     }
     pub fn cont(&self, i: usize) -> bool {
         self.get(F::Hc, i) > CONT
+    }
+    /// Whether this is real sea floor, made at a ridge.
+    pub fn sea_floor(&self, i: usize) -> bool {
+        self.get(F::Hc, i) < RIM
     }
 
     /// The planet between two archived frames on the same grid. Each point is traced along its plate's motion back

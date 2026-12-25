@@ -2,26 +2,24 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: younger sea floor, livelier trenches
+## Next: shorter, faster trenches
 
-Four planets (seeds 1–4, 240 km cells, without the finer finish) were measured every 10 million years over their last 500 million:
+Trenches now spread along quiet coasts. That brought the age of coasts and sea floor and the number of small plates closer to the Earth (measured in [results.md](results.md#quiet-coasts-and-trenches)).
+Still off, on twelve histories of 500 million years with 240 km cells:
 
 | | Earth | Model |
 |---|---|---|
-| Mean age of the sea floor, Myr | 64 | 93–103 |
-| Sea floor older than 180 Myr, % | [next to none](https://www-udc.ig.utexas.edu/external/becker/preprints/bcbm08.pdf) | 13–16 |
-| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 58–65 |
-| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 3.5–5.7 |
-| Plates that cover more than 2% of the surface | 11 † | 11–13 |
+| Length of all trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 90 |
+| How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 35 |
+| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 4 |
+| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 60 |
 
-Without the floor older than 180 million years the mean would be about 60, so that old floor is the whole fault. More than half of the floor older than 140
-million years lies within 1000 km of a continent on its own plate. The large plates are right in number; those that are missing are small.
+About as much sea floor goes down as on Earth, but along more and slower trenches.
 
-1. **Trenches that spread along quiet coasts.** Here a trench can only lengthen along an edge between two plates. On Earth it may also tear its way
-   into the neighbouring quiet coast, if that is weak and the slab beside it pulls hard
-   ([Zhou and others 2020](https://doi.org/10.1126/sciadv.aaz1048); only an excerpt was read). To test: is the old floor gone, and do quiet coasts still last as long as they should?
-2. **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
-   that plate goes. This would also give more small plates.
+- **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
+  that plate goes. A first try let strips behind trenches tear off by the same balance of forces as any other crack. Four planets got a few more small plates and
+  hardly faster trenches (5.4 mm a year), but less land (27% instead of 29). The pull of the slab on the plate above is too weak to tear most arcs, and it is **tuned**. The next try should begin
+  there, and first measure how large a share of all the force on plates it is here. Published estimates put it at 30 to 40%.
 
 ## Later: mountains far behind a collision
 
@@ -91,7 +89,8 @@ their terms do not fit the Apache licence of this one.
 
 - [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL): rivers that last through the history and cut gorges as the
   land rises, and coasts that keep their shape while a continent drifts. It turns a planet by half a cell and counts how much of the coast
-  changes, which would make a good test here too.
+  changes. That test is built here too. Coasts of made-up planets move by 0.08 cells, those of planets with a history by 0.18, and a quarter of their islands go
+  ([results](results.md#flicker-in-replay)). Find out why their ground is so rough from cell to cell, and whether it should be.
 - [SpaceSim](https://github.com/KosmmoSttars/spacesim) (MIT): rivers from orbit down to the ground.
 - [Wegener](https://github.com/rygan-code/wegener) (MIT): winding rivers with islands and banks, and beaches and spits built by sand that waves carry
   along the shore.

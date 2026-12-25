@@ -82,10 +82,13 @@ would really separate, the plate splits.
 has turned into a trench of its own accord in the last 66 Myr
 ([Cloetingh and others 2021](https://doi.org/10.1029/2020GC009482); only an excerpt was read), so it should happen less than about 4.5
 times in 100 Myr. In the open ocean the odds are ten times higher, as [more than a dozen trenches](https://pmc.ncbi.nlm.nih.gov/articles/PMC7385650)
-began there or near older trenches in the last 100 Myr. Both are **tuned** and rise with the square of seafloor age. Sixteen planets had 3.9 and 6.2 in 100 Myr on average, single ones 2.4–5.4 on quiet coasts.
-Trenches that start where two plates already meet are not counted. Quiet coasts last
-[181 Myr on average](https://www.usgs.gov/publications/lifespan-passive-margins-through-earth-history), but most of them end by drifting into
-a trench that is already there.
+began there or near older trenches in the last 100 Myr. Both are **tuned** and rise with the square of seafloor age. Twelve histories on 240 km cells had 2.6 of each in 100 Myr on average.
+Trenches that start where two plates already meet are not counted.
+
+**Trenches spread.** Where a trench is at work beside old seafloor, nothing has to begin: its slab already pulls. In a model of the Banda and Puysegur trenches
+([Zhou and others 2020](https://doi.org/10.1126/sciadv.aaz1048)) it tears its way along a weak coast at about 17 cm a year, if the plate that sinks is old. So wherever a trench
+with a slab over 200 km long touches seafloor that is ready to founder, a crack along that coast is tried every 5 Myr, with the same balance of forces as for any new trench. A plate can
+only be cut in one go here, so the cut comes at such odds that it takes as long, on average, as the trench needs to run the whole way.
 
 **Collision and welding.** Continental crust that slides under another plate lifts the ground above it as it goes,
 as Indian crust does under southern Tibet
@@ -801,7 +804,9 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Land is too low**, by about a quarter, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
   sediment and shelves, not for height.
-- **Seafloor** gets too old, 89–106 million years on average against 64, because old patches linger beside quiet coasts: 13–16% is older than 180 million years, which on Earth is next to none. It forms at the right speed, 3.1–4.0 km² a year against 3.4.
+- **Seafloor** is about the right age on average, 66 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
+- **Trenches** are half as long again as the Earth's and plates close there more slowly, so that about as much seafloor goes down. They also retreat at 4 mm a year where 11–15 are measured
+  (see [results](results.md#quiet-coasts-and-trenches)).
 - **Plates** number 20–27. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. 11–13 plates cover more than 2% of the surface each, against 11 on Earth (†): the missing ones are small.
 
 ## Limits

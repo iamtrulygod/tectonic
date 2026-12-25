@@ -845,11 +845,11 @@ impl App {
                 row("Basaltic crust", format!("{:.1} km", g(F::Ho)));
                 row("Sediment", format!("{:.1} km, {:.0}% sand", g(F::Sed), g(F::Sand) * 100.0));
                 row("Lithosphere", format!("{:.0} km", g(F::Lith)));
-                if f.cont(i) {
+                if f.sea_floor(i) {
+                    row("Seafloor age", format!("{:.0} Myr", f.t - g(F::TSea)));
+                } else {
                     row("Crust formed", format!("{:.0} Myr earlier", f.t - g(F::TCrust)));
                     row("Last reworked", format!("{:.0} Myr earlier", f.t - g(F::TTherm)));
-                } else {
-                    row("Seafloor age", format!("{:.0} Myr", f.t - g(F::TSea)));
                 }
                 row("Heat flow", format!("{:.0} mW/m\u{b2}", g(F::Heat)));
                 row("Volcanic growth", format!("{:.2} km/Myr", g(F::Volc)));

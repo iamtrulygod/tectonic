@@ -30,6 +30,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | A fantasy map at any moment, true to the land, and a regional map | 182 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | A satellite view that gets finer as one zooms in | 185 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | Only storms carry vapour, and dry air keeps it | 188 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
+| Trenches spread along quiet coasts, and only real sea floor has an age | 190 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 
 ## Whole histories
 
@@ -106,6 +107,27 @@ On the four planets dry land went from 10 to 15%, 8 to 21% on single ones. They 
 four had 1.03 to 1.09.
 
 The change costs 4% computing time (processor time for the same 40 million years of eight planets, old and new side by side). It was some 10% until the heat in vapour also came from the cell the wind comes from. That also raised dry land from 14 to 16%.
+
+### Quiet coasts and trenches
+
+Three histories each from four planets (seeds 1–4 at −500 Myr, 240 km cells, without the finer finish), measured every 5 million years until today. ± is the error of the mean.
+Only ground with less than 2 km of felsic crust counts as sea floor, and only coasts more than a cell away from any plate edge as quiet.
+
+| | Earth | Before | Trenches spread |
+|---|---|---|---|
+| Mean age of quiet coasts, Myr | [104](https://www.usgs.gov/publications/lifespan-passive-margins-through-earth-history) today, about 120 for those of 500–200 Myr ago | 140 ± 4 | 125 ± 4 |
+| Quiet coasts older than 180 Myr, % | 2 in the last 200 Myr, about 20 before | 29 ± 2 | 24 ± 2 |
+| Mean age of the sea floor, Myr | 64 | 72 ± 3 | 66 ± 3 |
+| Sea floor older than 180 Myr, % | next to none | 9 ± 1 | 8 ± 1 |
+| Sea floor that goes down, km² a year | [3.4](https://earthref.org/ERR/77102) | 2.9 ± 0.1 | 3.1 ± 0.1 |
+| Plates | [52](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm), many too small for these cells | 23.7 ± 0.9 | 28.6 ± 0.9 |
+| of them under 1% of the surface | – | 6.2 ± 0.4 | 9.0 ± 0.4 |
+| Length of trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 84 ± 2 | 90 ± 2 |
+| Land, % | 29 | 29.3 ± 0.5 | 29.7 ± 0.6 |
+| Times in 100 Myr that a trench spreads along a coast, and through old seafloor | – | 0 | 5.9 and 1.9 |
+
+The age of the sea floor may have fallen by chance; the age of coasts and the number of plates have not. Ages of the Earth's coasts are worked out from Bradley's tables; of the sources for plates and trenches only search excerpts were read.
+Two other ideas were tried on four planets each and left out: four times as many trial cracks for plates that tear change nothing beyond chance, and strips that tear off behind trenches cost land (see the [roadmap](ROADMAP.md)).
 
 ## Slow tests
 
