@@ -8,6 +8,7 @@
 // A closer look at a part of the planet: the same as `relief` and `color`, on one flat square that touches the sphere at its middle.
 @group(0) @binding(6) var close_relief: texture_2d<f32>;
 @group(0) @binding(7) var close_color: texture_2d<f32>;
+@group(0) @binding(10) var isles: texture_cube<f32>;  // the size of the land with the nearest shore, see `lands` in atlas.rs
 @group(0) @binding(9) var day: texture_cube<f32>;     // clouds: margins of fronts, towers, low sheets and cells, see sky.rs
 struct Window {
     mid: vec4f,     // w = half its width, as the tangent of the angle
@@ -287,11 +288,14 @@ fn fantasy(p: Place, x: vec2f) -> vec3f {
         // Lines that follow the shore, ever fainter. How far off the shore is, is known up to FAR in atlas.rs. Without this limit a line once
         // covered all of the ocean beyond it.
         let known = smoothstep(690.0, 600.0, -far);
+        // A continent has five of them. An island has only those that lie no farther out than it is large on the paper, and a speck none.
+        let size_of = textureSampleLevel(isles, smp, q, max(log2(p.thin * f32(textureDimensions(isles).x) / 2.0), 0.0)).r;
+        let room = 2.0 + 1.3 * 2.0 * (pow(2049.0, size_of) - 1.0) / pixel / size;
         for (var k = 1; k < 6; k++) {
             let at = f32(k) * 4.2 + f32(k * k) * 0.45;
             let broken = smoothstep(-0.75 + 0.22 * f32(k), -0.35 + 0.22 * f32(k), noised(p.q * (0.028 / dot_) + f32(k) * 5.0).w + 0.35);
             let line = clamp(0.95 - abs(-d - at) * size * 0.9, 0.0, 1.0);
-            col = over(col, ink, line * broken * known * (0.50 - 0.075 * f32(k)));
+            col = over(col, ink, line * broken * known * smoothstep(0.8, 1.1, room / at) * (0.50 - 0.075 * f32(k)));
         }
         // Water shines and ice does not.
         let floes = 1.0 - textureSampleLevel(color, smp, q, lod + 0.5).a;

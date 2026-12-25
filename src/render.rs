@@ -346,6 +346,7 @@ pub struct Pictures {
     color: Vec<Vec<[u8; 4]>>,
     wash: Vec<Vec<[u8; 4]>>,
     cover: Vec<Vec<[u8; 4]>>,
+    isles: Vec<Vec<u8>>,
     /// Clouds of the day, see sky.rs.
     day: Vec<Vec<[u8; 4]>>,
     ease: f32,
@@ -402,7 +403,7 @@ fn half(x: f32) -> u16 {
 impl Pictures {
     pub fn new(a: &Atlas) -> Pictures {
         let n = a.cube.n;
-        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover), day: colors(a.sky.cube.n, &a.sky.kinds), ease: a.sky.ease }
+        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover), isles: halved((a.isles.len() / 6).isqrt(), a.isles.clone(), |v| ((v.iter().map(|&x| x as u32).sum::<u32>() + 2) / 4) as u8), day: colors(a.sky.cube.n, &a.sky.kinds), ease: a.sky.ease }
     }
 }
 
@@ -422,7 +423,7 @@ impl Views {
             },
             count: None,
         };
-        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 10, _>(|b| entry(b as u32)) });
+        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 11, _>(|b| entry(b as u32)) });
         let code = concat!(include_str!("sphere.wgsl"), include_str!("views.wgsl")).to_string();
         // Tests can try out a changed shader without a new build.
         #[cfg(test)]
@@ -474,13 +475,14 @@ impl Views {
         if !same {
             self.wide = vec![picture(PAIR, p.relief.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)];
             self.wide.extend([&p.color, &p.wash, &p.cover, &p.day].map(|v| picture(FOUR, v.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)));
+            self.wide.push(picture(wgpu::TextureFormat::R8Unorm, p.isles.iter().map(|v| &v[..]).collect(), 6));
         }
         let near = match close {
             Some(c) => [picture(PAIR, c.relief.iter().map(|v| bytemuck::cast_slice(v)).collect(), 1), picture(FOUR, c.color.iter().map(|v| bytemuck::cast_slice(v)).collect(), 1)],
             None => [PAIR, FOUR].map(|f| picture(f, vec![&[0; 4]], 1)),
         };
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }, wgpu::BindGroupEntry { binding: 8, resource: self.window.as_entire_binding() }];
-        entries.extend([1, 2, 3, 5, 9, 6, 7].iter().zip(self.wide.iter().chain(&near)).map(|(&binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.extend([1, 2, 3, 5, 9, 10, 6, 7].iter().zip(self.wide.iter().chain(&near)).map(|(&binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
         entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.smp) });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("views"), layout: &self.layout, entries: &entries });
         self.of = Some((p.clone(), close.cloned(), bind));
@@ -870,7 +872,7 @@ mod tests {
                 t: 0.0, cube, height: side.clone(), water: vec![], biome: vec![], coast: side.iter().map(|x| x * 6371.0).collect(), rivers: vec![], delta: vec![],
                 color: side.iter().map(|&x| if x > 0.0 { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(),
                 wash: (0..small.len()).map(|i| if along(small.dir(i)) > 0.0 { [250, 120, 40, 0] } else { [168, 196, 194, 0] }).collect(),
-                cover: vec![[0; 4]; small.len()], sky: crate::sky::Sky::clear(),
+                cover: vec![[0; 4]; small.len()], snow: vec![], isles: vec![255; small.len()], sky: crate::sky::Sky::clear(),
             };
             let p = Arc::new(Pictures::new(&a));
             for kind in [Kind::Satellite, Kind::Fantasy] {
@@ -912,7 +914,7 @@ mod tests {
             let on: Vec<bool> = (0..cube.len()).map(|i| land(cube.dir(i))).collect();
             Atlas {
                 t: 0.0, cube, height: on.iter().map(|&l| if l { 0.3 } else { -3.0 }).collect(), water: vec![], biome: vec![], coast: on.iter().map(|&l| if l { 500.0 } else { -500.0 }).collect(), rivers: vec![],
-                delta: vec![], color: on.iter().map(|&l| if l { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(), wash: vec![[0; 4]; 6 * 16 * 16], cover: vec![[0; 4]; 6 * 16 * 16], sky: crate::sky::Sky::clear(),
+                delta: vec![], color: on.iter().map(|&l| if l { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(), wash: vec![[0; 4]; 6 * 16 * 16], cover: vec![[0; 4]; 6 * 16 * 16], snow: vec![], isles: vec![255; 6 * 16 * 16], sky: crate::sky::Sky::clear(),
             }
         };
         let wide = Arc::new(Pictures::new(&picture(crate::atlas::Cube::new(64), &|_| false)));
@@ -995,7 +997,7 @@ mod tests {
         let coast: Vec<f32> = (0..cube.len()).map(|i| isles.iter().map(|m| radius - m.dot(cube.dir(i)).clamp(-1.0, 1.0).acos()).fold(-0.11, f32::max) * 6371.0).collect();
         let a = Atlas {
             t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[90; 4]; cube.len()],
-            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], coast, sky: crate::sky::Sky::clear(),
+            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], snow: vec![], isles: vec![255; 6 * 128 * 128], coast, sky: crate::sky::Sky::clear(),
         };
         let p = Arc::new(Pictures::new(&a));
         let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
@@ -1027,6 +1029,45 @@ mod tests {
             }
         }
         even("lines of latitude and longitude", &all);
+    }
+
+    /// A speck of land in the ocean once had as many lines around it as a continent, thirty times as wide as itself.
+    #[test]
+    fn small_islands_have_fewer_lines_around_them() {
+        if card().is_none() {
+            return;
+        }
+        let (w, h) = (1280u32, 1200u32);
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+        let view = View { kind: Projection::Region, lon: 0.0, lat: 0.0, zoom: 1.0 };
+        let k = view.scale(r);
+        // Radius in points, and where.
+        let isles = [(1.5f32, -20.0, -20.0), (6.0, -20.0, 20.0), (14.0, 20.0, -20.0), (60.0, 20.0, 20.0)].map(|(p, a, b)| (p, V3::from_lat_lon(a, b)));
+        let cube = crate::atlas::Cube::new(768);
+        let off = |q: V3, i: usize| q.dot(isles[i].1).clamp(-1.0, 1.0).acos() - isles[i].0 / k;
+        let near = |q: V3| (0..4).map(|i| off(q, i)).fold(9.0, f32::min);
+        let coast: Vec<f32> = (0..cube.len()).map(|i| -near(cube.dir(i)).min(0.108) * 6371.0).collect();
+        let water: Vec<crate::atlas::Water> = coast.iter().map(|&d| if d > 0.0 { crate::atlas::Water::Land } else { crate::atlas::Water::Sea }).collect();
+        let sizes = crate::atlas::lands(cube, &water);
+        let picture = |isles: Vec<u8>| {
+            let a = Atlas {
+                t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
+                wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(192).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(192).len()], snow: vec![], isles, coast: coast.clone(), sky: crate::sky::Sky::clear(),
+            };
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
+            offscreen::view(Arc::new(Pictures::new(&a)), Kind::Fantasy, view, show, w, h).unwrap()
+        };
+        let (some, none) = (picture(sizes.clone()), picture(vec![0; sizes.len()]));
+        // How far out there is ink, in points.
+        let mut far = [0f32; 4];
+        for j in 0..w * h {
+            let Some(q) = view.unproject(r, Pos2::new((j % w) as f32 + 0.5, (j / w) as f32 + 0.5)) else { continue };
+            let i = (0..4).min_by(|&a, &b| off(q, a).total_cmp(&off(q, b))).unwrap();
+            if none[j as usize * 4] as i32 - some[j as usize * 4] as i32 > 14 {
+                far[i] = far[i].max(off(q, i) * k);
+            }
+        }
+        assert!(far[0] < 6.0 && far[1] > 3.0 && far[1] < 14.0 && far[2] > far[1] && far[2] < 24.0 && far[3] > 28.0, "lines reach {far:.0?} points out from islands of 1.5, 6, 14 and 60");
     }
 
     /// Decorative relief of 150 m once drew ponds on every low plain and bare islands in every shallow sea.

@@ -582,3 +582,11 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
   regions answered up to five times as strongly. Each nudge went too far, and the next one too far back.
 - **Fix:** the answer is measured, and the nudge is as large as that asks for. The worst of 48 belts is now off by 0.9% of the sky, after four rounds as well as after 24.
 - **Test:** `every_region_is_as_cloudy_as_its_climate`, over four days of weather
+
+### Two rules for the same snow
+- **Seen:** by the user, who asked whether the snow on a mountain of the fantasy map is as much as it really has. It was not. Whole ranges were white that are bare from orbit.
+- **Cause:** the satellite view went by the mean of the year and the fantasy map by the warmest month. And the map knew only three drawings: bare, a cap of random size, and nearly all white.
+- **Fix:** the satellite view keeps how much of each pixel is white, and the map reads it from there. A mountain has thirteen drawings of the same shape, with ever more snow.
+- **Test:** `a_mountain_wears_as_much_snow_as_it_has` counts white pixels. It failed three times: rock shone through the snow at the foot, then ink was counted as ground that snow could cover, then shaded
+  slopes counted for more than sunny ones. Now all shares are within 2 points.
+- **Lesson:** what two pictures share should be worked out once. And measure the picture itself, not what the code meant to draw.

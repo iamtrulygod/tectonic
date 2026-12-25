@@ -19,10 +19,6 @@ pub enum Sign {
     Palm,
     Dune,
     Reed,
-    /// A peak and a volcano with snow on top, and a peak in ice down to its foot.
-    SnowPeak,
-    SnowVolcano,
-    IcePeak,
     Ship,
     Serpent,
     Acacia,
@@ -32,21 +28,15 @@ pub enum Sign {
     Mangrove,
     Mesa,
 }
-pub const SIGNS: usize = 19;
+pub const SIGNS: usize = 16;
 impl Sign {
-    /// Kinds that share the ground make room for each other: all trees of a forest, all plants of dry open country, and peaks with snow on them or
-    /// without.
+    /// Kinds that share the ground make room for each other: all trees of a forest, and all plants of dry open country.
     fn like(self) -> Sign {
         match self {
-            Sign::SnowPeak | Sign::IcePeak => Sign::Peak,
-            Sign::SnowVolcano => Sign::Volcano,
             Sign::Conifer | Sign::Palm | Sign::Cypress | Sign::Mangrove => Sign::Broadleaf,
             Sign::Acacia | Sign::Cactus => Sign::Shrub,
             s => s,
         }
-    }
-    pub fn is_peak(self) -> bool {
-        self.like() == Sign::Peak
     }
     /// The least share of the land around it that a kind must cover to stand for that land. Ranges are narrow, but they bar the way.
     fn least(self) -> f32 {
@@ -62,9 +52,9 @@ impl Sign {
     /// Room one takes on the paper, points.
     pub fn room(self) -> f32 {
         match self {
-            Sign::Peak | Sign::SnowPeak | Sign::IcePeak => 19.0,
+            Sign::Peak => 19.0,
             // Landmarks: each stands by itself.
-            Sign::Volcano | Sign::SnowVolcano => 44.0,
+            Sign::Volcano => 44.0,
             Sign::Hill => 20.0,
             // Forests and jungle are hard to cross, so they stand close. Open country has few symbols, or none but its colour.
             Sign::Palm => 7.0,
@@ -114,6 +104,8 @@ pub struct Symbol {
     /// Chooses among several drawings of the same thing.
     pub pick: u32,
     pub size: f32,
+    /// The share of a mountain or volcano under snow and ice, as in the satellite view.
+    pub snow: f32,
     /// Distance to the nearest more important one of its kind, radians. Showing those with room enough gives an even spread at any scale.
     pub clear: f32,
 }
@@ -273,6 +265,22 @@ const STEEP: f32 = 0.75;
 /// Hills stand here even in a forest, km.
 const FOOT: f32 = 0.5;
 
+/// How far a mountain reaches from its middle, radians: some 35 km. At the closest look a drawing is about as wide.
+const REACH: f32 = 0.0055;
+/// The share of the land around a place that is white in the satellite view.
+pub fn white(a: &Atlas, q: V3) -> f32 {
+    let u = q.cross(if q.y.abs() < 0.9 { v3(0.0, 1.0, 0.0) } else { v3(1.0, 0.0, 0.0) }).norm();
+    let v = q.cross(u);
+    let (mut sum, mut n) = (0.0, 0.0);
+    for (x, y) in (-4..=4).flat_map(|x| (-4..=4).map(move |y| (x as f32 / 4.0, y as f32 / 4.0))).filter(|(x, y)| x * x + y * y <= 1.01) {
+        let i = a.cube.at((q + u * (x * REACH) + v * (y * REACH)).norm());
+        if a.water[i] == Water::Land {
+            (sum, n) = (sum + a.snow[i] as f32 / 255.0, n + 1.0);
+        }
+    }
+    if n > 0.0 { sum / n } else { 0.0 }
+}
+
 /// Every symbol there may be, those that show at the smallest scale first.
 pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
     let s = sight(f, a, (a.cube.n / 384).max(1));
@@ -287,20 +295,15 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
         }
         let biome = Biome::of(a.biome[j]);
         let (high, rough, chance) = (s.high[i], s.rough[i], dice(own, 4));
-        let top = high + 0.5 * rough;
-        // Snow stays where even the warmest month is cold, and the more of it falls the warmer that may be.
-        let snowy = |z: f32| get(F::Temp) - 6.0 * (z - get(F::Z).max(0.0)) + get(F::Swing) < 5.0 * sat(get(F::Precip) / 1.5);
         // The most active ground has the best claim. Volcanoes stand on low islands as well as on mountains.
         if get(F::Volc) > ACTIVE {
-            let sign = if snowy(top.max(1.5)) { Sign::SnowVolcano } else { Sign::Volcano };
-            kinds.entry(sign.like()).or_default().push((q, get(F::Volc) + 0.3 * high.min(3.0) + 0.5 * chance, sign, own));
+            kinds.entry(Sign::Volcano).or_default().push((q, get(F::Volc) + 0.3 * high.min(3.0) + 0.5 * chance, Sign::Volcano, own));
         }
         let (sign, worth) = if biome == Biome::IceSheet {
             // One white surface. The ice buries what lies below.
             continue;
         } else if rough > STEEP {
-            let sign = if biome == Biome::Glacier || snowy(high) { Sign::IcePeak } else if snowy(top) { Sign::SnowPeak } else { Sign::Peak };
-            (sign, high + rough * 0.8 + chance * 0.2)
+            (Sign::Peak, high + rough * 0.8 + chance * 0.2)
         } else if biome == Biome::Glacier {
             continue;
         } else if is_canyon(get(F::Valley), get(F::Wide)) && get(F::Wood) < 0.4 && a.coast[j] > 15.0 {
@@ -335,8 +338,9 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
             let clear = spread(&points.par_iter().map(|p| (p.0, p.1, reach(p.0))).collect::<Vec<_>>(), 1.2, LEAST);
             points.into_iter().zip(clear).filter(|p| p.1 > 0.0).map(|((at, worth, sign, own), clear)| {
                 let pick = (own as u32).wrapping_mul(2654435761) >> 7;
-                let size = match sign { Sign::Peak | Sign::SnowPeak | Sign::IcePeak => 0.55 + 0.19 * worth.min(4.5), Sign::Volcano | Sign::SnowVolcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
-                Symbol { at, sign, pick, size, clear }
+                let size = match sign { Sign::Peak => 0.55 + 0.19 * worth.min(4.5), Sign::Volcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
+                let snow = if matches!(sign, Sign::Peak | Sign::Volcano) { white(a, at) } else { 0.0 };
+                Symbol { at, sign, pick, size, snow, clear }
             }).collect::<Vec<_>>()
         })
         .collect();

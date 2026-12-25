@@ -186,10 +186,14 @@ pub struct Atlas {
     pub biome: Vec<u8>,
     /// What a camera in orbit sees, sRGB. The last value is how much it shines: 255 for water.
     pub color: Vec<[u8; 4]>,
+    /// How much of each pixel lies under snow or ice there: 255 for all of it.
+    pub snow: Vec<u8>,
     /// Watercolours of the fantasy map, as what they leave of the paper's light, on a cube a quarter as fine. The last value is the share of sky under clouds.
     pub wash: Vec<[u8; 4]>,
     /// On the same cube, how much of the land is grass, thick forest, sand and ice.
     pub cover: Vec<[u8; 4]>,
+    /// How large the land with the nearest shore is, see `lands`.
+    pub isles: Vec<u8>,
     pub rivers: Vec<River>,
     /// Clouds of a day, for the whole planet only.
     pub sky: crate::sky::Sky,
@@ -692,13 +696,14 @@ impl Ground<'_> {
             smooth = (0..cube.len()).into_par_iter().map(|i| if icy(i) { 0.2 * smooth[i] + 0.1 * EIGHT.iter().map(|&(x, y)| smooth[cube.step(i, x, y)].max(0.0)).sum::<f32>() } else { smooth[i] }).collect();
         }
         look.h = &smooth;
-        let color = paint(&look, &biome);
+        let (color, snow) = paint(&look, &biome);
         let (wash, cover) = if cube.window.is_none() { tint(self, cube, &biome, &water) } else { (vec![], vec![]) };
+        let isles = if cube.window.is_none() { lands(cube, &water) } else { vec![] };
         let sky = if cube.window.is_some() { Sky::clear() } else { Sky::new(self.f, if cube.n > QUICK { crate::sky::SIZE } else { crate::sky::QUICK }, self.seed as u64) };
         if !go_on(1.0) {
             return None;
         }
-        Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, wash, cover, rivers, sky })
+        Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, snow, wash, cover, isles, rivers, sky })
     }
 }
 
@@ -746,6 +751,43 @@ pub(crate) fn shores(c: Cube, water: &[Water], most: f32) -> Vec<f32> {
         }).collect();
     }
     d
+}
+
+/// How large the island or continent is whose shore lies nearest, as the radius of a disc with its area: 0 for nothing, 255 for 4096 km, and in between by
+/// its logarithm. The fantasy map draws fewer lines around small ones. On a cube of at most `QUICK` pixels, as only distances of many pixels matter.
+/// Also in views.wgsl.
+pub(crate) fn lands(c: Cube, water: &[Water]) -> Vec<u8> {
+    let part = (c.n / QUICK).max(1);
+    let small = Cube::new(c.n / part);
+    // Lakes belong to the land around them.
+    let dry: Vec<f32> = (0..small.len()).into_par_iter().map(|i| {
+        let (f, x, y) = small.split(i);
+        (0..part * part).map(|k| (f * c.n + y as usize * part + k / part) * c.n + x as usize * part + k % part).filter(|&j| water[j] != Water::Sea).map(|j| c.area(j)).sum()
+    }).collect();
+    let mut size = vec![0u8; small.len()];
+    let mut seen = vec![false; small.len()];
+    for i in 0..small.len() {
+        if dry[i] == 0.0 || seen[i] {
+            continue;
+        }
+        seen[i] = true;
+        let (mut all, mut k) = (vec![i], 0);
+        while k < all.len() {
+            for (x, y) in EIGHT {
+                let j = small.step(all[k], x, y);
+                if dry[j] > 0.0 && !seen[j] {
+                    seen[j] = true;
+                    all.push(j);
+                }
+            }
+            k += 1;
+        }
+        let radius = (all.iter().map(|&j| dry[j]).sum::<f32>() / std::f32::consts::PI).sqrt();
+        let code = (255.0 * (1.0 + radius / 2.0).ln() / 2049f32.ln()).round().min(255.0) as u8;
+        all.iter().for_each(|&j| size[j] = code);
+    }
+    let (_, from) = reach(small, (0..small.len()).filter(|&i| dry[i] > 0.0).map(|i| i as u32).collect(), FAR);
+    from.iter().map(|&i| if i == NONE { 0 } else { size[i as usize] }).collect()
 }
 
 impl Ground<'_> {
@@ -1091,7 +1133,7 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
 }
 
 /// Colours of a clear day in the growing season, close to those of cloud-free satellite pictures: the ground's own, under the plants of its biome.
-fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
+fn paint(l: &Look, biome: &[u8]) -> (Vec<[u8; 4]>, Vec<u8>) {
     let (c, f) = (l.c, l.g.f);
     let cell = l.g.g.dx / R_EARTH;
     (0..c.len())
@@ -1115,6 +1157,7 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
             let canopy = canopy * (1.0 / n);
             let mut shine;
             let mut col;
+            let mut white = 0.0;
             if s.sea {
                 let deep = -l.h[i];
                 col = mix(canopy, v3(16.0, 58.0, 92.0), smooth(0.0, 0.14, deep + grain * 0.03) * 0.75);
@@ -1168,7 +1211,7 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
                 // Snow lies where the year is cold, first on high ground.
                 let ice = matches!(b, Biome::Glacier | Biome::IceSheet);
                 let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
-                let white = if ice { 1.0 } else { snow };
+                white = if ice { 1.0 } else { snow };
                 if white > 0.0 {
                     col = mix(col, v3(236.0, 241.0, 246.0) * (1.0 - 0.04 * sat(fine + 0.5)), white);
                     shine *= 1.0 - white;
@@ -1176,9 +1219,9 @@ fn paint(l: &Look, biome: &[u8]) -> Vec<[u8; 4]> {
                 col = col * (1.0 + 0.10 * grain + 0.05 * fine);
             }
             let b = |x: f32| x.clamp(0.0, 255.0) as u8;
-            [b(col.x), b(col.y), b(col.z), b(shine)]
+            ([b(col.x), b(col.y), b(col.z), b(shine)], b(white * 255.0))
         })
-        .collect()
+        .unzip()
 }
 
 #[cfg(test)]
@@ -1206,6 +1249,30 @@ mod tests {
             assert!((c.read(&v, q) - (q.x + 2.0 * q.y - q.z)).abs() < 0.03, "{q:?}");
         }
         assert!(((0..c.len()).map(|i| c.area(i)).sum::<f32>() / 5.1006e8 - 1.0).abs() < 2e-3);
+    }
+
+    #[test]
+    fn each_shore_knows_how_large_its_land_is() {
+        for n in [96, 768] {
+            let c = Cube::new(n);
+            // Discs of 250, 900 and 2500 km, one of them across the corner of a face, and the largest with a lake.
+            let isles = [(5.0, 10.0, 250.0f32), (35.0, 135.0, 900.0), (-50.0, -80.0, 2500.0)].map(|(a, b, r)| (V3::from_lat_lon(a, b), r));
+            let off = |q: V3, m: V3| q.dot(m).clamp(-1.0, 1.0).acos() * R_EARTH;
+            let water: Vec<Water> = (0..c.len()).map(|i| c.dir(i)).map(|q| if off(q, isles[2].0) < 300.0 { Water::Lake } else if isles.iter().any(|m| off(q, m.0) < m.1) { Water::Land } else { Water::Sea }).collect();
+            let v = lands(c, &water);
+            let small = Cube::new((v.len() / 6).isqrt());
+            for i in 0..small.len() {
+                let q = small.dir(i);
+                let near = isles.iter().map(|m| (off(q, m.0) - m.1, m.1)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+                let is = 2.0 * (2049f32.powf(v[i] as f32 / 255.0) - 1.0);
+                if near.0 < 500.0 {
+                    // A cap of a sphere has a little less ground than a flat disc.
+                    assert!((is / near.1 - 1.0).abs() < 0.08, "{:.0} km off a disc of {} km the map takes it for {is:.0} km", near.0, near.1);
+                } else if near.0 > 800.0 {
+                    assert_eq!(v[i], 0);
+                }
+            }
+        }
     }
 
     /// The detail is made up, but it may not contradict the simulation.
