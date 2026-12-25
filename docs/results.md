@@ -131,7 +131,19 @@ Only ground with less than 2 km of felsic crust counts as sea floor, and only co
 | Times in 100 Myr that a trench spreads along a coast, and through old seafloor | – | 0 | 5.9 and 1.9 |
 
 The age of the sea floor may have fallen by chance; the age of coasts and the number of plates have not. Ages of the Earth's coasts are worked out from Bradley's tables; of the sources for plates and trenches only search excerpts were read.
-Two other ideas were tried on four planets each and left out: four times as many trial cracks for plates that tear change nothing beyond chance, and strips that tear off behind trenches cost land (see the [roadmap](ROADMAP.md)).
+Four times as many trial cracks for plates that tear, tried on four planets, change nothing beyond chance.
+
+**Trenches that fall back** were tried and left out for now (see the [roadmap](ROADMAP.md)). The same twelve histories, always with trenches that spread:
+
+| | Earth | As built | Slabs pull the plate above three times as hard | and strips behind trenches tear off |
+|---|---|---|---|---|
+| How fast trenches fall back, mm a year | 11–15 | 4.2 ± 0.4 | 6.8 ± 0.2 | 7.2 ± 0.3 |
+| Trenches that fall back, % of length | 62–78 | 60 ± 1 | 64 ± 0.4 | 65 ± 0.5 |
+| Plates, and those under 1% of the surface | 52, many too small for these cells | 29 and 9 | 31 and 10 | 37 and 17 |
+| Mean age of the sea floor, Myr | 64 | 66 ± 3 | 65 ± 2 | 63 ± 1.5 |
+| Mean age of quiet coasts, Myr | 104 today, about 120 before | 125 ± 4 | 122 ± 2 | 120 ± 2 |
+| Land, % | 29 | 29.7 ± 0.6 | 25.8 ± 0.5 | **24.7 ± 0.5** |
+| Thickness of felsic crust in continents, km | – | 33.9 ± 0.2 | 33.4 ± 0.2 | 32.9 ± 0.2 |
 
 ## Slow tests
 
