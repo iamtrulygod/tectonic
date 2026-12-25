@@ -594,7 +594,8 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** plates that squeeze the ground above trenches gave twelve planets land of just the right height after 500 million years, and all 200 tests passed. After 4 billion years the same rule left continents on 29% of the planet instead of 46%,
   with a third of the crust gone and the land 1,180 m high.
 - **Cause:** squeezing takes area, and nothing gave it back. Smaller continents make room for the sea, so it falls. Then shelves run dry, mud no longer settles there and goes down the trenches, and the continents shrink faster still.
-- **Not a fix:** stretching as the counterpart, in three forms. Continents grew to more than half of the planet, and the mountains sank again. The rule is left out until what gives area back on Earth is in the model.
+- **Not a fix:** stretching as the counterpart, in three forms. Continents grew to more than half of the planet, and the mountains sank again. With forces measured in real places continents hold their size, but the land is as low as before. The rule is left out until what gives area back on Earth is in the model.
+- **Seen again:** told that trenches are as fast as the Earth's, the measured law gave land 709 m high after 300 million years. After 4 billion years continents covered 5% of the planet.
 - **Lesson:** a loss of half a percent in 100 million years looks like chance on a short run and decides the outcome of a long one. Where a change moves something that adds up over time, run whole histories first.
 
 ### Land compared with ice
