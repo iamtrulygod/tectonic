@@ -2,18 +2,15 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: ground that stretches as slowly as on Earth, then squeezed continents
+## Next: mud that builds new ground, then squeezed continents and faster trenches
 
-Continents here are squeezed only where two of them collide, so the land is too low: 530 m on average over four whole histories, where the Earth has about 650 m without its ice sheets. Squeezing the plate above a trench was tried
-and [left out for now](results.md#squeezing-tried-and-left-out). It gives land of the right height over 500 million years, but over 4 billion years continents shrink to 29% of the surface (46% as built, 41% on Earth).
-With high ground that spreads by its own weight as the counterpart they end at 51%, and the land is only 400 m high.
+Continents here are squeezed only where two of them collide, and the land is too low: 530 m on average over four whole histories, where the Earth has about 650 m without its ice sheets. Squeezing the plate above a trench was tried twice
+and [left out for now](results.md#squeezing-tried-and-left-out). With forces measured in real places, continents keep their size over 4 billion years, but the land gets no higher, because trenches here are too slow. If the squeezing is told that they are as fast as the Earth's,
+land gets high enough at first, and after 4 billion years only 5% of the surface is continent. Rock worn off high land goes down the trenches and never comes back. So, in this order:
 
-Squeezing by itself takes a likely amount of area, 0.08 km² a year: by GPS, South and North America together lose 0.07. What is missing is what gives that area back, in the right amount. To do, in this order:
-
-1. **Ground that stretches as slowly as it really does.** The trial stretched it by 0.10 to 0.17 km² a year. On Earth only Africa gains area, 0.02 a year. The strength of hot ground should be set by how fast places like the Basin and Range and the Aegean widen, and thick crust
-   that already spreads by itself here must not be counted twice. Then squeeze again: the trial is ready on the branch `squeezing-trial`. Judge it by whole histories first, as 500 million years are too short to show continents that slowly run away.
-2. **If that does not balance: mud that builds new ground.** The people who measured the loss think that mud from worn mountains makes up for it: it settles on the sea floor off the coasts and becomes land again, about a quarter of all continental area in the last 500 million years
-   ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html), a conference abstract). Here most mud that passes the shelf goes down the trenches, and once squeezing had dried out the shelves, twice as much did. How much really goes down has to be looked up first.
+1. **Mud that builds new ground.** Those who measured how fast continents shrink think that mud from worn mountains makes up for it: it settles on the sea floor off the coasts and becomes land again, about a quarter of all continental area in the last 500 million years
+   ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html), a conference abstract). Here most mud that passes the shelf goes down the trenches. To look up first: how much really goes down, how much is scraped off, and how fast coasts build out.
+2. **Then squeezing and faster trenches together** (next section), as each needs the other. The law of squeezing is ready on the branch `squeezing-trial`. Judge both by whole histories first: twice now, land was right after 300 to 500 million years and the continents were lost in the end.
 3. **Perhaps later: slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
 
 Collisions that push far inland, an idea from the notes of [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation), were tried along with it: they make mountains lower, not higher.
@@ -39,7 +36,7 @@ About as much sea floor goes down as on Earth, but along more and slower trenche
   - **A harder pull has no backing** either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
     30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so 15 to 20% falls to the one above.
   - **What came of it:** the ground behind trenches is now thin and hot, and strips tear off there. That gives half as many small plates again and costs no land.
-  - **So first** let continents be squeezed as well (previous section). Then try this again.
+  - **So first** let mud build new ground (previous section). Then try this again together with squeezing: without it, faster trenches stretch continents thinner.
 
 ## Later: learn from other projects, field by field
 
