@@ -39,7 +39,8 @@ pub static SERIES: &[Series] = &[
     s("Water brought from space so far", "% of ocean", 2, f32::NAN, |s| s.from_space),
     s("Water lost to space so far", "% of ocean", 1, f32::NAN, |s| s.to_space),
     s("Mean ocean depth", "m", 0, 3700.0, |s| s.ocean_depth),
-    s("Mean land elevation", "m", 0, 800.0, |s| s.land_elev),
+    // The usual 800 m are measured on top of the ice sheets. This is the ground, without ice.
+    s("Mean height of the ground on land", "m", 0, 650.0, |s| s.land_elev),
     s("Erosion rate on land", "m/Myr", 0, 50.0, |s| s.erosion),
     s("Rain on land", "m/yr", 2, 0.8, |s| s.rain),
     s("Land under plants", "% of land", 0, 70.0, |s| s.green * 100.0),

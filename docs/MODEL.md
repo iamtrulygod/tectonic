@@ -769,7 +769,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Land, % of surface | 29 | 29–34 |
 | [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 20–42 |
 | Continent under lakes, % | ~2 † | 1.2–4.3 |
-| Mean land height, m | 800 | 490–590 |
+| Mean height of the ground on land, m | ~650 without the ice sheets | 490–590 |
 | Mean ocean depth, m | 3700 | 3590–3960 |
 | Surface temperature, °C | 14 | 13.0–14.1 |
 | CO₂, ppm | 280 | 330–410 |
