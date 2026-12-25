@@ -141,9 +141,12 @@ Neither is drawn here. The age of the floor and the way it spread are known, so 
 A whole history takes 10 to 15 minutes on the default 120 km grid, on a four-core desktop from 2012.
 
 1. **Measure first.** Find out which parts take the time on each grid, and speed those up on the processor.
-2. **Use the graphics card where there is a suitable one.** The program must still run on the processor alone. Work that does the same for every
+2. **Do not calculate what is not used.** The satellite view and the fantasy map are always worked out together, with clouds even if they are switched off. In a timelapse of the satellite view without clouds, the clouds and the paint of
+   the fantasy map took a quarter to a half of the time for each picture (384 pixels to a side, `finish` in `atlas.rs`). Work them out when someone first looks at them. Then look for the same in the simulation: quantities that only
+   a map or a chart shows need no value at every step, only when a moment is kept.
+3. **Use the graphics card where there is a suitable one.** The program must still run on the processor alone. Work that does the same for every
    cell suits a graphics card best. Rivers, where each cell waits for the ones above it, suit it least.
-3. **To settle before starting:** graphics cards round numbers differently, and small differences grow into another history. So the same seed
+4. **To settle before starting:** graphics cards round numbers differently, and small differences grow into another history. So the same seed
    could give another planet on another computer. The tests against the Earth have to pass both ways.
 
 ## Later: the Moon
