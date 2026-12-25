@@ -41,6 +41,39 @@ The climate is compared with the Earth at 41 places and by latitude. A score for
 every cell on the map of the Earth after Köppen, and count on how much of the land it is the real one. World Orogen does this, and gets 47 to 50% right by its own
 report. The real map has to be downloaded for the test, and its terms looked at first.
 
+## Later: learn from other projects, field by field
+
+Study each of these, compare it with what is done here, and write down what was learned, also where nothing was worth taking. Then try the best ideas on the same seeds and on
+the map of the Earth, and keep only what helps. So far only descriptions and some of the code were read, and nothing was run. What each could improve is a guess until it is tested.
+
+**First**, because they aim at faults that have been measured:
+
+1. **Ocean currents: [cGENIE](https://github.com/derpycode/cgenie.muffin)** (MIT). A simple and fast ocean with salt, and with currents that can run all the way around a
+   continent. Both are missing here, which may be part of why Antarctica is 10 °C too warm and the sea north of Norway 11 °C too cold on the map of the Earth.
+2. **Climate: [CLIMBER-X](https://github.com/cxesmc/climber-x)** (GPL). Works out how mountains and warm or cold ground bend the winds into lasting highs and lows, and runs
+   [about 10,000 years a day](https://gmd.copernicus.org/articles/15/5905/2022/). An attempt at the highs and lows of the tropics did not help here. To test: do India and the
+   warm eastern coasts, now too dry, get more rain?
+3. **Coastlines: [CEM](https://github.com/csdms-contrib/cem)** (MIT). Waves carry sand along the shore and build spits and capes. Here the finer bends of a coast are noise.
+
+**Then the rest:**
+
+| Field | Project | Licence | What to look for |
+|---|---|---|---|
+| Water cycle | [WTM](https://github.com/KCallaghan/WTM) | GPL | Groundwater that moves. Here it is a fixed 40% of the runoff |
+| Erosion | [Landlab](https://github.com/landlab/landlab) | MIT | Many small parts, among them landslides, rock types and tidal marshes |
+| Ice | [Yelmo](https://github.com/palma-ice/yelmo) | GPL | How ice sheets flow |
+| Impacts | [Cratermaker](https://github.com/MintonGroup/cratermaker) | GPL | The shapes of craters and how they wear down. Written in Rust |
+| Plants | [BIOME4](https://github.com/jedokaplan/BIOME4) | GPL | Biomes worked out from the climate |
+| Plants | [pyrealm](https://github.com/ImperialCollegeLondon/pyrealm) | MIT | How much plants grow |
+| Air and carbon | [SCION](https://github.com/bjwmills/SCION) | none | A carbon cycle over geological time, to check the one here against |
+| Fantasy map | [Nortantis](https://github.com/jeheydorn/nortantis) | AGPL | How to draw mountains, rivers and coasts |
+| Fantasy map | [Azgaar's generator](https://github.com/Azgaar/Fantasy-Map-Generator) | MIT | The same |
+| Fantasy map | [mapgen4](https://github.com/redblobgames/mapgen4) | Apache | The same |
+
+- **Licences.** Code under the MIT and Apache licences can be used here if its notice comes with it. From the others, and from SCION, which has no licence, take ideas only.
+- **Clean up afterwards.** Copies downloaded for study go into a temporary folder, never into this repository. Delete each one when its lessons are written down, to free up the
+  space. This holds for the projects in every other section as well, and for the copies of plate simulators that were downloaded earlier.
+
 ## Later: learn from GPlates and PLATO
 
 Both are research programs about the plates of the real Earth, under the GPL: their ideas and numbers may be used here, but not their code.
@@ -67,6 +100,33 @@ their terms do not fit the Apache licence of this one.
 - [worldgen](https://github.com/vnovak404/worldgen) (MIT): rivers traced on a map eight times finer than the land under them.
 - [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
   and in goSPL for mud and sand at sea.
+
+## Later: a better satellite view, clouds first
+
+**Clouds** are the weakest part. They are one kind of cloud, made of noise that is drawn out along the parallels and is thicker where the climate is cloudier. Nothing turns into
+a storm, and no front follows the wind.
+
+1. **Let the climate say which clouds lie where.** [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL) went through the same trouble and ended with
+   four kinds: low sheets over cold seas, towers where it is warm and wet, fronts along the storm belts, and high veils. Each is drawn out along the wind, and spiral storms sit where
+   the pressure is low.
+2. **Let moving air wind them up.** [Gaseous Giganticus](https://github.com/smcameron/gaseous-giganticus) (GPL) carries colours along a swirling flow around a globe, for planets like
+   Jupiter. [ShallowWaters.jl](https://github.com/milankl/ShallowWaters.jl) (MIT) works out a thin layer of turning fluid. Driven by the winds here, such a layer might make storms and
+   fronts by itself instead of having them painted on.
+3. **Light and shadow in the clouds.** [three-geospatial](https://github.com/takram-design-engineering/three-geospatial) (MIT) is the best looking, but by its own notes not made for
+   views from space yet. [three-planet-clouds](https://github.com/rsteth/three-planet-clouds) (MIT) is small and new, and draws them around a whole planet.
+
+**Ground, sea and air:**
+
+1. **Measure the colours.** They were chosen by eye. Draw the map of the Earth as the satellite view would, set it beside NASA's
+   [Blue Marble](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/), a cloudless picture of the whole Earth for each month, and take the colour of each
+   biome from there. It is free of charge, and NASA asks to be credited. Look at the exact terms first.
+2. **Let the lie of the land show in its colour**, not only in its shading: darker and greener hollows, paler crests, snow that stays in gullies, and patchy borders between biomes
+   in place of smooth blends. World Orogen has notes on all of these.
+3. **A realistic atmosphere** in place of the simple blue rim: [WebGPU sky](https://github.com/JolifantoBambla/webgpu-sky-atmosphere) (MIT).
+4. **Fine detail learned from the real Earth**: [Terrain Diffusion](https://github.com/xandergos/terrain-diffusion) (MIT), and [Neural Earth](https://github.com/dunkean/neural-earth)
+   (no licence found), which puts it on planets from World Orogen. It is slow without a good graphics card, so at most an option.
+
+To test: a picture of the whole planet and one from close by, each beside a real satellite picture at the same scale.
 
 ## Later: a more lifelike sea floor
 
