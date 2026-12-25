@@ -17,13 +17,24 @@ impl PartialOrd for Node {
     }
 }
 
+/// What a trial crack is meant to be.
+#[derive(Clone, Copy, PartialEq)]
+enum Crack {
+    /// The plate tears and its halves part.
+    Tear,
+    /// Old seafloor sinks of its own accord.
+    Sink,
+    /// A working trench runs on through old seafloor beside it.
+    Run,
+}
+
 struct Split {
     plate: usize,
     side: Vec<(u32, bool)>,
     crack: Vec<u32>,
     margin: Vec<u32>,
     score: f32,
-    subduction: bool,
+    kind: Crack,
     /// The seafloor sinks beside a continent, not in the open ocean.
     coastal: bool,
     continental: bool,
@@ -32,6 +43,12 @@ struct Split {
 
 /// Plates that move more slowly than this against each other are one, km/Myr. Africa and Eurasia are two, and close at 5-10.
 const STALLED: f32 = 3.0;
+
+/// How fast a trench tears its way along a weak coast, km/Myr, if the slab beside it is old and heavy (Zhou et al. 2020, a model of the
+/// Banda and Puysegur trenches).
+const RUN_ON: f32 = 170.0;
+/// Time between two looks at which plates break, Myr.
+pub(super) const REORG: f64 = 5.0;
 
 const MIN_PLATE_KM2: f32 = 6.0e5;
 
@@ -334,6 +351,36 @@ impl Sim {
         !b.cont() && (a.cont() || a.weak > 0.35 || a.lith < 0.6 * b.lith)
     }
 
+    /// Does the plate of `c` sink into a working trench within a cell or two of it?
+    fn beside_trench(&self, c: u32) -> bool {
+        let g = &*self.g;
+        let own = self.own[c as usize];
+        g.disc(g.pos[c as usize], 1.9 * g.dx).iter().any(|&(k, _)| {
+            let k = k as usize;
+            self.own[k] != own && self.btype[k] == B_TRENCH && self.overriding[k] && self.col[k].slab > 200.0
+                && g.nb(k).iter().any(|&j| self.own[j as usize] == own && !self.col[j as usize].cont())
+        })
+    }
+
+    /// One of `cells` from each group of them that hangs together.
+    fn one_of_each(&mut self, cells: &[u32]) -> Vec<u32> {
+        let g = self.g.clone();
+        let mut left: std::collections::HashSet<u32> = cells.iter().copied().collect();
+        let mut out = vec![];
+        for &c in cells {
+            if !left.remove(&c) {
+                continue;
+            }
+            let (mut group, mut k) = (vec![c], 0);
+            while k < group.len() {
+                group.extend(g.nb(group[k] as usize).iter().filter(|j| left.remove(j)));
+                k += 1;
+            }
+            out.push(group[self.rng.below(group.len())]);
+        }
+        out
+    }
+
     fn try_splits(&mut self) {
         let g = self.g.clone();
         let np = self.plates.len();
@@ -358,9 +405,12 @@ impl Sim {
                 })
                 .collect();
             let land: Vec<u32> = cells.iter().copied().filter(|&c| self.col[c as usize].cont()).collect();
-            for k in 0..tries {
-                if k % 2 == 1 && !old.is_empty() {
-                    let s = old[self.rng.below(old.len())];
+            // A trench may run on wherever it touches such seafloor, so each of those places is tried, not a few at random.
+            let beside: Vec<u32> = old.iter().copied().filter(|&c| self.beside_trench(c)).collect();
+            let ends = self.one_of_each(&beside);
+            for k in 0..tries + ends.len() {
+                if k >= tries || k % 2 == 1 && !old.is_empty() {
+                    let (s, kind) = if k >= tries { (ends[k - tries], Crack::Run) } else { (old[self.rng.below(old.len())], Crack::Sink) };
                     let land = g.nb(s as usize).iter().copied().find(|&j| self.own[j as usize] as usize == p && self.yields_to(j as usize, s as usize)).unwrap();
                     // Start on either side of the margin, a little way in.
                     let dir = (g.pos[s as usize] - g.pos[land as usize]).norm();
@@ -368,14 +418,14 @@ impl Sim {
                     let a = g.nearest((g.pos[s as usize] + dir * r).norm());
                     let b = g.nearest((g.pos[land as usize] - dir * r).norm());
                     let ok = |c: u32| self.own[c as usize] as usize == p;
-                    jobs.push((p, if ok(a) { a } else { s }, if ok(b) { b } else { land }, true));
+                    jobs.push((p, if ok(a) { a } else { s }, if ok(b) { b } else { land }, kind));
                 } else {
                     // Half the trial cracks cross a continent, half fall anywhere on the plate.
                     let pool = if k % 4 == 0 && land.len() > 40 { &land } else { &cells };
                     let a = pool[self.rng.below(pool.len())];
                     let b = pool[self.rng.below(pool.len())];
                     if g.pos[a as usize].dot(g.pos[b as usize]) < 0.97 {
-                        jobs.push((p, a, b, false));
+                        jobs.push((p, a, b, Crack::Tear));
                     }
                 }
             }
@@ -406,15 +456,21 @@ impl Sim {
                         q.slab = q.slab.max(slab);
                         if slab == 0.0 {
                             q.weak = q.weak.max(0.8);
-                            if !s.subduction {
+                            if s.kind == Crack::Tear {
                                 q.lith *= 0.75;
                             }
                         }
                     }
                 }
             }
-            if s.subduction {
-                self.log(EventKind::Subduction, format!("New subduction zone {}, {:.0} km long", if s.coastal { "along a quiet coast" } else { "in the open ocean" }, s.margin.len() as f32 * g.dx), Some(s.at));
+            if s.kind != Crack::Tear {
+                let what = match (s.kind, s.coastal) {
+                    (Crack::Run, true) => "A subduction zone spreads along a coast",
+                    (Crack::Run, false) => "A subduction zone spreads through old seafloor",
+                    (_, true) => "New subduction zone along a quiet coast",
+                    (_, false) => "New subduction zone in the open ocean",
+                };
+                self.log(EventKind::Subduction, format!("{what}, {:.0} km long", s.margin.len() as f32 * g.dx), Some(s.at));
             } else if s.continental {
                 self.log(EventKind::Rift, format!("Continental rift opens, {:.0} km long", s.crack.len() as f32 * 0.5 * g.dx), Some(s.at));
             }
@@ -423,8 +479,9 @@ impl Sim {
 
     /// Grow two regions from a pair of seeds so they meet along weak ground, then ask whether the
     /// torques on the halves would really pull them apart (or push one under the other).
-    fn evaluate_split(&self, stren: &[f32], p: usize, a: u32, b: u32, subduction: bool) -> Option<Split> {
+    fn evaluate_split(&self, stren: &[f32], p: usize, a: u32, b: u32, kind: Crack) -> Option<Split> {
         let g = &*self.g;
+        let subduction = kind != Crack::Tear;
         let ow = p as u16;
         let mut lab = vec![0u8; g.n];
         let mut order: Vec<(u32, u8)> = vec![];
@@ -518,7 +575,7 @@ impl Sim {
         let at = at.norm();
         if subduction {
             let len = margin.len() as f32 * g.dx;
-            if len < 900.0 {
+            if len < 900.0 || kind == Crack::Run && !margin.iter().any(|&c| self.beside_trench(c)) {
                 return None;
             }
             // Old seafloor wants to sink; compression across the margin helps start it.
@@ -527,11 +584,17 @@ impl Sim {
             // Quiet coasts nearly always survive: none has turned into a trench of its own accord in the last 66 Myr
             // (Cloetingh et al. 2021), so it happens less than 4.5 times in 100 Myr. In the open ocean more than a dozen trenches
             // began in the last 100 Myr (Crameri et al. 2020). Older seafloor is heavier and founders more readily.
+            // Beside a working trench nothing has to begin: its slab already pulls, and it tears its way along. A plate is cut in one go here,
+            // so the cut comes after as long, on average, as the trench needs to run the whole way.
             let coast = (coast / ages.max(1.0)) as f32;
-            let odds = lerp(0.08, 0.008, coast) * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, 6.0) as f32;
+            let odds = if kind == Crack::Run {
+                RUN_ON * REORG as f32 / len
+            } else {
+                lerp(0.08, 0.008, coast) * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, 6.0) as f32
+            };
             let luck = ((a.wrapping_mul(0x9E3779B1) ^ (self.steps as u32).wrapping_mul(0x85EBCA6B)) >> 16) as f32 / 65536.0;
             if score > 1.0 && luck < odds {
-                return Some(Split { plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin, score: score as f32, subduction, coastal: coast > 0.5, continental: false, at });
+                return Some(Split { plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin, score: score as f32, kind, coastal: coast > 0.5, continental: false, at });
             }
             return None;
         }
@@ -549,7 +612,7 @@ impl Sim {
         }
         Some(Split {
             plate: p, side: order.iter().map(|e| (e.0, e.1 == 1)).collect(), crack, margin: vec![],
-            score: score as f32, subduction, coastal: false, continental: cont_len > 1500.0, at,
+            score: score as f32, kind, coastal: false, continental: cont_len > 1500.0, at,
         })
     }
 }
@@ -598,24 +661,29 @@ mod tests {
     }
 
     /// Quiet coasts once turned into trenches 17 to 19 times in 100 Myr, and each one cut a plate in two. Earth has
-    /// not seen it once in 66 Myr.
+    /// not seen it once in 66 Myr. Where a trench is at work beside them they do go under, or the sea floor there grows too old.
     #[test]
-    fn quiet_coasts_seldom_sink_of_their_own_accord() {
-        let all: Vec<[f32; 2]> = [1, 2, 3, 4].into_par_iter().map(|seed| {
-            let mut s = Sim::new(Params { level: 4, seed, impact_flux: 0.0, known_impacts: false, t_start: -700.0, crust0: 1.0, ..Default::default() });
-            while s.t < -500.0 {
+    fn quiet_coasts_seldom_sink_unless_a_trench_runs_on_along_them() {
+        let all: Vec<[f32; 4]> = [1, 2, 3, 4].into_par_iter().map(|seed| {
+            // With the mantle of a newborn planet, 1570 °C, slabs were too weak to pull, and hardly a plate moved.
+            let mut s = Sim::new(Params { level: 4, seed, impact_flux: 0.0, known_impacts: false, t_start: -700.0, tp0: 1400.0, crust0: 1.0, ..Default::default() });
+            while s.t < -400.0 {
                 s.step();
             }
-            let (from, old) = (s.t, s.events.len());
+            let (from, old, start) = (s.t, s.events.len(), s.stats.len());
             while s.t < 0.0 {
                 s.step();
             }
-            ["quiet coast", "open ocean"].map(|w| s.events[old..].iter().filter(|e| e.kind == EventKind::Subduction && e.text.contains(w)).count() as f32 / (s.t - from) as f32 * 100.0)
+            let new = |w| s.events[old..].iter().filter(|e| e.kind == EventKind::Subduction && e.text.contains(w)).count() as f32 / (s.t - from) as f32 * 100.0;
+            let age = s.stats[start..].iter().map(|k| k.seafloor_age).sum::<f32>() / (s.stats.len() - start) as f32;
+            [new("quiet coast"), new("open ocean"), new("spreads"), age]
         }).collect();
-        let [coast, ocean] = [0, 1].map(|k| all.iter().map(|a| a[k]).sum::<f32>() / 4.0);
+        let [coast, ocean, runs, age] = [0, 1, 2, 3].map(|k| all.iter().map(|a| a[k]).sum::<f32>() / 4.0);
         // One planet has 2.4 to 5.8 and four of them still differ by chance, so a mean only counts as too high when it is by more than twice its error.
         let error = (all.iter().map(|a| (a[0] - coast).powi(2)).sum::<f32>() / 3.0 / 4.0).sqrt();
-        println!("new trenches in 100 Myr, coast and ocean: {all:.1?}, mean {coast:.1} +- {error:.1} and {ocean:.1}");
+        println!("new trenches in 100 Myr, coast, ocean and beside an old one, and age of the sea floor: {all:.1?}, mean {coast:.1} +- {error:.1}, {ocean:.1}, {runs:.1} and {age:.0}");
         assert!(coast - 2.0 * error < 4.5 && coast < 6.0 && ocean > 0.5, "in 100 Myr {coast:.1} coasts sank and {ocean:.1} trenches began in the open ocean");
+        // Single planets have 3.5 to 14.5.
+        assert!((2.0..18.0).contains(&runs), "trenches ran on through seafloor beside them {runs:.1} times in 100 Myr");
     }
 }

@@ -121,6 +121,10 @@ impl Col {
     pub fn cont(&self) -> bool {
         self.hc > CONT
     }
+    /// Whether this is real sea floor, made at a ridge.
+    pub fn sea_floor(&self) -> bool {
+        self.hc < RIM
+    }
     /// Whether the sea covered this ground for most of the last 8-15 Myr, and the depth of the lake that was often
     /// here, if any. A picture stands for 5-10 Myr, and water that comes and goes faster made lakes and islands blink.
     pub fn lasting_water(&self) -> Option<(bool, f32)> {
@@ -714,7 +718,7 @@ impl Sim {
         self.enter(None);
         self.apply();
         lap(self, 8);
-        if self.t - self.last_reorg >= 5.0 {
+        if self.t - self.last_reorg >= reorg::REORG {
             self.last_reorg = self.t;
             self.reorganise();
         }
@@ -727,7 +731,7 @@ impl Sim {
         let g = &*self.g;
         #[derive(Default, Clone, Copy)]
         struct A {
-            cont: f64, land: f64, ice: f64, v2: f64, ocean: f64, age: f64, ero: f64, hl: f64, dep: f64, rain: f64, wood: f64, green: f64, wet: f64, lake: f64,
+            cont: f64, land: f64, ice: f64, v2: f64, floor: f64, age: f64, ero: f64, hl: f64, dep: f64, rain: f64, wood: f64, green: f64, wet: f64, lake: f64,
         }
         let (col, z, sl, t) = (&self.col, &self.z, self.sea_level, self.t as f32);
         let a = (0..g.n)
@@ -738,8 +742,8 @@ impl Sim {
                     a.cont += w;
                     a.wet += if self.sea[i] { w } else { 0.0 };
                     a.lake += if !self.sea[i] && self.lake[i] > 0.002 { w } else { 0.0 };
-                } else {
-                    a.ocean += w;
+                } else if col[i].sea_floor() {
+                    a.floor += w;
                     a.age += w * (t - col[i].t_sea) as f64;
                 }
                 if !self.sea[i] {
@@ -762,7 +766,7 @@ impl Sim {
             .into_iter()
             .fold(A::default(), |a, b| A {
                 cont: a.cont + b.cont, land: a.land + b.land, ice: a.ice + b.ice, v2: a.v2 + b.v2,
-                ocean: a.ocean + b.ocean, age: a.age + b.age, ero: a.ero + b.ero, hl: a.hl + b.hl, dep: a.dep + b.dep, rain: a.rain + b.rain, wood: a.wood + b.wood, green: a.green + b.green, wet: a.wet + b.wet, lake: a.lake + b.lake,
+                floor: a.floor + b.floor, age: a.age + b.age, ero: a.ero + b.ero, hl: a.hl + b.hl, dep: a.dep + b.dep, rain: a.rain + b.rain, wood: a.wood + b.wood, green: a.green + b.green, wet: a.wet + b.wet, lake: a.lake + b.lake,
             });
         let tot = 510.06e6f64;
         let hc: Vec<f32> = col.iter().map(|c| c.hc).collect();
@@ -788,7 +792,7 @@ impl Sim {
             fossil: (self.clim.fossil * 12e-9) as f32,
             net_burial: self.clim.net_burial,
             ice: (a.ice / tot) as f32,
-            seafloor_age: (a.age / a.ocean.max(1.0)) as f32,
+            seafloor_age: (a.age / a.floor.max(1.0)) as f32,
             ridge_rate: self.area_new / self.dt / 1e6,
             subduct_rate: self.area_sub / self.dt / 1e6,
             volcanism: self.volc_total / self.dt / 1e6,

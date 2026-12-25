@@ -491,7 +491,7 @@ fn ends_near_earth(level: u32) {
         ("grass instead of forest, C (-1.0)", cleared, -2.0, -0.3),
         // Once ran away to -106,000.
         ("most that ground warms or cools a place, C", local, 1.0, 9.0),
-        ("seafloor age, Myr (64)", mean(|k| k.seafloor_age), 40.0, 135.0),
+        ("seafloor age, Myr (64; single planets 47-102)", mean(|k| k.seafloor_age), 35.0, 115.0),
         ("ridge production, km2/yr (3.4)", mean(|k| k.ridge_rate), 2.0, 5.5),
         ("erosion, m/Myr (50)", mean(|k| k.erosion), 20.0, 90.0),
         ("ocean volume (1.0)", mean(|k| k.water), 0.8, 1.2),
@@ -514,6 +514,24 @@ fn ends_near_earth(level: u32) {
     let bad: Vec<String> = checks.iter().filter(|c| !(c.2..=c.3).contains(&c.1)).map(|c| format!("{}: {:.2} not in {}..{}", c.0, c.1, c.2, c.3)).collect();
     assert!(bad.is_empty(), "{bad:#?}");
     assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
+}
+
+/// The stretched, drowned rims of continents once counted as sea floor. They are far older, and raised its mean age by a third.
+#[test]
+fn rims_of_continents_are_no_sea_floor() {
+    let mut s = Sim::new(Params { level: 3, impact_flux: 0.0, ..Default::default() });
+    s.step();
+    let old = s.stats.last().unwrap().seafloor_age;
+    let floor: Vec<usize> = (0..s.g.n).filter(|&i| s.col[i].sea_floor()).collect();
+    assert!(floor.len() > 100, "only {} cells of sea floor", floor.len());
+    // A third of the floor becomes the rim of a continent, a billion years old.
+    let t = s.t as f32;
+    for &i in floor.iter().step_by(3) {
+        (s.col[i].hc, s.col[i].t_sea) = (8.0, t - 1000.0);
+    }
+    s.record();
+    let new = s.stats.last().unwrap().seafloor_age;
+    assert!((new - old).abs() < 0.3 * old.max(10.0), "the sea floor is {new:.0} Myr old on average, and was {old:.0} before");
 }
 
 /// Turning a planet by half a cell changes nothing but where its cells lie. Coasts and islands that change all the same come from the grid

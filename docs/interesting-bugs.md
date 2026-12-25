@@ -533,6 +533,23 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 ### Tests that could not fail
 - The first test for sand moved by strikes struck ground without any mud, so it passed with the bug put back. The first grid test was too short to notice the rule it was written for. Both noticed once changed.
 
+### Drowned continents counted as old sea floor
+- **Seen:** the sea floor was 93–103 million years old on average, against 64 on Earth, and an eighth of it was older than 180. The first measurement of quiet coasts seemed to
+  fit: they looked three times as old as real ones.
+- **Cause:** the yardstick. Everything too thin for a continent was taken for sea floor, and so were the stretched, drowned rims of continents. They were
+  14% of it, and on average over 200 million years old. Without them the floor was 73 million years old and quiet coasts 141, well within what
+  [Bradley (2008)](https://www.usgs.gov/publications/lifespan-passive-margins-through-earth-history) lists for the Earth.
+- **Fix:** only ground with less than 2 km of felsic crust counts as sea floor, in the mean, on the map and where one clicks.
+- **Test:** `rims_of_continents_are_no_sea_floor`
+- **Lesson:** before mending what a number shows, look at what goes into it.
+
+### A test whose planets stood still
+- **Seen:** the test that counts new trenches also began to print the age of the sea floor. It was 300 million years.
+- **Cause:** to save time the test starts its planets 700 million years ago, but it gave them the mantle of a newborn planet, 1570 °C. Slabs are too weak to pull in so
+  hot a mantle, and the plates of one planet moved by less than 1 mm a year. Few trenches begin where nothing moves, so the test passed.
+- **Fix:** they start with the mantle of their time, 1400 °C, and get 300 million years to come alive before anything is counted. Now plates move at 26–35 mm a year.
+- **Test:** `quiet_coasts_seldom_sink_unless_a_trench_runs_on_along_them`
+
 ### A limit that chance alone could break
 - **Seen:** a test of how often quiet coasts sink failed after a change to the winds: 4.7 times in 100 Myr, where 4.5 was allowed.
 - **Cause:** none in the model. Single planets have between 2.4 and 5.8, so even the mean of four is only good to 0.5. Twelve other planets gave 3.6 with the change and 4.3 without it.

@@ -78,3 +78,6 @@ pub const OCEAN_KM3: f64 = 1.335e9;
 pub const CRUST_KM3: f64 = 7.2e9;
 /// Felsic crust thicker than this behaves as continent (does not subduct), km.
 pub const CONT: f32 = 15.0;
+/// Under deep water, felsic crust thicker than this is no sea floor but the stretched rim of a continent or an island arc, km.
+/// It is far older than the sea floor beside it, so it is left out wherever the age of the sea floor is meant.
+pub const RIM: f32 = 2.0;

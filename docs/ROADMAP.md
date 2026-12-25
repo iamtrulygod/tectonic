@@ -2,26 +2,29 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: younger sea floor, livelier trenches
+## Next: shorter, faster trenches
 
-Four planets (seeds 1–4, 240 km cells, without the finer finish) were measured every 10 million years over their last 500 million:
+Trenches now spread along quiet coasts. That brought the age of coasts and sea floor and the number of small plates closer to the Earth (measured in [results.md](results.md#quiet-coasts-and-trenches)).
+Still off, on twelve histories of 500 million years with 240 km cells:
 
 | | Earth | Model |
 |---|---|---|
-| Mean age of the sea floor, Myr | 64 | 93–103 |
-| Sea floor older than 180 Myr, % | [next to none](https://www-udc.ig.utexas.edu/external/becker/preprints/bcbm08.pdf) | 13–16 |
-| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 58–65 |
-| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 3.5–5.7 |
-| Plates that cover more than 2% of the surface | 11 † | 11–13 |
+| Length of all trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 90 |
+| How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 35 |
+| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 4 |
+| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 60 |
 
-Without the floor older than 180 million years the mean would be about 60, so that old floor is the whole fault. More than half of the floor older than 140
-million years lies within 1000 km of a continent on its own plate. The large plates are right in number; those that are missing are small.
+About as much sea floor goes down as on Earth, but along more and slower trenches.
 
-1. **Trenches that spread along quiet coasts.** Here a trench can only lengthen along an edge between two plates. On Earth it may also tear its way
-   into the neighbouring quiet coast, if that is weak and the slab beside it pulls hard
-   ([Zhou and others 2020](https://doi.org/10.1126/sciadv.aaz1048); only an excerpt was read). To test: is the old floor gone, and do quiet coasts still last as long as they should?
-2. **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
-   that plate goes. This would also give more small plates.
+- **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
+  that plate goes. Two things were tried, and neither is built in ([figures](results.md#quiet-coasts-and-trenches)):
+  - Strips behind trenches may tear off, by the same balance of forces as any other crack. Alone that does little.
+  - The slab also pulls three times as hard on the plate above. Over twelve histories trenches then fall back at 7.2 mm a year instead of 4.2 and small plates go from 9 to 17, but land shrinks
+    from 30 to 25% of the surface, most of it from the harder pull alone.
+
+  The harder pull has no backing either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
+  30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so about half of it, 15 to 20%, falls to the one above.
+  So a slab should not pull harder but move by itself: it sinks steeply through the mantle, its hinge falls back, and the plate above follows or tears. That needs trenches with a motion of their own.
 
 ## Later: mountains far behind a collision
 
@@ -91,7 +94,8 @@ their terms do not fit the Apache licence of this one.
 
 - [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL): rivers that last through the history and cut gorges as the
   land rises, and coasts that keep their shape while a continent drifts. It turns a planet by half a cell and counts how much of the coast
-  changes, which would make a good test here too.
+  changes. That test is built here too. Coasts of made-up planets move by 0.08 cells, those of planets with a history by 0.18, and a quarter of their islands go
+  ([results](results.md#flicker-in-replay)). Find out why their ground is so rough from cell to cell, and whether it should be.
 - [SpaceSim](https://github.com/KosmmoSttars/spacesim) (MIT): rivers from orbit down to the ground.
 - [Wegener](https://github.com/rygan-code/wegener) (MIT): winding rivers with islands and banks, and beaches and spits built by sand that waves carry
   along the shore.

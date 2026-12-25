@@ -30,6 +30,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | A fantasy map at any moment, true to the land, and a regional map | 182 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | A satellite view that gets finer as one zooms in | 185 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | Only storms carry vapour, and dry air keeps it | 188 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
+| Trenches spread along quiet coasts, and only real sea floor has an age | 190 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 
 ## Whole histories
 
@@ -53,6 +54,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | A fantasy map at any moment, true to the land, and a regional map | – | – | – | – | – | – | – | – | – | – |
 | A satellite view that gets finer as one zooms in | – | – | – | – | – | – | – | – | – | – |
 | Only storms carry vapour, and dry air keeps it | 13.8 | 400 | 7 | 33 | 1.15 | 0.73 | 15 | 36 | 54 | 95 |
+| Trenches spread along quiet coasts, and only real sea floor has an age | 12.9 | 366 | 9 | 32 | 1.08 | 0.83 | 12 | 30 | 61 | 63, counted anew |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -107,6 +109,42 @@ four had 1.03 to 1.09.
 
 The change costs 4% computing time (processor time for the same 40 million years of eight planets, old and new side by side). It was some 10% until the heat in vapour also came from the cell the wind comes from. That also raised dry land from 14 to 16%.
 
+**Trenches spread** leaves the rest much as it was. Crust fell from 1.15 to 1.08 times today's, and the mantle ended at 1343 °C instead of 1365 (1350 on Earth), probably because more plates carry more of its heat out. Rain on land rose from 0.73 to 0.83 m a year and land under 0.25 m went back from 15 to 12%,
+7 to 15% on single planets, which may be chance: the climate itself has not changed. The age of the sea floor is not comparable with the rows above, which counted the rims of continents too. Single planets have 47 to 93 million years.
+
+### Quiet coasts and trenches
+
+Three histories each from four planets (seeds 1–4 at −500 Myr, 240 km cells, without the finer finish), measured every 5 million years until today. ± is the error of the mean.
+Only ground with less than 2 km of felsic crust counts as sea floor, and only coasts more than a cell away from any plate edge as quiet.
+
+| | Earth | Before | Trenches spread |
+|---|---|---|---|
+| Mean age of quiet coasts, Myr | [104](https://www.usgs.gov/publications/lifespan-passive-margins-through-earth-history) today, about 120 for those of 500–200 Myr ago | 140 ± 4 | 125 ± 4 |
+| Quiet coasts older than 180 Myr, % | 2 in the last 200 Myr, about 20 before | 29 ± 2 | 24 ± 2 |
+| Mean age of the sea floor, Myr | 64 | 72 ± 3 | 66 ± 3 |
+| Sea floor older than 180 Myr, % | next to none | 9 ± 1 | 8 ± 1 |
+| Sea floor that goes down, km² a year | [3.4](https://earthref.org/ERR/77102) | 2.9 ± 0.1 | 3.1 ± 0.1 |
+| Plates | [52](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm), many too small for these cells | 23.7 ± 0.9 | 28.6 ± 0.9 |
+| of them under 1% of the surface | – | 6.2 ± 0.4 | 9.0 ± 0.4 |
+| Length of trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 84 ± 2 | 90 ± 2 |
+| Land, % | 29 | 29.3 ± 0.5 | 29.7 ± 0.6 |
+| Times in 100 Myr that a trench spreads along a coast, and through old seafloor | – | 0 | 5.9 and 1.9 |
+
+The age of the sea floor may have fallen by chance; the age of coasts and the number of plates have not. Ages of the Earth's coasts are worked out from Bradley's tables; of the sources for plates and trenches only search excerpts were read.
+Four times as many trial cracks for plates that tear, tried on four planets, change nothing beyond chance.
+
+**Trenches that fall back** were tried and left out for now (see the [roadmap](ROADMAP.md)). The same twelve histories, always with trenches that spread:
+
+| | Earth | As built | Slabs pull the plate above three times as hard | and strips behind trenches tear off |
+|---|---|---|---|---|
+| How fast trenches fall back, mm a year | 11–15 | 4.2 ± 0.4 | 6.8 ± 0.2 | 7.2 ± 0.3 |
+| Trenches that fall back, % of length | 62–78 | 60 ± 1 | 64 ± 0.4 | 65 ± 0.5 |
+| Plates, and those under 1% of the surface | 52, many too small for these cells | 29 and 9 | 31 and 10 | 37 and 17 |
+| Mean age of the sea floor, Myr | 64 | 66 ± 3 | 65 ± 2 | 63 ± 1.5 |
+| Mean age of quiet coasts, Myr | 104 today, about 120 before | 125 ± 4 | 122 ± 2 | 120 ± 2 |
+| Land, % | 29 | 29.7 ± 0.6 | 25.8 ± 0.5 | **24.7 ± 0.5** |
+| Thickness of felsic crust in continents, km | – | 33.9 ± 0.2 | 33.4 ± 0.2 | 32.9 ± 0.2 |
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
@@ -122,6 +160,7 @@ Run by hand, because each takes from a minute to hours.
 | Only storms carry vapour, and dry air keeps it | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | | Which climates tip over | Pass |
 | | What each kind of land does | Pass |
+| Trenches spread along quiet coasts, and only real sea floor has an age | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 
 **Planets can be saved** changes no physics. An opened planet goes on bit for bit as if it had never been closed. A planet on 240 km cells with a finer finish (802 pictures
 and 40 full states) makes a file of 429 MB that opens in 5.6 s.
@@ -149,3 +188,10 @@ Patches of three pixels or more made up 0.001%, all of them sea and land. No lak
 | The same, but each cell reads only the nearest column | 11.2% | 0.29 | 51 of 230 |
 
 The islands that go are about a cell wide. In the replay they come and go less than that, because maps show water and land that last.
+
+Planets that have lived through 3.5 billion years do worse than made-up ones (seeds 1–4 at −500 Myr, 240 km cells). Their continents are lower and rougher: a fifth of the ground near
+the coast lies within 100 m of sea level, and from half a cell to the next the height differs by 270 m.
+
+| Planets with a history | Land that changes | How far the coast moves, in cells | Islands that go |
+|---|---|---|---|
+| As it is | 16.7% | 0.18 | 216 of 883 |
