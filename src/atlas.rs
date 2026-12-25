@@ -244,15 +244,6 @@ impl Rock {
     fn country(&self, km: f32, seed: u32, octaves: u32, keep: f32) -> f32 {
         self.at[..self.n].iter().map(|(x, _, w)| country(*x * (R_EARTH / km), seed, octaves, keep) * w).sum()
     }
-    /// The same rock, folded: each place takes after one some way off.
-    fn folded(&self, km: f32, seed: u32) -> Rock {
-        let mut r = *self;
-        for (x, _, _) in &mut r.at[..self.n] {
-            let q = *x * (R_EARTH / km);
-            *x = *x + v3(country(q, seed, 3, 0.5), country(q, seed + 1, 3, 0.5), country(q, seed + 2, 3, 0.5)) * (0.22 * km / R_EARTH);
-        }
-        r
-    }
     /// Rock some way off.
     fn aside(&self, f: &Frame, way: V3) -> Rock {
         let mut r = *self;
@@ -1107,13 +1098,16 @@ impl Look<'_> {
         rank
     }
     fn on(&self, x: F, i: usize) -> f32 {
+        self.on_of(|k| self.g.f.get(x, k), i)
+    }
+    fn on_of(&self, v: impl Fn(usize) -> f32, i: usize) -> f32 {
         let s = &self.spots[i];
         let same = |k: usize| self.g.land[k] == (self.water[i] != Water::Sea);
         if (0..3).any(|k| same(s.id[k] as usize)) {
-            return s.mix_of(same, |k| self.g.f.get(x, k));
+            return s.mix_of(same, v);
         }
         // New land at sea, such as a delta, has the soil and plants of the land beside it.
-        s.mix(|k| self.g.f.get(x, if self.g.across[k] == NONE { k } else { self.g.across[k] as usize }))
+        s.mix(|k| v(if self.g.across[k] == NONE { k } else { self.g.across[k] as usize }))
     }
     fn grain(&self, i: usize) -> f32 {
         self.rocks[i].noise(1.3 * R_EARTH / self.g.g.dx, self.seed + 71, 6)
@@ -1193,26 +1187,27 @@ impl Look<'_> {
     fn desert(&self, i: usize, s: &Site, own: V3) -> V3 {
         const SHADES: [V3; 5] = [v3(104.0, 74.0, 50.0), v3(143.0, 115.0, 82.0), v3(176.0, 145.0, 108.0), v3(193.0, 163.0, 122.0), v3(206.0, 180.0, 140.0)];
         let (on, seed) = (|x: F| self.on(x, i), self.seed);
-        let rock = self.rocks[i].folded(900.0, seed + 101);
+        let rock = &self.rocks[i];
         let hard = rock.country(1300.0, seed + 111, self.down(1300.0), 0.60);
-        // Layers of rock come to light as bands along the contours of a fold.
-        let fold = rock.country(1100.0, seed + 121, self.down(1100.0), 0.48);
-        let band = country(v3(5.0 * fold, 0.37, 0.71), seed + 131, 5, 0.65);
-        // Sand lies where the simulation has it, on low and even ground.
-        let sand = sat(0.5 + 0.5 * (rock.country(900.0, seed + 141, self.down(900.0), 0.58) + (s.sand - 0.36) / 0.10 + smooth(0.05, 0.6, s.sed) - 0.7 - 3.0 * smooth(0.1, 0.6, s.rough)));
+        // Sand lies on low and even ground where the wind finds enough of it, some 100 m in the uppermost 300. Its share alone says little: where no mud lies,
+        // there is no sand either.
+        let thick = self.on_of(|k| (self.g.f.get(F::Sed, k).min(0.3) * self.g.f.get(F::Sand, k)).max(0.003).ln(), i);
+        let sand = sat(0.5 + 0.5 * (rock.country(900.0, seed + 141, self.down(900.0), 0.58) + 0.8 * (thick - 0.1f32.ln()).clamp(-2.0, 1.5) - 3.0 * smooth(0.1, 0.6, s.rough)));
         // The wind draws it out in streaks, and from close by one sees the ridges of its dunes.
         let drawn = |wide: f32, seed: u32| {
             let (east, north) = self.g.f.under(self.c.dir(i)).east_north();
             let wind = east * on(F::WindE) + north * on(F::WindN);
             let step = wind * (0.4 * wide / R_EARTH / wind.len().max(0.01));
-            (-4..=4).map(|k| self.rocks[i].aside(self.g.f, step * k as f32).country(wide, seed, 2, 0.5)).sum::<f32>() / 3.6
+            (-4..=4).map(|k| rock.aside(self.g.f, step * k as f32).country(wide, seed, 2, 0.5)).sum::<f32>() / 3.6
         };
         let near = smooth(1.5, 0.6, self.c.pixel() * R_EARTH);
         let streak = if sand > 0.05 { 0.12 * drawn(110.0, seed + 151) + if near > 0.0 { 0.10 * near * drawn(4.0, seed + 152) } else { 0.0 } } else { 0.0 };
         // Weathered massifs and bare basalt are nearly black, and what the rare floods wash out of rock lies pale in its valleys.
         let black = (smooth(0.35, 0.8, self.basalt(i)) * smooth(0.45, 0.03, s.sed)).max(0.7 * smooth(0.3, 3.0, s.volc));
-        let dark = 0.30 * smooth(0.15, 0.7, s.rough) + 0.50 * black + 0.20 * smooth(0.85, 1.25, -hard) * (1.0 - sand);
-        let k = 4.0 * sat(0.70 + 0.21 * hard + 0.18 * band * (1.0 - 0.8 * sand) + 0.20 * (sand - 0.5) + streak * sand + 0.18 * (0.5 - self.dry[i]) * (1.0 - sand) - dark);
+        // Mud hides such rock where the ground is flat.
+        let massif = smooth(0.4, 0.03, s.sed).max(smooth(0.15, 0.4, s.rough)) * smooth(0.85, 1.25, -hard);
+        let dark = 0.30 * smooth(0.15, 0.7, s.rough) + 0.50 * black + 0.20 * massif * (1.0 - sand);
+        let k = 4.0 * sat(0.70 + 0.21 * hard + 0.20 * (sand - 0.5) + streak * sand + (0.18 + 0.20 * massif) * (0.5 - self.dry[i]) * (1.0 - sand) - dark);
         let shade = mix(mix(SHADES[k as usize], SHADES[(k as usize + 1).min(4)], k.fract()), own, 0.3 * (1.0 - sand));
         // Old sand is red with rust, and most of all the ground of old continents, which has weathered longest.
         let red = 0.25 * rock.country(1500.0, seed + 161, 4, 0.5).clamp(-0.3, 1.6) + 0.5 * self.weathered(i, s);
@@ -1727,6 +1722,7 @@ mod tests {
     /// Bare ground takes its colour from what it is made of.
     #[test]
     fn rock_sand_and_mud_have_their_own_colours() {
+        let darkest = std::cell::Cell::new(0.0);
         let look = |x: &[(F, f32)]| {
             let mut f = world();
             f.f[F::Veg as usize].fill(0.0);
@@ -1737,8 +1733,12 @@ mod tests {
                 f.f[x as usize].fill(v);
             }
             let a = Atlas::new(&f, 64, 3);
-            let on: Vec<[u8; 4]> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).map(|i| a.color[i]).collect();
-            [0, 1, 2].map(|k| on.iter().map(|c| c[k] as f32).sum::<f32>() / on.len() as f32)
+            let mut on: Vec<[u8; 4]> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).map(|i| a.color[i]).collect();
+            on.sort_by_key(|c| c[..3].iter().map(|&x| x as u32).sum::<u32>());
+            // The darkest twentieth, and all.
+            let mean = |on: &[[u8; 4]]| [0, 1, 2].map(|k| on.iter().map(|c| c[k] as f32).sum::<f32>() / on.len() as f32);
+            darkest.set(mean(&on[..on.len() / 20]).iter().sum::<f32>() / 3.0);
+            mean(&on)
         };
         let granite = look(&[(F::Sed, 0.0), (F::Hc, 35.0), (F::Ho, 1.0)]);
         let basalt = look(&[(F::Sed, 0.0), (F::Hc, 0.0), (F::Ho, 10.0)]);
@@ -1751,6 +1751,15 @@ mod tests {
         // The shades of the real deserts differ by no more than 17 in this, from the darkest to the palest.
         assert!(warm(sand) > warm(mud) + 7.0 && light(sand) > light(mud) + 10.0, "{said}");
         assert!(warm(mud) > warm(granite), "{said}");
+        // A flat of clay was once dotted with dark rock, though it lay under half a kilometre of mud.
+        let bare = [(F::Hc, 35.0), (F::Ho, 1.0), (F::Sand, 0.13)];
+        look(&[&bare[..], &[(F::Sed, 0.0)]].concat());
+        let rock = darkest.get();
+        look(&[&bare[..], &[(F::Sed, 0.5)]].concat());
+        assert!(darkest.get() > rock + 8.0, "the darkest clay has {:.0}, the darkest rock {rock:.0}", darkest.get());
+        // And where no mud lies, it cannot matter that nearly all of it is sand.
+        let [none, all] = [0.05, 0.95].map(|x| light(look(&[(F::Hc, 35.0), (F::Ho, 1.0), (F::Sed, 0.0), (F::Sand, x)])));
+        assert!((none - all).abs() < 2.0, "ground without sand has a brightness of {none:.0} or {all:.0}");
     }
     /// `PLANET` names a saved planet, `PICTURES` a folder. Draws it as it looks from orbit, without a window.
     #[test]
@@ -1768,7 +1777,11 @@ mod tests {
             ("map", Equirect, 0.0, 30.0, 1.0, 2048, 1024), ("globe", Globe, -10.0, 110.0, 1.0, 1152, 1152), ("north", Globe, 45.0, 60.0, 1.0, 1152, 1152),
             ("desert", Region, -28.0, 112.0, 2.2, 1408, 896), ("range", Region, 28.0, 118.0, 2.2, 1408, 896), ("forest", Region, 55.0, 20.0, 2.2, 1408, 896),
             ("sand", Region, -22.0, 105.0, 12.0, 1408, 896), ("edge", Region, -36.0, 112.0, 12.0, 1408, 896), ("woods", Region, 52.0, 25.0, 12.0, 1408, 896),
+            ("clay", Region, -27.0, 150.0, 2.2, 1408, 896),
         ] {
+            if std::env::var("ONLY").is_ok_and(|v| !v.split(',').any(|v| v == name)) {
+                continue;
+            }
             let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds: 0.0 };
             // Closer up the app works out the part in view again.
             let close = (zoom > 3.0).then(|| {

@@ -813,7 +813,7 @@ All of it is made up. The simulation knows nothing smaller than a cell.
 - *Bare ground* in warm country runs through the five shades of the real hot deserts, from dark weathered rock to pale sand. The simulation's sand, sediment, slopes and lava decide where on that scale a place lies. Ground that has weathered for
   billions of years is red, as in Australia. In the cold, on steep slopes and before there was oxygen the shades of the rocks in the table show.
 - *Soils* differ in how well they hold water, in patches of all sizes up to 700 km. That matters most where rain is neither short nor plenty, as on the real Earth, where colours change most in the steppes and least in the rainforest.
-- *Patterns* each have a cause and fade in and out with it: layers of folded rock in deserts, streaks and dunes along the simulation's wind where there is sand, pale valleys in dark rock, green valleys in dry country, ponds on cold flat ground,
+- *Patterns* each have a cause and fade in and out with it: dark massifs in deserts where rock lies bare, cut by pale valleys, streaks and dunes along the simulation's wind where some 100 m of sand lie near the surface, green valleys in dry country, ponds on cold flat ground,
   scars of fires in forests with a dry season, floors of salt in basins without an outlet.
 
 A test holds the result against the Blue Marble: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.

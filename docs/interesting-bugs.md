@@ -656,3 +656,16 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** about half of all river water does come out of the ground, as remembered. But the ground gives it back within weeks, not over the year.
 - **Fix:** 13%, from how fast 3,394 real rivers drain their ground. Rivers in monsoon and snow country now cut up to 39% faster, so the speed of all rivers was lowered by a seventh to bring as much mud to the sea as before.
 - **Test:** `rivers_run_in_their_seasons`, which fails with the old number.
+
+### Marbled deserts
+- **Seen:** by the user. Bands of dark rock swirled through a desert "like someone used the warp tool".
+- **Cause:** that is what it was. The bands were the contour lines of smooth noise, in a place that other noise had bent, which is the recipe for marble.
+- **Fix:** no bands and no bending. NASA's picture of the Sahara has compact dark massifs with frayed edges, soft patches of sand and straight streaks, and hardly a curl.
+- **Lesson:** noise bent by noise looks like liquid. It made the clouds look wrong, too.
+
+### A clay flat drawn as black rock
+- **Seen:** by the user, who asked about a dark patch with a sharp, lobed rim in the same desert.
+- **Cause:** the cells there have 14% sand in 0.6 km of mud, those beside them 96% sand in no mud at all. The picture went by the share. So it drew dunes where nothing lay, a sharp rim where the share jumped, and on the clay the dark rock deep below.
+- **Fix:** what counts is how thick the sand is, and dark rock shows only where it is steep or bare.
+- **Test:** `rock_sand_and_mud_have_their_own_colours`
+- **Lesson:** a share says nothing without the whole.
