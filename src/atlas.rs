@@ -163,6 +163,7 @@ pub enum Water {
 }
 
 /// A river from its mouth to its source.
+#[derive(Default)]
 pub struct River {
     pub path: Vec<V3>,
     /// Water, km^3/yr, at each point. None where a lake or ice lies.

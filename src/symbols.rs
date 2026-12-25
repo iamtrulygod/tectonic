@@ -45,11 +45,16 @@ impl Sign {
             s => s,
         }
     }
+    pub fn is_peak(self) -> bool {
+        self.like() == Sign::Peak
+    }
     /// The least share of the land around it that a kind must cover to stand for that land. Ranges are narrow, but they bar the way.
     fn least(self) -> f32 {
         match self.like() {
             Sign::Volcano | Sign::Ship | Sign::Serpent => 0.0,
             Sign::Peak => 0.2,
+            // Foothills are a narrow belt along a range.
+            Sign::Hill => 0.15,
             Sign::Mesa | Sign::Reed => 0.3,
             _ => 0.4,
         }
@@ -265,6 +270,8 @@ fn places(f: &Frame, s: &Sight, dice: impl Fn(usize, u64) -> f32 + Sync) -> Vec<
 }
 /// Mountains are where valleys lie this far below the heights, km. That is a sixth of the land; on Earth mountains are 12% (GMBA) or 22% (Kapos) of it.
 const STEEP: f32 = 0.75;
+/// Hills stand here even in a forest, km.
+const FOOT: f32 = 0.5;
 
 /// Every symbol there may be, those that show at the smallest scale first.
 pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
@@ -298,6 +305,8 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
             continue;
         } else if is_canyon(get(F::Valley), get(F::Wide)) && get(F::Wood) < 0.4 && a.coast[j] > 15.0 {
             (Sign::Mesa, get(F::Valley) + chance * 0.2)
+        } else if rough > FOOT && chance < 0.6 {
+            (Sign::Hill, rough + 0.2 * chance)
         } else if let Some(sign) = grows(biome, chance).filter(|_| rough < 0.34 || biome.info().group == "Forests" || chance < 0.4) {
             // Keep marshes off the shore, or their reeds would stand in the sea.
             if sign == Sign::Reed && a.coast[j] < 8.0 {
@@ -326,7 +335,7 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
             let clear = spread(&points.par_iter().map(|p| (p.0, p.1, reach(p.0))).collect::<Vec<_>>(), 1.2, LEAST);
             points.into_iter().zip(clear).filter(|p| p.1 > 0.0).map(|((at, worth, sign, own), clear)| {
                 let pick = (own as u32).wrapping_mul(2654435761) >> 7;
-                let size = match sign { Sign::Peak | Sign::SnowPeak | Sign::IcePeak => 0.72 + 0.14 * worth.min(5.0), Sign::Volcano | Sign::SnowVolcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
+                let size = match sign { Sign::Peak | Sign::SnowPeak | Sign::IcePeak => 0.55 + 0.19 * worth.min(4.5), Sign::Volcano | Sign::SnowVolcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
                 Symbol { at, sign, pick, size, clear }
             }).collect::<Vec<_>>()
         })

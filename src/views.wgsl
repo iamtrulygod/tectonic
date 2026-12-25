@@ -268,6 +268,14 @@ fn fantasy(p: Place, x: vec2f) -> vec3f {
         col *= mix(vec3f(1.0), vec3f(0.80, 0.84, 0.66), smoothstep(0.12, 0.50, blades) * 0.85 * on.r);
         let grain = noised(p.q / (1.25 * dot_) + 9.0).w;
         col *= mix(vec3f(1.0), vec3f(0.78, 0.66, 0.50), smoothstep(0.42, 0.60, grain) * on.b);
+        // Slopes, lit from the upper left like the mountains drawn on them, so that the ground has a shape between them. The wider the view the gentler they
+        // are, about with the root of the distance.
+        let reach = 4.0 * size; let across = 2.0 * reach * pixel;
+        let fine = max(log2(p.thin * reach / texel) + 0.7, 0.0);
+        let rise = height(p.q + (p.px - p.py) * reach * 0.7, fine, p.thin) - height(p.q - (p.px - p.py) * reach * 0.7, fine, p.thin);
+        let lit = clamp(rise / (0.070 * sqrt(across)), -1.0, 1.0) * smoothstep(0.0, 6.0, d);
+        col *= mix(vec3f(1.0), vec3f(0.74, 0.66, 0.58), max(-lit, 0.0) * 0.75);
+        col = mix(col, sheet * vec3f(1.05, 1.03, 0.98), max(lit, 0.0) * 0.32);
         let icy = on.a + 0.10 * noised(p.q / (7.0 * dot_) + 5.0).w;
         col = mix(col, sheet * vec3f(0.72, 0.84, 0.92), smoothstep(0.22, 0.45, icy));
         col = mix(col, snow, smoothstep(0.36, 0.62, icy) * (1.0 - 0.35 * smoothstep(9.0, 0.0, d)));

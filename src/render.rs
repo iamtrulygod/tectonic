@@ -623,15 +623,7 @@ pub mod offscreen {
         let start = std::time::Instant::now();
         for _ in 0..n {
             let mut enc = dev.create_command_encoder(&Default::default());
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view, depth_slice: None, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-            gpu.draw(&mut pass);
-            drop(pass);
+            gpu.draw(&mut pass(&mut enc, &view));
             queue.submit([enc.finish()]);
         }
         dev.poll(wgpu::PollType::wait_indefinitely()).unwrap();
@@ -639,6 +631,43 @@ pub mod offscreen {
     }
 
     pub(super) fn render(gpu: &Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32) -> Vec<u8> {
+        fetch(dev, queue, format, w, h, |enc, view| {
+            gpu.draw(&mut pass(enc, view));
+            vec![]
+        })
+    }
+    fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, view: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view, depth_slice: None, resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        })
+    }
+    /// What a window of so many pixels would show, `ppp` of them to a point. None without a graphics card.
+    pub fn window(w: u32, h: u32, ppp: f32, mut ui: impl FnMut(&mut egui::Ui)) -> Option<Vec<u8>> {
+        let (dev, queue) = card()?;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut painter = egui_wgpu::Renderer::new(dev, format, Default::default());
+        painter.callback_resources.insert(Gpu::new(dev, format));
+        let mut input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32) / ppp)), ..Default::default() };
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        let ctx = egui::Context::default();
+        let out = ctx.run_ui(input, &mut ui);
+        out.textures_delta.set.iter().flat_map(|(id, all)| all.iter().map(move |d| (id, d))).for_each(|(id, d)| painter.update_texture(dev, queue, *id, d));
+        let (jobs, screen) = (ctx.tessellate(out.shapes, ppp), egui_wgpu::ScreenDescriptor { size_in_pixels: [w, h], pixels_per_point: ppp });
+        Some(fetch(dev, queue, format, w, h, |enc, view| {
+            let first = painter.update_buffers(dev, queue, enc, &jobs, &screen);
+            painter.render(&mut pass(enc, view).forget_lifetime(), &jobs, &screen);
+            first
+        }))
+    }
+    /// Draw a picture and get its pixels. What `draw` returns is sent off first.
+    fn fetch(
+        dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32,
+        draw: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::TextureView) -> Vec<wgpu::CommandBuffer>,
+    ) -> Vec<u8> {
         let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
         let tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: None, size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
@@ -649,23 +678,14 @@ pub mod offscreen {
         });
         let view = tex.create_view(&Default::default());
         let mut enc = dev.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view, depth_slice: None, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                ..Default::default()
-            });
-            gpu.draw(&mut pass);
-        }
+        let first = draw(&mut enc, &view);
         assert_eq!(w * 4 % 256, 0, "rows must be 256-byte aligned");
         enc.copy_texture_to_buffer(
             tex.as_image_copy(),
             wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: None } },
             size,
         );
-        queue.submit([enc.finish()]);
+        queue.submit(first.into_iter().chain([enc.finish()]));
         // Another test's poll may be the one that finishes this read, a moment after ours returns.
         let (done, ready) = std::sync::mpsc::channel();
         buf.slice(..).map_async(wgpu::MapMode::Read, move |r| done.send(r).unwrap());
@@ -723,12 +743,16 @@ mod tests {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let (w, h) = (1920, 1080);
         let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
-        for (name, zoom, clouds) in [("globe", 1.0, 0.0), ("globe with clouds", 1.0, 1.0), ("globe with half the clouds", 1.0, 0.5), ("close up", 6.0, 0.0), ("close up with clouds", 6.0, 1.0), ("close up with half the clouds", 6.0, 0.5)] {
+        for (name, kind, zoom, clouds) in [
+            ("globe", Kind::Satellite, 1.0, 0.0), ("globe with clouds", Kind::Satellite, 1.0, 1.0), ("globe with half the clouds", Kind::Satellite, 1.0, 0.5),
+            ("close up", Kind::Satellite, 6.0, 0.0), ("close up with clouds", Kind::Satellite, 6.0, 1.0), ("close up with half the clouds", Kind::Satellite, 6.0, 0.5),
+            ("fantasy globe", Kind::Fantasy, 1.0, 0.0), ("fantasy map close up", Kind::Fantasy, 6.0, 0.0),
+        ] {
             let mut gpu = Gpu::new(dev, format);
-            let scene = Arc::new(Scene { grid: Arc::new(Grid::new(1)), cells: vec![], plates: vec![], lut: vec![], kind: Kind::Satellite, o2: 0.0, id: 1 });
+            let scene = Arc::new(Scene { grid: Arc::new(Grid::new(1)), cells: vec![], plates: vec![], lut: vec![], kind, o2: 0.0, id: 1 });
             let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
             let view = View { kind: Projection::Globe, lon: 20.0, lat: 20.0, zoom };
-            Draw { scene, view, rect: r, show, pick: None, finished: Some((Kind::Satellite, pictures.clone())), close: None, panel: r.size() }.upload(&mut gpu, dev, queue, 1.0);
+            Draw { scene, view, rect: r, show, pick: None, finished: Some((kind, pictures.clone())), close: None, panel: r.size() }.upload(&mut gpu, dev, queue, 1.0);
             let mut ms: Vec<f32> = (0..9).map(|_| pace(&gpu, dev, queue, format, w, h, 10)).collect();
             ms.sort_by(f32::total_cmp);
             eprintln!("{:6.1} ms for a frame of the {name}, {:.1} at best", ms[4], ms[0]);

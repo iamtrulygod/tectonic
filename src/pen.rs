@@ -1,10 +1,11 @@
 //! Draws the ink of the fantasy map: mountains, trees, ships and rivers, the frame and the compass rose. Coasts and colours come from
 //! views.wgsl. Each symbol is drawn by code a few times over with a little chance in every line, once, onto one sheet of small pictures.
 use eframe::egui::*;
+use std::f32::consts::PI;
 use std::sync::Arc;
 use tectonic::atlas::{Outline, River};
 use tectonic::math::{Rng, V3};
-use tectonic::render::View;
+use tectonic::render::{Projection, View};
 use tectonic::symbols::{Sign, Symbol, LEAST, SIGNS};
 
 const INK: [f32; 3] = [0.17, 0.105, 0.06];
@@ -319,15 +320,29 @@ fn draw(sign: Sign, r: &mut Rng, k: f32) -> Pad {
         Sign::IcePeak => mountain(p, r, size, 0.92),
         Sign::Broadleaf | Sign::Conifer | Sign::Palm => tree(p, r, size, sign),
         Sign::Hill => {
-            let (c, rx, ry) = (w * r.range(0.45, 0.55), r.range(9.0, 13.0), r.range(7.0, 11.0));
-            let hump = arc((c, base), (rx, ry), 180.0, 0.0, 14);
-            p.fill(&hump, [0.885, 0.805, 0.635], move |_, y| (base - y) / 4.0);
-            p.fill(&hump, [0.50, 0.42, 0.28], move |x, y| ((x - c) / rx * 0.55).clamp(0.0, 0.5) * ((base - y) / 4.0).min(1.0));
-            p.ink(&hump, 0.6, 1.5);
-            for i in 0..4 {
-                let x = c + rx * (0.18 + 0.19 * i as f32);
-                let y = base - ry * (1.0 - ((x - c) / rx).powi(2)).max(0.0).sqrt();
-                p.stroke(&[(x, y + 1.0), (x + 1.2, y + r.range(3.0, 5.0))], 0.7, 0.3, INK, 0.6);
+            // Two low swells, one behind the other. The ground shows through, so they take on its colour.
+            let side = if r.f() < 0.5 { -1.0 } else { 1.0 };
+            let near = (w * 0.5 - side * 3.6, r.range(8.5, 10.5), r.range(6.5, 8.5), base);
+            let far = (w * 0.5 + side * r.range(5.0, 6.5), r.range(7.0, 8.5), r.range(5.5, 7.0), base - r.range(1.6, 2.6));
+            // How high a swell is at `x`: round on top, running out at its foot.
+            let high = |(c, rx, ry, foot): (f32, f32, f32, f32), x: f32| foot - ry * (0.5 + 0.5 * (((x - c) / rx).clamp(-1.0, 1.0) * PI).cos()).powf(0.8);
+            for (k, h) in [far, near].into_iter().enumerate() {
+                let (c, rx, _, foot) = h;
+                let line: Vec<P> = (0..=16).map(|t| c + rx * (t as f32 / 8.0 - 1.0)).map(|x| (x, high(h, x) + r.range(-0.15, 0.15))).filter(|&(x, y)| k == 1 || (x - near.0).abs() > near.1 || y < high(near, x)).collect();
+                if line.len() < 3 {
+                    continue;
+                }
+                let down = move |y: f32| ((foot + 0.5 - y) / 5.0).clamp(0.0, 1.0);
+                p.fill(&line, [0.93, 0.87, 0.68], move |x, y| 0.42 * down(y) * (0.6 - (x - c) / rx).clamp(0.0, 1.0));
+                p.fill(&line, [0.40, 0.31, 0.19], move |x, y| 0.60 * down(y) * ((x - c) / rx + 0.1).clamp(0.0, 0.8));
+                p.stroke(&line, 0.6, 1.3, INK, 0.85);
+                for i in 0..3 {
+                    let x = c + rx * (0.16 + 0.19 * i as f32);
+                    let y = high(h, x);
+                    if k == 1 || (x - near.0).abs() > near.1 || y + 3.0 < high(near, x) {
+                        p.stroke(&[(x, y + 1.2), (x + 1.5, y + r.range(2.8, 4.2))], 0.7, 0.3, INK, 0.55);
+                    }
+                }
             }
         }
         Sign::Dune => {
@@ -554,14 +569,19 @@ impl Pen {
     }
 }
 
+/// On flat maps the paint runs out before the poles, see `fantasy` in views.wgsl. Nothing is drawn on the bare paper beyond.
+fn painted(v: &View, q: V3) -> bool {
+    !matches!(v.kind, Projection::Equirect | Projection::Mollweide) || q.y.abs() < 0.982
+}
+
 /// Which symbols to draw: where, which drawing, and how much wide and high. They are equally large and equally close all over the sheet, however
 /// the projection stretches the ground.
 fn places(v: &View, area: Rect, seen: Rect, symbols: &[Symbol], land: impl Fn(V3) -> bool) -> Vec<(Pos2, usize, Vec2)> {
     let k = v.scale(area);
     // On a small planet full-sized mountains would hide the land they stand on.
     let small = (0.5 + k / 800.0).min(1.0);
-    let mut on: Vec<(Pos2, usize, Vec2)> = vec![];
-    for s in symbols {
+    let mut on: Vec<(Pos2, &Symbol, f32, f32)> = vec![];
+    for s in symbols.iter().filter(|s| painted(v, s.at)) {
         let free = s.sign.room() > 100.0;
         let small = if free { 1.0 } else { small };
         let room = s.sign.room() * small;
@@ -572,14 +592,52 @@ fn places(v: &View, area: Rect, seen: Rect, symbols: &[Symbol], land: impl Fn(V3
         if s.clear * k * stretch.sqrt() < room * grow || stretch < 0.2 {
             continue;
         }
-        if let Some(q) = v.project(area, s.at).filter(|q| seen.contains(*q)) {
-            let size = s.size * small * grow;
-            if let Some((q, size)) = fit(|p| v.unproject(area, p).is_some_and(&land), q, s.sign, size) {
-                on.push((q, s.sign as usize * KINDS + s.pick as usize % KINDS, size));
-            }
+        // Those a little way off count as neighbours, or ranges would end where the sheet does.
+        if let Some(q) = v.project(area, s.at).filter(|q| seen.expand(90.0).contains(*q)) {
+            on.push((q, s, s.size * small * grow, room * grow));
         }
     }
-    on
+    let peaks: Vec<usize> = (0..on.len()).filter(|&i| on[i].1.sign.is_peak()).collect();
+    for (&i, k) in peaks.iter().zip(crests(&peaks.iter().map(|&i| (on[i].0, on[i].3)).collect::<Vec<_>>())) {
+        on[i].2 *= k;
+    }
+    on.into_iter()
+        .filter(|s| seen.contains(s.0))
+        .filter_map(|(q, s, size, _)| {
+            let (q, size) = fit(|p| v.unproject(area, p).is_some_and(&land), q, s.sign, size)?;
+            Some((q, s.sign as usize * KINDS + s.pick as usize % KINDS, size))
+        })
+        .collect()
+}
+/// How large to draw each mountain of a sheet, given its place and the room it takes. A range is highest along its middle and runs out towards its sides
+/// and ends, so a mountain is as large as it has mountains around it, compared with the best placed one nearby. Learned from how Nortantis groups
+/// mountains into ranges.
+fn crests(peaks: &[(Pos2, f32)]) -> Vec<f32> {
+    let mut order: Vec<usize> = (0..peaks.len()).collect();
+    order.sort_by(|&a, &b| peaks[a].0.x.total_cmp(&peaks[b].0.x));
+    // Calls `f` with every pair of neighbours and how near they are, from 0 to 1.
+    let pairs = |f: &mut dyn FnMut(usize, usize, f32)| {
+        for (n, &i) in order.iter().enumerate() {
+            let (q, wide) = (peaks[i].0, 3.4 * peaks[i].1);
+            for &j in order[n + 1..].iter().take_while(|&&j| peaks[j].0.x - q.x < wide) {
+                let d = (peaks[j].0 - q).length_sq() / (wide * wide);
+                if d < 1.0 {
+                    f(i, j, 1.0 - d);
+                }
+            }
+        }
+    };
+    let mut around = vec![1.0f32; peaks.len()];
+    pairs(&mut |i, j, near| {
+        around[i] += near;
+        around[j] += near;
+    });
+    let mut best = around.clone();
+    pairs(&mut |i, j, _| {
+        best[i] = best[i].max(around[j]);
+        best[j] = best[j].max(around[i]);
+    });
+    around.iter().zip(&best).map(|(a, b)| 0.62 + 0.60 * ((a / b - 0.4) / 0.6).clamp(0.0, 1.0)).collect()
 }
 
 /// Rivers in blue-grey ink, wider towards the sea. The closer one looks, the smaller those that show.
@@ -606,8 +664,8 @@ fn streams(v: &View, area: Rect, inner: Rect, rivers: &[River]) -> Vec<Shape> {
             run.extend(last);
         };
         for i in (0..r.path.len()).step_by(step).chain([r.path.len() - 1]) {
-            let q = v.project(area, r.path[i]);
-            // Lakes break the line, and so does the edge of the map.
+            let q = v.project(area, r.path[i]).filter(|_| painted(v, r.path[i]));
+            // Lakes break the line, and so do the edge of the map and that of the paint.
             let broken = q.is_none() || r.flow[i] <= 0.0 || run.last().is_some_and(|l| l.distance(q.unwrap()) > 60.0);
             if broken {
                 flush(&mut run, wide);
@@ -697,7 +755,6 @@ fn rose(p: &Painter, c: Pos2, r: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tectonic::render::Projection;
 
     /// Towards the poles of the rectangular map symbols once stood far apart, and at the rim of the globe they were smaller and crowded.
     #[test]
@@ -715,8 +772,13 @@ mod tests {
             let all = places(&v, area, area, &symbols, |_| true);
             // Away from the middle, by the way the projection squeezes or stretches.
             let far = |q: V3| if matches!(kind, Projection::Globe | Projection::Region) { q.dot(v.axes().2).acos().to_degrees() } else { q.lat_lon().0.abs() };
-            // Right at the edge they shrink to stay on the map.
-            assert!(all.iter().all(|p| p.2 == all[0].2 || far(v.unproject(area, p.0).unwrap()) > 60.0), "{kind:?}: symbols differ in size");
+            // Mountains differ in size with their place in a range, but on average they are as large here as there. Right at the edge they shrink to stay on
+            // the map.
+            let size = |from: f32, to: f32| {
+                let on: Vec<f32> = all.iter().filter(|p| (from..to).contains(&far(v.unproject(area, p.0).unwrap()))).map(|p| p.2.x).collect();
+                on.iter().sum::<f32>() / on.len() as f32
+            };
+            assert!((size(30.0, 60.0) / size(0.0, 30.0) - 1.0).abs() < 0.08, "{kind:?}: symbols differ in size: {} and {}", size(0.0, 30.0), size(30.0, 60.0));
             let crowd = |from: f32, to: f32| {
                 let inside = |p: Pos2| v.unproject(area, p).is_some_and(|q| (from..to).contains(&far(q)));
                 let room = (0..700).flat_map(|x| (0..400).map(move |y| pos2(x as f32 * 2.0, y as f32 * 2.0))).filter(|&p| inside(p)).count() as f32 * 4.0;
@@ -725,6 +787,84 @@ mod tests {
             let (near, off) = (crowd(0.0, 35.0), crowd(50.0, 70.0));
             assert!(near > 0.0 && (off / near - 1.0).abs() < 0.3, "{kind:?}: {near:.1} symbols in 100 x 100 points in the middle, {off:.1} farther out");
         }
+    }
+
+    /// The paint of flat maps runs out before the poles. Trees once stood on the bare paper beyond, and rivers ran across it as straight lines.
+    #[test]
+    fn nothing_is_drawn_on_the_bare_paper_near_the_poles() {
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 800.0));
+        let symbols: Vec<Symbol> = (0..180).map(|k| Symbol { at: V3::from_lat_lon(k as f32 - 89.5, 20.0), sign: Sign::Conifer, pick: 0, size: 1.0, clear: 2.0 }).collect();
+        let mut river = River::default();
+        river.path = (0..500).map(|k| V3::from_lat_lon(50.0 + k as f32 * 0.079, 20.0)).collect();
+        river.flow = vec![1e4; river.path.len()];
+        for (kind, bare) in [(Projection::Equirect, true), (Projection::Mollweide, true), (Projection::Globe, false), (Projection::Region, false)] {
+            let v = View { kind, lon: 20.0, lat: if bare { 0.0 } else { 70.0 }, zoom: 1.0 };
+            let trees = places(&v, area, area, &symbols, |_| true).into_iter().map(|p| p.0);
+            let mut lines = vec![];
+            for s in streams(&v, area, area, std::slice::from_ref(&river)) {
+                if let Shape::Path(p) = s {
+                    lines.extend(p.points);
+                }
+            }
+            for (what, on) in [("trees", trees.collect::<Vec<_>>()), ("rivers", lines)] {
+                let top = on.iter().map(|&p| v.unproject(area, p).unwrap().y.abs()).fold(0.0, f32::max);
+                assert!(if bare { (0.9..0.983).contains(&top) } else { top > 0.99 }, "{kind:?}: {what} up to {:.1} degrees", top.asin().to_degrees());
+            }
+        }
+    }
+
+    /// The fantasy map of a planet from a file, to look at. No window is needed.
+    /// `PLANET=some.planet PICTURES=out/map cargo test --release --bin tectonic draws_a_saved_planet -- --ignored`
+    #[test]
+    #[ignore]
+    fn draws_a_saved_planet() {
+        use tectonic::{atlas::Atlas, history::Frame, layers::{Kind, LAYERS}, render, saved, symbols::symbols};
+        let (file, dir) = (std::env::var("PLANET").expect("PLANET names no file"), std::env::var("PICTURES").unwrap_or("out/map".into()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = std::time::Instant::now();
+        let told = |what: &str| eprintln!("{what} after {:.1} s", start.elapsed().as_secs_f32());
+        let planet = saved::read(file.as_ref(), |_| ()).unwrap();
+        told("read");
+        let (f, seed) = (Frame::of(&planet.now), planet.info.p.seed);
+        let a = Atlas::new(&f, 768, seed);
+        let (signs, pictures, outline) = (Arc::new(symbols(&f, &a, seed)), Arc::new(render::Pictures::new(&a)), a.outline());
+        told("worked out");
+        let layer = LAYERS.iter().find(|l| l.kind == Kind::Fantasy).unwrap();
+        let scene = Arc::new(render::Painter::default().scene(&f, layer));
+        let show = render::Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds: 0.0 };
+        for (name, kind, lat, lon, zoom) in [
+            ("map", Projection::Equirect, 0.0, 30.0, 1.0), ("region", Projection::Region, 20.0, 30.0, 1.0), ("close", Projection::Region, 38.0, 25.0, 3.0), ("globe", Projection::Globe, 30.0, 60.0, 1.0),
+        ] {
+            let (v, mut pen) = (View { kind, lat, lon, zoom }, Pen::default());
+            let (w, h) = (1408, 1152);
+            let px = render::offscreen::window(w, h, 1.5, |ui| {
+                let rect = ui.max_rect();
+                let area = rect.shrink2(vec2(10.0, 44.0));
+                render::paint(ui, rect, area, scene.clone(), Some((Kind::Fantasy, pictures.clone())), None, v, show, None);
+                pen.draw(ui, rect, area, &v, &signs, &a.rivers, &outline);
+            }).expect("no graphics card");
+            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap()), w, h);
+            e.set_color(png::ColorType::Rgba);
+            e.set_depth(png::BitDepth::Eight);
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+        }
+        told("drawn");
+    }
+
+    /// Mountains were all alike once, a pattern and not a range.
+    #[test]
+    fn ranges_run_out_at_their_ends_and_sides() {
+        // A range five mountains wide and thirty long, and one that stands alone.
+        let mut peaks: Vec<(Pos2, f32)> = (0..150).map(|i| (pos2(24.0 * (i / 5) as f32, 24.0 * (i % 5) as f32 + 9.0 * (i / 5 % 2) as f32), 19.0)).collect();
+        peaks.push((pos2(2000.0, 0.0), 19.0));
+        let k = crests(&peaks);
+        let (middle, side, end) = (k[15 * 5 + 2], k[15 * 5], k[2]);
+        assert!(middle > 1.15 && side < 0.9 * middle && end < 0.9 * middle && k[0] < 0.75 * middle, "middle {middle}, side {side}, end {end}, corner {}", k[0]);
+        // Nothing nearby is better placed than one that stands alone.
+        assert!(k[150] > 1.15);
+        // A chain in single file is as high as a broad range, but for its ends.
+        let chain = crests(&(0..20).map(|i| (pos2(24.0 * i as f32, 0.0), 19.0)).collect::<Vec<_>>());
+        assert!(chain[10] > 1.15 && chain[0] < 0.95 * chain[10]);
     }
 
     /// Mountains once stood out over the coasts of small islands.
