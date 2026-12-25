@@ -68,13 +68,6 @@ their terms do not fit the Apache licence of this one.
 - [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
   and in goSPL for mud and sand at sea.
 
-## Later: a map of rocks and ores
-
-A new map for people who build worlds, also from World Orogen. It keeps a record of what happened to each piece of crust, and works out from that which rock lies at the
-surface and where copper, iron, coal and salt would be found. Much of what it needs is here already: the age of the crust, when mountains were last built, volcanoes,
-and sand. Coal is worked out for each place too, but only the sum for the planet is kept. Missing are a record of where it was laid down, of old shallow and salty seas,
-and of how deep the rock at the surface once lay. The physics would stay as it is.
-
 ## Later: a more lifelike sea floor
 
 For the look of the satellite view only, also from World Orogen. On Earth faults break the ridges into pieces that do not line up, and leave long scars that run across the ocean.
@@ -105,3 +98,16 @@ Left out on purpose:
 
 - **Tidal heat inside the planet.** It is tiny today next to the 46 TW that the Earth loses (†).
 - **The birth of the Moon.** It came about 4.5 billion years ago (†), and the history here starts 4 billion years ago.
+
+## Last: a map of rocks and ores
+
+A new map for people who build worlds, also from World Orogen. It keeps a record of what happened to each piece of crust, and works out from that which rock lies at the
+surface and where copper, iron, coal and salt would be found. Much of what it needs is here already: the age of the crust, when mountains were last built, volcanoes,
+and sand. Coal is worked out for each place too, but only the sum for the planet is kept. Missing are a record of where it was laid down, of old shallow and salty seas,
+and of how deep the rock at the surface once lay. The physics would stay as it is.
+
+- **It can be switched off.** With the ores off, nothing about them is recorded, worked out or saved, so a history costs no more than it does today. To test: the same
+  seed gives exactly the same planet with them on and off.
+- **In two parts.** Rock types, coal and salt come first. Copper, iron, tin and the rest follow only if that map proves worth having, since most of the work is in checking
+  that each is about as common as on Earth.
+- **What it costs**, estimated and not measured: a history a few percent slower at most, and saved planets about 15% larger.
