@@ -149,3 +149,10 @@ Patches of three pixels or more made up 0.001%, all of them sea and land. No lak
 | The same, but each cell reads only the nearest column | 11.2% | 0.29 | 51 of 230 |
 
 The islands that go are about a cell wide. In the replay they come and go less than that, because maps show water and land that last.
+
+Planets that have lived through 3.5 billion years do worse than made-up ones (seeds 1–4 at −500 Myr, 240 km cells). Their continents are lower and rougher: a fifth of the ground near
+the coast lies within 100 m of sea level, and from half a cell to the next the height differs by 270 m.
+
+| Planets with a history | Land that changes | How far the coast moves, in cells | Islands that go |
+|---|---|---|---|
+| As it is | 16.7% | 0.18 | 216 of 883 |
