@@ -590,3 +590,9 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `a_mountain_wears_as_much_snow_as_it_has` counts white pixels. It failed three times: rock shone through the snow at the foot, then ink was counted as ground that snow could cover, then shaded
   slopes counted for more than sunny ones. Now all shares are within 2 points.
 - **Lesson:** what two pictures share should be worked out once. And measure the picture itself, not what the code meant to draw.
+
+### Foothills taller than the summits
+- **Seen:** by the user, on the fantasy map: a third of the tallest mountains of a range had snow, where it looked as if three quarters should.
+- **Cause:** a mountain was drawn large when many others stood around it, whether it was high or not. And its snow was measured at its foot, which could lie in a valley next to the white crest.
+- **Fix:** each drawing stands for the highest summit near it, for its size and its snow.
+- **Test:** `the_highest_mountains_are_the_largest`. It failed at first: summits farther off than a fixed limit did not count at all, so the foothills just beyond it rose again.

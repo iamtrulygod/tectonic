@@ -562,7 +562,7 @@ fn sheet(ctx: &Context, ppp: f32) -> Sheet {
         let (sign, pick) = (if i < KINDS { Sign::Peak } else { Sign::Volcano }, (i % KINDS) as u32);
         for (step, p) in all.into_iter().enumerate() {
             let snow = if step == 0 { 0.0 } else { SNOW[step - 1] };
-            pads[drawing(&Symbol { at: V3::default(), sign, pick, size: 1.0, snow, clear: 0.0 })] = Some(p);
+            pads[drawing(&Symbol { at: V3::default(), sign, pick, size: 1.0, top: 0.0, snow, clear: 0.0 })] = Some(p);
         }
     }
     let pads: Vec<Pad> = pads.into_iter().map(|p| p.unwrap()).collect();
@@ -661,7 +661,7 @@ fn places(v: &View, area: Rect, seen: Rect, symbols: &[Symbol], land: impl Fn(V3
         }
     }
     let peaks: Vec<usize> = (0..on.len()).filter(|&i| on[i].1.sign == Sign::Peak).collect();
-    for (&i, k) in peaks.iter().zip(crests(&peaks.iter().map(|&i| (on[i].0, on[i].3)).collect::<Vec<_>>())) {
+    for (&i, k) in peaks.iter().zip(crests(&peaks.iter().map(|&i| (on[i].0, on[i].3, on[i].1.top)).collect::<Vec<_>>())) {
         on[i].2 *= k;
     }
     on.into_iter()
@@ -672,16 +672,16 @@ fn places(v: &View, area: Rect, seen: Rect, symbols: &[Symbol], land: impl Fn(V3
         })
         .collect()
 }
-/// How large to draw each mountain of a sheet, given its place and the room it takes. A range is highest along its middle and runs out towards its sides
-/// and ends, so a mountain is as large as it has mountains around it, compared with the best placed one nearby. Learned from how Nortantis groups
-/// mountains into ranges.
-fn crests(peaks: &[(Pos2, f32)]) -> Vec<f32> {
+/// How large to draw each mountain of a sheet, given its place, the room it takes and its height. The highest are the largest, compared with those around, so
+/// that a map shows where the snowy crest of a range is and where its foothills. And a range runs out a little towards its sides and ends: a mountain is
+/// larger the more others stand around it, learned from how Nortantis groups mountains into ranges.
+fn crests(peaks: &[(Pos2, f32, f32)]) -> Vec<f32> {
     let mut order: Vec<usize> = (0..peaks.len()).collect();
     order.sort_by(|&a, &b| peaks[a].0.x.total_cmp(&peaks[b].0.x));
-    // Calls `f` with every pair of neighbours and how near they are, from 0 to 1.
-    let pairs = |f: &mut dyn FnMut(usize, usize, f32)| {
+    // Calls `f` with every pair no farther apart than so many times their room, and how near they are, from 0 to 1.
+    let pairs = |reach: f32, f: &mut dyn FnMut(usize, usize, f32)| {
         for (n, &i) in order.iter().enumerate() {
-            let (q, wide) = (peaks[i].0, 3.4 * peaks[i].1);
+            let (q, wide) = (peaks[i].0, reach * peaks[i].1);
             for &j in order[n + 1..].iter().take_while(|&&j| peaks[j].0.x - q.x < wide) {
                 let d = (peaks[j].0 - q).length_sq() / (wide * wide);
                 if d < 1.0 {
@@ -691,16 +691,23 @@ fn crests(peaks: &[(Pos2, f32)]) -> Vec<f32> {
         }
     };
     let mut around = vec![1.0f32; peaks.len()];
-    pairs(&mut |i, j, near| {
+    pairs(3.4, &mut |i, j, near| {
         around[i] += near;
         around[j] += near;
     });
-    let mut best = around.clone();
-    pairs(&mut |i, j, _| {
-        best[i] = best[i].max(around[j]);
-        best[j] = best[j].max(around[i]);
+    let (mut most, mut top) = (around.clone(), peaks.iter().map(|p| p.2.max(0.1)).collect::<Vec<_>>());
+    pairs(3.4, &mut |i, j, _| {
+        most[i] = most[i].max(around[j]);
+        most[j] = most[j].max(around[i]);
     });
-    around.iter().zip(&best).map(|(a, b)| 0.62 + 0.60 * ((a / b - 0.4) / 0.6).clamp(0.0, 1.0)).collect()
+    // A summit counts for less the farther off it is. With one hard limit the foothills just beyond it would rise again.
+    pairs(5.5, &mut |i, j, near| {
+        let k = 0.4 + 0.6 * near;
+        top[i] = top[i].max(k * peaks[j].2);
+        top[j] = top[j].max(k * peaks[i].2);
+    });
+    let share = |own: f32, best: f32| ((own / best - 0.4) / 0.6).clamp(0.0, 1.0);
+    (0..peaks.len()).map(|i| (0.55 + 0.67 * share(peaks[i].2.max(0.1), top[i])) * (0.85 + 0.15 * share(around[i], most[i]))).collect()
 }
 
 /// Rivers in blue-grey ink, wider towards the sea. The closer one looks, the smaller those that show.
@@ -827,7 +834,7 @@ mod tests {
         for _ in 0..6000 {
             let at = r.dir();
             let clear = symbols.iter().map(|s| (s.at - at).len()).fold(2.0, f32::min);
-            symbols.push(Symbol { at, sign: Sign::Peak, pick: 0, size: 1.0, snow: 0.0, clear });
+            symbols.push(Symbol { at, sign: Sign::Peak, pick: 0, size: 1.0, top: 0.0, snow: 0.0, clear });
         }
         let area = Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 800.0));
         for (kind, zoom) in [(Projection::Globe, 1.0), (Projection::Equirect, 1.6), (Projection::Mollweide, 1.6), (Projection::Region, 0.75)] {
@@ -868,7 +875,7 @@ mod tests {
             }
             // And the nearest drawing is chosen, always of the same mountain.
             for (snow, step) in [(0.0, 0), (0.005, 0), (0.02, 1), (0.34, 5), (0.97, 12), (1.0, 12)] {
-                let i = drawing(&Symbol { at: V3::default(), sign, pick: 13, size: 1.0, snow, clear: 0.0 });
+                let i = drawing(&Symbol { at: V3::default(), sign, pick: 13, size: 1.0, top: 0.0, snow, clear: 0.0 });
                 let first = if step == 0 { sign as usize } else { SIGNS + (sign == Sign::Volcano) as usize * SNOW.len() + step - 1 };
                 assert!(i == first * KINDS + 3 && shows(i) == sign, "{sign:?} with {snow} snow shows drawing {i}");
             }
@@ -879,7 +886,7 @@ mod tests {
     #[test]
     fn nothing_is_drawn_on_the_bare_paper_near_the_poles() {
         let area = Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 800.0));
-        let symbols: Vec<Symbol> = (0..180).map(|k| Symbol { at: V3::from_lat_lon(k as f32 - 89.5, 20.0), sign: Sign::Conifer, pick: 0, size: 1.0, snow: 0.0, clear: 2.0 }).collect();
+        let symbols: Vec<Symbol> = (0..180).map(|k| Symbol { at: V3::from_lat_lon(k as f32 - 89.5, 20.0), sign: Sign::Conifer, pick: 0, size: 1.0, top: 0.0, snow: 0.0, clear: 2.0 }).collect();
         let mut river = River::default();
         river.path = (0..500).map(|k| V3::from_lat_lon(50.0 + k as f32 * 0.079, 20.0)).collect();
         river.flow = vec![1e4; river.path.len()];
@@ -934,6 +941,16 @@ mod tests {
             let scene = Arc::new(render::Painter::default().scene(&f, layer));
             let (v, mut pen) = (View { kind, lat, lon, zoom }, Pen::default());
             let (w, h) = (1408, 1152);
+            if what == Fantasy {
+                let sheet = Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32) / 1.5);
+                let mut on: Vec<(f32, bool)> = places(&v, sheet.shrink2(vec2(10.0, 44.0)), sheet, &signs, |q| outline.land(q)).into_iter()
+                    .filter(|p| shows(p.1) == Sign::Peak).map(|p| (p.2.y, p.1 >= SIGNS * KINDS)).collect();
+                on.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let white = |part: &[(f32, bool)]| 100.0 * part.iter().filter(|p| p.1).count() as f32 / part.len().max(1) as f32;
+                let (n, all) = (on.len(), on.iter().filter(|p| p.1).count());
+                let mean = |snow: bool| on.iter().filter(|p| p.1 == snow).map(|p| p.0).sum::<f32>() / on.iter().filter(|p| p.1 == snow).count().max(1) as f32;
+                eprintln!("mountains and snow, {name}: {all} of {n} have some. Of as many of the tallest {:.0}% do. Mean size {:.2} with snow, {:.2} without", white(&on[..all]), mean(true), mean(false));
+            }
             let px = render::offscreen::window(w, h, 1.5, |ui| {
                 let rect = ui.max_rect();
                 let area = rect.shrink2(vec2(10.0, 44.0));
@@ -950,20 +967,21 @@ mod tests {
         told("drawn");
     }
 
-    /// Mountains were all alike once, a pattern and not a range.
+    /// Mountains were all alike once, a pattern and not a range. Then they were large in the middle of a range, whether high or not, and bare foothills stood as
+    /// tall as the snowy summits beside them.
     #[test]
-    fn ranges_run_out_at_their_ends_and_sides() {
-        // A range five mountains wide and thirty long, and one that stands alone.
-        let mut peaks: Vec<(Pos2, f32)> = (0..150).map(|i| (pos2(24.0 * (i / 5) as f32, 24.0 * (i % 5) as f32 + 9.0 * (i / 5 % 2) as f32), 19.0)).collect();
-        peaks.push((pos2(2000.0, 0.0), 19.0));
+    fn the_highest_mountains_are_the_largest() {
+        // A range five mountains wide and thirty long with its crest off the middle, and one mountain that stands alone.
+        let height = |i: usize| [2.0, 2.6, 3.3, 5.0, 3.0][i % 5];
+        let mut peaks: Vec<(Pos2, f32, f32)> = (0..150).map(|i| (pos2(24.0 * (i / 5) as f32, 24.0 * (i % 5) as f32 + 9.0 * (i / 5 % 2) as f32), 19.0, height(i))).collect();
+        peaks.push((pos2(2000.0, 0.0), 19.0, 1.2));
         let k = crests(&peaks);
-        let (middle, side, end) = (k[15 * 5 + 2], k[15 * 5], k[2]);
-        assert!(middle > 1.15 && side < 0.9 * middle && end < 0.9 * middle && k[0] < 0.75 * middle, "middle {middle}, side {side}, end {end}, corner {}", k[0]);
-        // Nothing nearby is better placed than one that stands alone.
+        for row in k[..150].chunks(5) {
+            assert!(row[3] > 1.0 && row[3] > 1.35 * row[2] && row[2] > row[1] && row[1] > row[0], "{row:?}");
+        }
+        assert!(k[3] < 0.96 * k[15 * 5 + 3], "a range is as high at its end, {}, as in the middle, {}", k[3], k[15 * 5 + 3]);
+        // Nothing nearby is higher than one that stands alone.
         assert!(k[150] > 1.15);
-        // A chain in single file is as high as a broad range, but for its ends.
-        let chain = crests(&(0..20).map(|i| (pos2(24.0 * i as f32, 0.0), 19.0)).collect::<Vec<_>>());
-        assert!(chain[10] > 1.15 && chain[0] < 0.95 * chain[10]);
     }
 
     /// Mountains once stood out over the coasts of small islands.

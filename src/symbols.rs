@@ -104,6 +104,8 @@ pub struct Symbol {
     /// Chooses among several drawings of the same thing.
     pub pick: u32,
     pub size: f32,
+    /// Height of a mountain or volcano, km.
+    pub top: f32,
     /// The share of a mountain or volcano under snow and ice, as in the satellite view.
     pub snow: f32,
     /// Distance to the nearest more important one of its kind, radians. Showing those with room enough gives an even spread at any scale.
@@ -267,17 +269,19 @@ const FOOT: f32 = 0.5;
 
 /// How far a mountain reaches from its middle, radians: some 35 km. At the closest look a drawing is about as wide.
 const REACH: f32 = 0.0055;
-/// The share of the land around a place that is white in the satellite view.
-pub fn white(a: &Atlas, q: V3) -> f32 {
-    let u = q.cross(if q.y.abs() < 0.9 { v3(0.0, 1.0, 0.0) } else { v3(1.0, 0.0, 0.0) }).norm();
-    let v = q.cross(u);
-    let (mut sum, mut n) = (0.0, 0.0);
-    for (x, y) in (-4..=4).flat_map(|x| (-4..=4).map(move |y| (x as f32 / 4.0, y as f32 / 4.0))).filter(|(x, y)| x * x + y * y <= 1.01) {
-        let i = a.cube.at((q + u * (x * REACH) + v * (y * REACH)).norm());
-        if a.water[i] == Water::Land {
-            (sum, n) = (sum + a.snow[i] as f32 / 255.0, n + 1.0);
-        }
-    }
+/// Pixels all over the land within some way of a place.
+fn ground(a: &Atlas, q: V3, far: f32) -> impl Iterator<Item = usize> + '_ {
+    let (u, v) = q.east_north();
+    (-4..=4).flat_map(|x| (-4..=4).map(move |y| (x as f32 / 4.0, y as f32 / 4.0))).filter(|(x, y)| x * x + y * y <= 1.01)
+        .map(move |(x, y)| a.cube.at((q + u * (x * far) + v * (y * far)).norm())).filter(|&i| a.water[i] == Water::Land)
+}
+/// The mountain that a symbol stands for: the highest ground near it, as its pixel and height in km. The place itself may lie on a slope or in a valley.
+fn summit(a: &Atlas, q: V3) -> (usize, f32) {
+    ground(a, q, LEAST).map(|i| (i, a.height[i])).fold((a.cube.at(q), 0.0), |s, x| if x.1 > s.1 { x } else { s })
+}
+/// The share of a mountain that is white in the satellite view.
+fn white(a: &Atlas, summit: usize) -> f32 {
+    let (sum, n) = ground(a, a.cube.dir(summit), REACH).fold((0.0, 0.0), |s, i| (s.0 + a.snow[i] as f32 / 255.0, s.1 + 1.0));
     if n > 0.0 { sum / n } else { 0.0 }
 }
 
@@ -303,7 +307,8 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
             // One white surface. The ice buries what lies below.
             continue;
         } else if rough > STEEP {
-            (Sign::Peak, high + rough * 0.8 + chance * 0.2)
+            // The highest summits first.
+            (Sign::Peak, summit(a, q).1 + chance * 0.2)
         } else if biome == Biome::Glacier {
             continue;
         } else if is_canyon(get(F::Valley), get(F::Wide)) && get(F::Wood) < 0.4 && a.coast[j] > 15.0 {
@@ -338,9 +343,9 @@ pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
             let clear = spread(&points.par_iter().map(|p| (p.0, p.1, reach(p.0))).collect::<Vec<_>>(), 1.2, LEAST);
             points.into_iter().zip(clear).filter(|p| p.1 > 0.0).map(|((at, worth, sign, own), clear)| {
                 let pick = (own as u32).wrapping_mul(2654435761) >> 7;
-                let size = match sign { Sign::Peak => 0.55 + 0.19 * worth.min(4.5), Sign::Volcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
-                let snow = if matches!(sign, Sign::Peak | Sign::Volcano) { white(a, at) } else { 0.0 };
-                Symbol { at, sign, pick, size, snow, clear }
+                let size = match sign { Sign::Peak => 0.62 + 0.13 * worth.min(5.0), Sign::Volcano => 1.25, Sign::Mesa => 0.8 + 0.25 * worth.min(2.0), _ => 0.88 + 0.24 * (pick % 97) as f32 / 97.0 };
+                let (top, snow) = if matches!(sign, Sign::Peak | Sign::Volcano) { let (i, top) = summit(a, at); (top, white(a, i)) } else { (0.0, 0.0) };
+                Symbol { at, sign, pick, size, top, snow, clear }
             }).collect::<Vec<_>>()
         })
         .collect();
