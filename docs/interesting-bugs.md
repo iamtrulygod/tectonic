@@ -589,3 +589,15 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
   regions answered up to five times as strongly. Each nudge went too far, and the next one too far back.
 - **Fix:** the answer is measured, and the nudge is as large as that asks for. The worst of 48 belts is now off by 0.9% of the sky, after four rounds as well as after 24.
 - **Test:** `every_region_is_as_cloudy_as_its_climate`, over four days of weather
+
+### Mountains that ate the continents
+- **Seen:** plates that squeeze the ground above trenches gave twelve planets land of just the right height after 500 million years, and all 200 tests passed. After 4 billion years the same rule left continents on 29% of the planet instead of 46%,
+  with a third of the crust gone and the land 1,180 m high.
+- **Cause:** squeezing takes area, and nothing gave it back. Smaller continents make room for the sea, so it falls. Then shelves run dry, mud no longer settles there and goes down the trenches, and the continents shrink faster still.
+- **Not a fix:** stretching as the counterpart, in three forms. Continents grew to more than half of the planet, and the mountains sank again. The rule is left out until what gives area back on Earth is in the model.
+- **Lesson:** a loss of half a percent in 100 million years looks like chance on a short run and decides the outcome of a long one. Where a change moves something that adds up over time, run whole histories first.
+
+### Land compared with ice
+- **Seen:** land here seemed a third too low, 530 m on average where the Earth has 800.
+- **Cause:** those 800 m are measured on top of the ice sheets, two kilometres thick in Antarctica. The model gives the ground below. Without the ice sheets the Earth has about 650 m.
+- **Lesson:** before closing a gap to the Earth, check that both numbers measure the same thing.

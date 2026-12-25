@@ -190,6 +190,61 @@ that thick, letting strips tear changes little. Twelve histories as above:
 That gives half as many small plates again for 0.8 km of crust, and land and speeds stay the same within chance. Few seas open behind the strips, and trenches fall back no faster: most strips weld on to a plate again. The middle column was run with an earlier way
 to find the ground near a trench, which gives the same results within chance. A step takes less than 1% longer: 0.5 ms of 257 on 240 km cells and 4 of 3,700 on 60 km cells, single thread.
 
+### Squeezing, tried and left out
+
+A trench gives way only so fast. By measurements of real trenches, the plate above is neither squeezed nor stretched when it comes on at 25 mm a year less half the speed of the plate that sinks
+([Lallemand and others 2008](https://hal.archives-ouvertes.fr/hal-00411731/file/Lallemand2008-Tectonics.pdf)). In this trial, ground above a trench got narrower and thicker where its plate came on faster than that. It gave way with the cube of the push, once the weight of thick
+crust was taken off, over 900 km inland ([England and others 1985](https://earthref.org/ERR/35914)), and pushed back on both plates. Of these papers only search excerpts were read.
+
+**On ground laid out like the Andes it works:** they get 9.7 mm a year narrower under 9.5 TN/m, without being set to. Really it is [8 to 10](https://escholarship.org/content/qt4dk7t564/qt4dk7t564.pdf) over the long run, under [about 9](https://app.ingemmet.gob.pe/biblioteca/pdf/Reg-6.pdf).
+
+**On 500 million years it looked like a success.** Twelve histories:
+
+| | Earth | As built | Squeezed |
+|---|---|---|---|
+| Mean height of the ground on land, m | ~650 | 485 ± 15 | 662 ± 27 |
+| Land over 1, 2, 3 and 4 km high, % | 22, 7, 3 and 2 | 15, 4, 1.1 and 0.2 | 22, 6.5, 1.7 and 0.4 |
+| Continents, % of the surface | 41 | 45.9 ± 0.5 | 43.3 ± 0.6 |
+| Land, % of the surface | 29 | 30.2 ± 0.7 | 34.1 ± 0.6 |
+| Speed of plates, mm a year | 40 | 39.3 ± 0.7 | 40.4 ± 0.5 |
+| Length of trenches, thousand km | 62 | 89 ± 3 | 99 ± 3 |
+
+**Over a whole history no version is an improvement.** Four planets each, 4 billion years, as they are today:
+
+| | Earth | As built | Squeezed only | and stretched, by weight and as hard as the slab draws | and stretched, by weight alone | and stretched, with no limit to the pull |
+|---|---|---|---|---|---|---|
+| Continents, % of the surface | 41 | 46 | **29** | **58** | 51 | **54** |
+| Land, % of the surface | 29 | 31 | 28 | **12** | 27 | **17** |
+| Continental crust, today's = 1 | 1 | 1.07 | **0.70** | **1.31** | 1.19 | **1.25** |
+| Mean height of the ground on land, m | ~650 | 530 | **1180** | 380 | **400** | 425 |
+
+**Why.** Squeezing alone takes area and nothing gives it back. The sea falls, shelves run dry, and mud that used to settle there goes down the trenches, 3.6 km³ a year instead of 1.9. So crust is lost, and faster and faster. Stretching does the opposite, and too much of it.
+What adds and takes continental area, km² a year, on four planets over 300 million years:
+
+| | As built | Squeezed only | and stretched, as hard as the slab draws | and stretched, by weight alone |
+|---|---|---|---|---|
+| Squeezed above trenches | 0 | −0.08 | −0.06 | −0.07 |
+| Stretched above trenches | 0 | 0 | +0.17 | +0.10 |
+| Collisions | −0.18 | −0.17 | −0.18 | −0.18 |
+| Rifts | +0.08 | +0.07 | +0.05 | +0.05 |
+| New ground, from volcanoes and mud | +0.17 | +0.19 | +0.17 | +0.17 |
+| Ground worn or thinned to sea floor | −0.04 | −0.03 | −0.08 | −0.04 |
+| Mean height of the ground on land, m | 463 ± 32 | 572 ± 24 | 359 ± 24 | 417 ± 32 |
+
+By GPS the Earth loses 0.19 ± 0.02 today ([Hahn, Holt, Silver and Kreemer 2003](https://geodesy.unr.edu/cornekreemer/AGU03a.htm)): Asia 0.10, Europe with western Asia 0.05, South America 0.04 and North America 0.03, while Africa gains 0.02
+([the year before](https://geodesy.unr.edu/cornekreemer/AGU02a.htm)). So squeezing by 0.08 is about right, and stretching by 0.10 to 0.17 is far too much: it takes away the mountains that squeezing raised.
+Over 500 million years, breakups included, the loss is about 0.10 a year ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html)). Collisions and rifts here make that much already. These are short conference abstracts.
+
+Stretched by weight alone, continents no longer run away, but they end too large and too low. The Earth lies between that and squeezing alone, so with less stretching the two might balance. That has not been tried.
+
+**What would have to come first** is in the [roadmap](ROADMAP.md). The trial is kept on the branch `squeezing-trial`, which is not on GitHub.
+
+**Collisions that push far inland** were tried along with it. Rock that a collision crushes was shared out over the whole neighbourhood instead of within 420 km. Shared out by the strength of the ground, that made land lower on four planets, 446 ± 35 m instead of 550 ± 35 (this one counts ground under ice).
+By the law of creep, and together with squeezing, it changed nothing beyond chance. The push reaches further, but the same rock then raises broad low ground in place of mountains.
+
+**The Earth's height.** Land here was compared with 800 m so far. That is measured on top of the ice sheets, while the model gives the ground below. Without Antarctica the Earth has 660 m, and a little less without Greenland. This is worked out from
+[areas by height](https://stevedutch.net/usefuldata/earthhypso5min.htm), [Antarctica's 2,194 m](https://www.guinnessworldrecords.com/world-records/78613-highest-continent) and 800 m for all land †.
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
