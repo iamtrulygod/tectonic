@@ -31,6 +31,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | A satellite view that gets finer as one zooms in | 185 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | Only storms carry vapour, and dry air keeps it | 188 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Trenches spread along quiet coasts, and only real sea floor has an age | 190 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
+| A day of weather in the satellite view, with a slider for its clouds, and measured ground colours | 194 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Hot ground behind trenches, and strips that tear off there | 192 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 
 ## Whole histories
@@ -56,6 +57,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | A satellite view that gets finer as one zooms in | – | – | – | – | – | – | – | – | – | – |
 | Only storms carry vapour, and dry air keeps it | 13.8 | 400 | 7 | 33 | 1.15 | 0.73 | 15 | 36 | 54 | 95 |
 | Trenches spread along quiet coasts, and only real sea floor has an age | 12.9 | 366 | 9 | 32 | 1.08 | 0.83 | 12 | 30 | 61 | 63, counted anew |
+| A day of weather in the satellite view, with a slider for its clouds, and measured ground colours | – | – | – | – | – | – | – | – | – | – |
 | Hot ground behind trenches, and strips that tear off there | 13.6 | 381 | 7 | 31 | 1.07 | 0.77 | 12 | 30 | 67 | 64 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits

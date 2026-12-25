@@ -103,28 +103,27 @@ their terms do not fit the Apache licence of this one.
 - [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
   and in goSPL for mud and sand at sea.
 
-## Later: a better satellite view, clouds first
+## Later: a better satellite view
 
-**Clouds** are the weakest part. They are one kind of cloud, made of noise that is drawn out along the parallels and is thicker where the climate is cloudier. Nothing turns into
-a storm, and no front follows the wind.
+**Clouds**: done, in `src/sky.rs`. A day of weather is made up to fit the climate. Storms stand where warmth changes fastest, whirls of all sizes lie between them, and the air above
+each place is followed back for some days: where it has cooled, it is cloudy. Four kinds are drawn: fronts, towers, low sheets, and cells in cold air over warmer sea. Every region keeps
+the share of cloud that its climate has. Learned from [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (kinds of clouds) and Jan Wedekind's
+[global cloud cover](https://www.wedesoft.de/software/2023/03/20/procedural-global-cloud-cover/) (whirls), and measured against a real
+[map of clouds](https://clouds.duotronic.dev). Still missing:
 
-1. **Let the climate say which clouds lie where.** [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL) went through the same trouble and ended with
-   four kinds: low sheets over cold seas, towers where it is warm and wet, fronts along the storm belts, and high veils. Each is drawn out along the wind, and spiral storms sit where
-   the pressure is low.
-2. **Let moving air wind them up.** [Gaseous Giganticus](https://github.com/smcameron/gaseous-giganticus) (GPL) carries colours along a swirling flow around a globe, for planets like
-   Jupiter. [ShallowWaters.jl](https://github.com/milankl/ShallowWaters.jl) (MIT) works out a thin layer of turning fluid. Driven by the winds here, such a layer might make storms and
-   fronts by itself instead of having them painted on.
-3. **Light and shadow in the clouds.** [three-geospatial](https://github.com/takram-design-engineering/three-geospatial) (MIT) is the best looking, but by its own notes not made for
-   views from space yet. [three-planet-clouds](https://github.com/rsteth/three-planet-clouds) (MIT) is small and new, and draws them around a whole planet.
+1. **Hurricanes**, with an eye and bands of rain, over warm seas away from the equator.
+2. **High veils**, thin and drawn out by the jet stream.
+3. **Clouds close up.** From near the ground they are flat. [three-geospatial](https://github.com/takram-design-engineering/three-geospatial) (MIT) is the best looking, but by its own
+   notes not made for views from space yet. [three-planet-clouds](https://github.com/rsteth/three-planet-clouds) (MIT) is small and new, and draws them around a whole planet.
 
 **Ground, sea and air:**
 
-1. **Measure the colours.** They were chosen by eye. Draw the map of the Earth as the satellite view would, set it beside NASA's
-   [Blue Marble](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/), a cloudless picture of the whole Earth for each month, and take the colour of each
-   biome from there. It is free of charge, and NASA asks to be credited. Look at the exact terms first.
+1. **Measure the colours**: done for the biomes that the Earth has enough of, from NASA's
+   [Blue Marble](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/). The others follow their nearest kin.
 2. **Let the lie of the land show in its colour**, not only in its shading: darker and greener hollows, paler crests, snow that stays in gullies, and patchy borders between biomes
    in place of smooth blends. World Orogen has notes on all of these.
-3. **A realistic atmosphere** in place of the simple blue rim: [WebGPU sky](https://github.com/JolifantoBambla/webgpu-sky-atmosphere) (MIT).
+3. **A realistic atmosphere**: done, simply. Air scatters blue light most, hides the ground towards the rim, and glows beyond it. There is no red sunset at the edge of the night yet;
+   [WebGPU sky](https://github.com/JolifantoBambla/webgpu-sky-atmosphere) (MIT) has one.
 4. **Fine detail learned from the real Earth**: [Terrain Diffusion](https://github.com/xandergos/terrain-diffusion) (MIT), and [Neural Earth](https://github.com/dunkean/neural-earth)
    (no licence found), which puts it on planets from World Orogen. It is slow without a good graphics card, so at most an option.
 
@@ -160,6 +159,18 @@ Left out on purpose:
 
 - **Tidal heat inside the planet.** It is tiny today next to the 46 TW that the Earth loses (†).
 - **The birth of the Moon.** It came about 4.5 billion years ago (†), and the history here starts 4 billion years ago.
+
+## Far off: editing a planet by hand
+
+An asteroid can be dropped on any place already, and the **Planet** tab changes heat, water, slab pull, erosion, sunlight, life and more, for a whole new planet or from the moment on
+screen onward. This would build on both.
+
+- **Shape a place.** Raise or lower land with a brush, or make a region warmer, colder, wetter or drier, and watch the history go on from there.
+- **More values to tweak**, among them some that are fixed in the code today. Each needs limits within which the model still works.
+- **Honest books.** Rock, water and heat that a hand adds or takes away come from nowhere. They have to be counted as such, so that the checks on mass and heat still hold for
+  all the rest.
+- **To settle:** whether land that was raised stays up. Without thicker crust below it, it would sink back, so a brush should add crust and not only height. In the same way a warmer
+  region needs a cause that lasts, or its warmth is gone within one step.
 
 ## Last: a map of rocks and ores
 

@@ -14,3 +14,4 @@ pub mod playback;
 pub mod symbols;
 pub mod worker;
 pub mod render;
+pub mod sky;

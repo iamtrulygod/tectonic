@@ -138,7 +138,7 @@ pub struct App {
 /// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5] [--coarse]
 /// [--seed 1] [--layer Plates] [--proj globe|region|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
 /// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]
-/// [--open file.planet] [--autosave]`
+/// [--clouds 0.5] [--open file.planet] [--autosave]`
 /// Several pictures can be taken from one run by separating their settings with `--next`. Without `--shot` the window stays open, for use as usual.
 #[derive(Clone)]
 pub struct Shot {
@@ -232,7 +232,7 @@ impl App {
             frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
             view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
             layer: 0,
-            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, clouds: true },
+            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, clouds: 1.0 },
             arrows: false, winds: false, craters: true, plumes: false, tool: Tool::Inspect, impactor: 12.0, pick: None, section: false, azimuth: 90.0, length: 12000.0,
             tab: Tab::Charts, kinds: [true; 8], story: None, heading: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
             auto: false, shelf: vec![], looked: None, sure: None,
@@ -521,11 +521,15 @@ impl App {
             ui.checkbox(&mut self.plumes, "Mantle plumes");
             ui.checkbox(&mut self.show.coast, "Coastlines");
             ui.checkbox(&mut self.show.graticule, "Latitude and longitude");
-            ui.checkbox(&mut self.show.clouds, "Clouds").on_hover_text("In the satellite view. How cloudy a place is comes from the simulation, the shapes are made up.");
             ui.checkbox(&mut self.show.detail, "Fine texture").on_hover_text(
                 "Adds decorative relief smaller than one grid cell. It is not simulated and does not affect the planet.",
             );
             ui.add(Slider::new(&mut self.show.relief, 0.0..=3.0).text("Shading").show_value(false));
+            let percent = |x: f64, _: std::ops::RangeInclusive<usize>| if x < 0.005 { "off".into() } else { format!("{:.0}%", x * 100.0) };
+            let read = |s: &str| if s.trim() == "off" { Some(0.0) } else { s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|x| x / 100.0) };
+            ui.add(Slider::new(&mut self.show.clouds, 0.0..=1.0).text("Clouds").custom_formatter(percent).custom_parser(read)).on_hover_text(
+                "In the satellite view. At 100% each place is as cloudy as the simulation says. Less means a clearer day: fewer clouds, but no thinner ones. Their shapes are made up.",
+            );
         });
     }
 
@@ -1312,7 +1316,7 @@ impl App {
                 "plumes" => self.plumes = v != "off",
                 "grid" => self.show.graticule = v != "off",
                 "detail" => self.show.detail = v != "off",
-                "clouds" => self.show.clouds = v != "off",
+                "clouds" => self.show.clouds = if v == "off" { 0.0 } else { v.parse::<f32>().map_or(1.0, |x| x.clamp(0.0, 1.0)) },
                 "lines" => self.show.boundaries = v != "off",
                 "tool" => self.tool = if v == "impact" { Tool::Impact } else { Tool::Inspect },
                 // Where the layer named before it is highest.
