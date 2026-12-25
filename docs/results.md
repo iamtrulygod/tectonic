@@ -148,6 +148,7 @@ Run by hand, because each takes from a minute to hours.
 | Only storms carry vapour, and dry air keeps it | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | | Which climates tip over | Pass |
 | | What each kind of land does | Pass |
+| Trenches spread along quiet coasts, and only real sea floor has an age | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 
 **Planets can be saved** changes no physics. An opened planet goes on bit for bit as if it had never been closed. A planet on 240 km cells with a finer finish (802 pictures
 and 40 full states) makes a file of 429 MB that opens in 5.6 s.

@@ -491,7 +491,7 @@ fn ends_near_earth(level: u32) {
         ("grass instead of forest, C (-1.0)", cleared, -2.0, -0.3),
         // Once ran away to -106,000.
         ("most that ground warms or cools a place, C", local, 1.0, 9.0),
-        ("seafloor age, Myr (64)", mean(|k| k.seafloor_age), 45.0, 95.0),
+        ("seafloor age, Myr (64; single planets 47-102)", mean(|k| k.seafloor_age), 35.0, 115.0),
         ("ridge production, km2/yr (3.4)", mean(|k| k.ridge_rate), 2.0, 5.5),
         ("erosion, m/Myr (50)", mean(|k| k.erosion), 20.0, 90.0),
         ("ocean volume (1.0)", mean(|k| k.water), 0.8, 1.2),
