@@ -11,6 +11,8 @@ different Earth-like planet, not a replay of our map.
 
 [Results: how each version did in the tests](docs/results.md)
 
+[Roadmap: what may come next](docs/ROADMAP.md)
+
 ## Get it
 
 Download it for Windows, Mac or Linux from the [releases](https://github.com/iamtrulygod/tectonic/releases), unpack it and start `tectonic`. You need a graphics card that supports Vulkan, DirectX 12 or Metal.
