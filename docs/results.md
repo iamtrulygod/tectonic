@@ -54,6 +54,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | A fantasy map at any moment, true to the land, and a regional map | – | – | – | – | – | – | – | – | – | – |
 | A satellite view that gets finer as one zooms in | – | – | – | – | – | – | – | – | – | – |
 | Only storms carry vapour, and dry air keeps it | 13.8 | 400 | 7 | 33 | 1.15 | 0.73 | 15 | 36 | 54 | 95 |
+| Trenches spread along quiet coasts, and only real sea floor has an age | 12.9 | 366 | 9 | 32 | 1.08 | 0.83 | 12 | 30 | 61 | 63, counted anew |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -107,6 +108,9 @@ On the four planets dry land went from 10 to 15%, 8 to 21% on single ones. They 
 four had 1.03 to 1.09.
 
 The change costs 4% computing time (processor time for the same 40 million years of eight planets, old and new side by side). It was some 10% until the heat in vapour also came from the cell the wind comes from. That also raised dry land from 14 to 16%.
+
+**Trenches spread** leaves the rest much as it was. Crust fell from 1.15 to 1.08 times today's, and the mantle ended at 1343 °C instead of 1365 (1350 on Earth), probably because more plates carry more of its heat out. Rain on land rose from 0.73 to 0.83 m a year and land under 0.25 m went back from 15 to 12%,
+7 to 15% on single planets, which may be chance: the climate itself has not changed. The age of the sea floor is not comparable with the rows above, which counted the rims of continents too. Single planets have 47 to 93 million years.
 
 ### Quiet coasts and trenches
 

@@ -753,38 +753,38 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1363–1366 |
-| Heat loss, TW | 46 | 39–42 |
-| Plate speed, mm/yr | 40 | 35–41 |
-| Continents, % of surface | 41 | 41–49 |
-| Continental crust volume | 1 | 1.07–1.23 |
-| Land, % of surface | 29 | 31–35 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 16–35 |
-| Continent under lakes, % | ~2 † | 1.6–2.2 |
-| Mean land height, m | 800 | 390–860 |
-| Mean ocean depth, m | 3700 | 3810–4160 |
-| Surface temperature, °C | 14 | 11.1–15.7 (13.6–16.1 today) |
-| CO₂, ppm | 280 | 300–530 |
+| Mantle temperature, °C | 1350 | 1342–1345 |
+| Heat loss, TW | 46 | 38–43 |
+| Plate speed, mm/yr | 40 | 35–42 |
+| Continents, % of surface | 41 | 42–46 |
+| Continental crust volume | 1 | 1.03–1.12 |
+| Land, % of surface | 29 | 29–36 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 17–39 |
+| Continent under lakes, % | ~2 † | 1.8–2.9 |
+| Mean land height, m | 800 | 480–690 |
+| Mean ocean depth, m | 3700 | 3620–4080 |
+| Surface temperature, °C | 14 | 12.5–13.3 |
+| CO₂, ppm | 280 | 340–390 |
 | Oxygen, today's air = 1 | 1 | 1.15–1.26 |
-| Ice, % of surface | 10 | 4–13 |
-| Mean seafloor age, Myr | 64 | 89–106 |
-| Rain on land, m/yr | 0.8 | 0.65–0.88 |
-| River water to the sea, thousand km³/yr | 36–46 † | 38–50 |
-| Sediment to the sea, Gt/yr | 17.8 | 15–20 |
-| Forest, % of land | ~40 before farming † | 26–46 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 8–21 |
-| Land draining to closed lakes, % | ~18 † | 7–20 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.8–4.1 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 5.9–6.4 |
-| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.8–1.1 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 21–23 |
-| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 32–36 and 19–21 sand |
-| Water in plants, km³ (today) | 484 above ground | 590–880 |
-| Water in soil, thousand km³ (today) | 16.5 † | 11–17 |
+| Ice, % of surface | 10 | 6–10 |
+| Mean seafloor age, Myr | 64 | 47–93 |
+| Rain on land, m/yr | 0.8 | 0.77–0.91 |
+| River water to the sea, thousand km³/yr | 36–46 † | 36–57 |
+| Sediment to the sea, Gt/yr | 17.8 | 17–21 |
+| Forest, % of land | ~40 before farming † | 25–33 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 7–15 |
+| Land draining to closed lakes, % | ~18 † | 8–18 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.8–4.6 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.4–8.6 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.9–1.1 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 20–23 |
+| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 35–38 and 18–22 sand |
+| Water in plants, km³ (today) | 484 above ground | 620–760 |
+| Water in soil, thousand km³ (today) | 16.5 † | 12–14 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 56–77% of today's crust exists (published: 60–80%).
-Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 59–67% of today's crust exists (published: 60–80%).
+What follows was counted before trenches could spread along coasts. Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
 but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
 
@@ -794,20 +794,20 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 **What does not match:**
 
-- **Too much crust**, by 7 to 23%. Less rain falls on land since only storms carry vapour, so less of it is worn off and lost in the trenches. Rock is now worn off at 48–62 m per million years, close to the Earth's 50.
-- **Deserts** are still somewhat too rare: 8–21% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
+- **Too much crust**, by 3 to 12%. Rock is worn off at 57–69 m per million years, a little more than the Earth's 50.
+- **Deserts** are still somewhat too rare: 7–15% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
 - **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway 11 °C too cold. The model has no current around a whole continent and no salt.
-- **Rivers** carry 1.3 to 1.9 times the dissolved rock (5–8 Gt a year against 4).
+- **Rivers** carry 1.5 to 1.9 times the dissolved rock (6–7.5 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Land is too low**, by about a quarter, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
   sediment and shelves, not for height.
 - **Seafloor** is about the right age on average, 66 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
 - **Trenches** are half as long again as the Earth's and plates close there more slowly, so that about as much seafloor goes down. They also retreat at 4 mm a year where 11–15 are measured
   (see [results](results.md#quiet-coasts-and-trenches)).
-- **Plates** number 20–27. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. 11–13 plates cover more than 2% of the surface each, against 11 on Earth (†): the missing ones are small.
+- **Plates** number 28–31. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 13 plates cover more than 2% of the surface each, against 11 on Earth (†): the missing ones are small.
 
 ## Limits
 
