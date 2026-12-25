@@ -188,9 +188,10 @@ two-dimensional energy balance of North, Mengel & Short (1983 †), still [used 
 | Heat moves by | How |
 |---|---|
 | Storms | from warm places to cold neighbours, and most where the two lie close together, since storms feed on that contrast |
+| Overturning of the tropical air | a little dry warmth spreads everywhere, storms or not. Vapour does not, since it hangs low and flows back with the trade winds |
 | Ocean currents | see [below](#ocean-currents) |
 | Prevailing winds | they sweep warm or cold air along, so west coasts beside a mild sea are mild and east coasts are not |
-| Vapour | evaporation takes heat from one place, and rain gives it back wherever the vapour ends up |
+| Vapour | evaporation takes heat from one place, and rain gives it back wherever the vapour ends up. It travels as in the [water cycle](#winds-and-the-water-cycle): from the cell the wind comes from |
 
 What one place loses its neighbour gains; a test finds less than a millionth of the heat that moves missing. The Sun is brighter with time (Gough 1981 †), and
 ice sends light back, so the planet can fall into a snowball and get stuck there. Bare, dry ground is warmer than the air
@@ -206,12 +207,12 @@ errors either way do not cancel. In a trial that made every other place 5 °C wa
 
 | RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and storms (now) |
 |---|---|---|---|
-| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.2 °C |
-| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.2 °C |
-| Mean by latitude | 8.3 °C | 3.4 °C | 3.6 °C |
+| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.4 °C |
+| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C |
+| Mean by latitude | 8.3 °C | 3.4 °C | 3.3 °C |
 
-The planet as a whole comes out at 14.8 °C (14.2 in the reanalysis). The gain is around the North Atlantic: Western Europe rose from 3.0 to 4.8 °C (really 9.3) and the sea north of Norway from
-−15.7 to −6.7 (really 3.3). The means by latitude got slightly worse, mostly because Antarctica is some 10–15 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
+The planet as a whole comes out at 14.4 °C (14.2 in the reanalysis). The gain from the currents is around the North Atlantic: Western Europe rose from 3.0 to 4.8 °C (really 9.3) and the sea north of Norway from
+−15.7 to −6.7 (really 3.3). Since vapour is mixed by storms alone, less heat goes north with it, and both are about 1 °C colder again. Most of what is left by latitude is Antarctica, which is some 10 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
 Left out: the heat that ice takes to melt and gives back as it freezes, and the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
 Rivers report what their lakes evaporate one step late.
 
@@ -236,7 +237,7 @@ No water crosses a coast, and what a current takes from one cell it brings to th
 | Atlantic, measured | 0.35 | 0.8 | 1.22 | 1.3 | 0.6 | 0.28 |
 | Atlantic, model | 0.26 | 0.25 | 0.73 | 0.61 | 0.35 | 0.24 |
 
-The RMS error is 0.38 PW; without currents it would be 1.0. The Atlantic carries only about half of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. Two strengths were **fitted** to this: how deep gyres reach and how much water overturns. Left out are salt, which also makes water sink,
+The RMS error is 0.37 PW; without currents it would be 1.0. The Atlantic carries only about half of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. Two strengths were **fitted** to this: how deep gyres reach and how much water overturns. Left out are salt, which also makes water sink,
 and currents that circle a whole continent, as around Antarctica.
 To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst, and the overturning by 1–2% and 38%. No heat is lost by that.
 
@@ -276,36 +277,45 @@ So of the vapour on its way to higher ground, a share of e^(−climb/5 km) gets 
 storms and slope winds lift some of the low air. On a rough map of today's Earth, nine highlands from Tibet to Antarctica then get their real rain within
 a factor of 1.6 (RMS), where they were off by 2.5 before.
 
-**Storms** feed on the contrast between warm and cold air. They grow faster the steeper it is (Eady 1949 †) and mix the air the more, so the storm belts lie where the model's own temperatures put them. The same
-storms carry vapour and warmth, lift air along their fronts and stir up the sea.
+**Storms** feed on the contrast between warm and cold air. They grow faster the steeper it is (Eady 1949 †) and mix the air the more, so the storm belts lie where the model's own temperatures put them. A storm is
+some 4,000 km from one low to the next, so it feels the contrast over about 1,000 km around, not that of a single coast. The same storms carry vapour and warmth, lift air along their fronts and stir up the sea.
+
+**Only storms and winds move vapour.** The air was once mixed a little everywhere, storms or not. That suits warmth, because the overturning of the tropics carries it outwards at height. But the lower branch of that
+overturning, which holds the vapour, blows the other way
+([Siler, Roe & Armour 2018](https://earthweb.ess.washington.edu/roe/GerardWeb/Publications_files/SilerEtal_HydroCycle_JCIim18.pdf)), and in twelve months of measured winds and vapour storms can be seen to mix it but no even
+mixing. The even mixing let vapour seep from the wet tropics into every desert. In dry land nearly all rain evaporates and falls again, so even a little inflow makes several times as much rain. A model that
+computes the weather itself came to [the same diagnosis](https://github.com/Planet-Factory/claude/blob/main/NEXT_STEPS.md) for its own wet deserts.
 
 **What makes it rain** was fitted to the real Earth: twelve months of measured vapour, winds and temperatures (NCEP/NCAR) against [measured rain](https://psl.noaa.gov/data/gridded/data.gpcp.html) (GPCP 2.3, 1991–2020).
-How moist the air is explains 0.45 of the pattern. Adding where low winds run together, which forces air to rise, and where storms are strong explains 0.63. Rain grows with the third power of the
-vapour. That steepness was read off the average rain of all places whose air is equally moist: fitted place by place, errors in the measured vapour had made the law much too flat. The sea evaporates in proportion to wind, gusts and the
+Hardly any rain falls from air of less than some 35% humidity, since clouds do not form or their drops dry up on the way. Above that it grows in step with the humidity, and more falls where low winds run together, which forces
+air to rise, and where storms are strong. The form is that of [GREB](https://gmd.copernicus.org/articles/12/425/2019/), a small climate model (Stassen, Dommenget & Loveday 2019); the four numbers were fitted here. Given the measured
+vapour, warmth and winds of every place, this law gives land its rain with an RMS error of 0.35 m and a skill of 0.94. The model's earlier law, by which rain grew with the third power of the vapour, managed 1.03 m and 0.58: it gave
+the Amazon 5.1 m, where 2.4 fall. The sea evaporates in proportion to wind, gusts and the
 dryness of the air, which explains 0.65 of measured evaporation where the old rule explained 0.40.
 
-| Against measured rain, in squares of 5° | Without storms and currents | With them, winds by separate rules | Now | With the real winds |
-|---|---|---|---|---|
-| Pattern on land / at sea (1 is perfect) | 0.43 / 0.39 | 0.63 / 0.41 | 0.67 / 0.50 | 0.58 / 0.78 |
-| Contrast between wet and dry places (1) | 0.86 / 0.97 | 0.54 / 0.58 | 0.86 / 0.58 | 1.07 / 0.72 |
-| Skill, which joins the two (1) | 0.68 / 0.71 | 0.56 / 0.55 | 0.81 / 0.57 | 0.77 / 0.80 |
-| RMS error, m a year | 0.73 / 0.73 | 0.55 / 0.61 | 0.53 / 0.58 | 0.68 / 0.43 |
-| Mean, m a year (measured 0.83 / 1.05) | 0.67 / 0.98 | 0.73 / 0.99 | 0.81 / 1.00 | 0.93 / 1.01 |
-| Driest quarter of the land in the right place, % (chance 25) | 54 | 62 | 67 | 56 |
-| Where it is really under 0.25 m (0.12) | 0.42 | 0.44 | 0.37 | 0.56 |
-| Where it is really over 1.5 m (1.99) | 1.01 | 1.11 | 1.47 | 1.58 |
-| Amazon (2.38) | 0.81 | 1.52 | 2.30 | 2.30 |
-| Congo (1.67) | 0.37 | 0.94 | 2.02 | 1.12 |
-| Sahel, summer / winter half (1.45 / 0.11) | – | 1.06 / 0.36 | 1.35 / 0.22 | 2.33 / 2.02 |
-| India (1.21) | 0.93 | 0.55 | 0.45 | 1.10 |
-| Southeast USA (1.42) | 0.19 | 0.47 | 0.39 | 1.05 |
-| East China (1.32) | 0.21 | 0.53 | 0.39 | 1.00 |
-| Sahara (0.04) | 0.49 | 0.43 | 0.27 | 0.44 |
+| Against measured rain, in squares of 5° | Without storms and currents | With them, winds by separate rules | One balance of winds, vapour mixed everywhere | The same with the real winds | Now |
+|---|---|---|---|---|---|
+| Pattern on land / at sea (1 is perfect) | 0.43 / 0.39 | 0.63 / 0.41 | 0.67 / 0.50 | 0.58 / 0.78 | 0.69 / 0.47 |
+| Contrast between wet and dry places (1) | 0.86 / 0.97 | 0.54 / 0.58 | 0.86 / 0.58 | 1.07 / 0.72 | 0.98 / 0.62 |
+| Skill, which joins the two (1) | 0.68 / 0.71 | 0.56 / 0.55 | 0.81 / 0.57 | 0.77 / 0.80 | 0.84 / 0.61 |
+| RMS error, m a year | 0.73 / 0.73 | 0.55 / 0.61 | 0.53 / 0.58 | 0.68 / 0.43 | 0.54 / 0.60 |
+| Mean, m a year (measured 0.83 / 1.05) | 0.67 / 0.98 | 0.73 / 0.99 | 0.81 / 1.00 | 0.93 / 1.01 | 0.77 / 1.01 |
+| Driest quarter of the land in the right place, % (chance 25) | 54 | 62 | 67 | 56 | 67 |
+| Land that gets less than 0.25 m a year, % (20) | – | – | 6 | – | 16 |
+| Where it is really under 0.25 m (0.12) | 0.42 | 0.44 | 0.37 | 0.56 | 0.30 |
+| Where it is really over 1.5 m (1.99) | 1.01 | 1.11 | 1.47 | 1.58 | 1.58 |
+| Amazon (2.38) | 0.81 | 1.52 | 2.30 | 2.30 | 2.50 |
+| Congo (1.67) | 0.37 | 0.94 | 2.02 | 1.12 | 2.40 |
+| Sahel, summer / winter half (1.45 / 0.11) | – | 1.06 / 0.36 | 1.35 / 0.22 | 2.33 / 2.02 | 1.38 / 0.10 |
+| India (1.21) | 0.93 | 0.55 | 0.45 | 1.10 | 0.40 |
+| Southeast USA (1.42) | 0.19 | 0.47 | 0.39 | 1.05 | 0.44 |
+| East China (1.32) | 0.21 | 0.53 | 0.39 | 1.00 | 0.31 |
+| Sahara (0.04) | 0.49 | 0.43 | 0.27 | 0.44 | 0.17 |
 
 Skill is 2 (1 + r) / (c + 1/c)², with the correlation r and the contrast c (Taylor 2001 †). The error alone will not do: rain that is the same everywhere has a smaller error than rain
-that varies as it should but falls in some wrong places. Tuning by the error alone had flattened the rain until deserts all but vanished.
+that varies as it should but falls in some wrong places. Tuning by the error alone had flattened the rain until deserts all but vanished. That is also why the error hardly changed in the last column while the rain got better.
 
-The Amazon, the Congo and the Sahel are now about right. India and the warm eastern coasts of China and America still get a third of their rain. There the last column shows what is missing: the real
+The Amazon and the Sahel are now about right, and the Congo gets nearly half as much again as it should. India and the warm eastern coasts of China and America still get only a quarter to a third of their rain, and the north of India a little less than before. There the column with the real winds shows what is missing: the real
 wind brings moist air round the great highs over the oceans, and the model has no such highs at that latitude. Tests hold these scores at their present level.
 
 **Tried and left out:**
@@ -313,7 +323,11 @@ wind brings moist air round the great highs over the oceans, and the model has n
 - *Standing highs and lows* driven by the heat that the air has to spare ([Neelin & Held 1987](https://collaborate.princeton.edu/en/publications/modeling-tropical-convergence-based-on-the-moist-static-energy-bu/)). At one to three times their strength they added 0.01 to
   the skill of the rain, and the winds got slightly worse (RMS error 4.21 instead of 4.18 m/s, where the real wind is 6.2).
 - *Storms that stay shallow near the equator* (Held 1978 †). In the model every warm coast then stirred the tropics, and the pattern of rain on land fell from 0.67 to 0.61–0.64.
-- *Storms that need less room*, 1,000 km instead of 2,000. That dried the subtropics, so that 10% of the land got under 0.25 m instead of 6% (really 20%), but temperatures by latitude were then 4.8 °C off instead of 3.6.
+- *Storms that need less room*, 1,000 km instead of 2,000, while vapour was still mixed everywhere. That dried the subtropics, so that 10% of the land got under 0.25 m instead of 6% (really 20%), but temperatures by latitude were then 4.8 °C off instead of 3.6.
+- *The Hadley cells as measured*, with a summer cell that crosses the equator. The belts' winds then came closer to the measured ones, but the real wind crosses the equator mostly over the Indian Ocean, and in the model it did so everywhere.
+  That watered the Sahara (0.61 m instead of 0.27) and the pattern at sea fell from 0.51 to 0.42.
+- *Vapour mixed by only half or two thirds of a storm's strength.* That gave 16–20% dry land, but the wet tropics got far too much and the skill on land fell from 0.82 to 0.78–0.81.
+- *Air over land that warms and cools through the year as much as the ground* instead of 60% as much. The rain law fits the measurements better so, but in the model it changed the skill by less than 0.001: what reaches a desert decides its rain, not how fast it falls.
 - *Mountains that block the low wind.* Air at 10 m/s climbs only about a kilometre, so real ranges do turn it aside. In the model this dried the Amazon from 1.46 to 0.96 m, because without the rest of the real wind around the Andes it only took moisture away.
 - *Low clouds over cold seas.* Without them the eastern Pacific stays too warm and wet. Even with the real heat balance of the seas, rain there got only a little better.
 
@@ -373,17 +387,17 @@ larch forest and tundra each grow where they do (climates rounded, †).
 [about 57%](https://resources.environment.yale.edu/xlee-downloads/wei_grl_2017.pdf) (Wei et al. 2017) of the evaporation from land passes
 through plants. In the model, cover sets how much soil water evaporation can reach, so forests make rain farther inland and
 leave less for rivers. For growth, soil and deep roots are taken to carry two thirds of a tree's needs across a dry season (assumed).
-On the four planets below, plants send 14–20 thousand km³ a year back to the air that would run off bare ground. Without them,
-rivers would carry about a third to a half more.
+On the four planets below, plants send 12–16 thousand km³ a year back to the air that would run off bare ground. Without them,
+rivers would carry a quarter to two fifths more.
 The water inside plants is counted, but it is tiny: [484 km³ above ground, replaced in about 8 days](https://www.conservationgateway.org/collections/freshwater/global-vegetation-water-storage-transit-time-hydrologic-cycle/)
 (Felton et al. 2025; their press release says 786 km³). The soil around their roots holds far more, about 16,500 km³ (†), and more under forest than on bare ground.
-Both amounts are taken from the ocean. Groundwater is not. The model's plants hold about 1.6 times Earth's 484 km³, because its
+Both amounts are taken from the ocean. Groundwater is not. The model's plants hold about 1.5 times Earth's 484 km³, because its
 planets have more land and no farms.
 
-**Check on the four planets.** Where it is warm, plants cover 1% of the ground if rain meets under a tenth of the thirst, 47–55% at
+**Check on the four planets.** Where it is warm, plants cover 1–3% of the ground if rain meets under a tenth of the thirst, 53–63% at
 a fifth to two fifths, and 96% or more where rain exceeds thirst. Where water is no limit, cover grows from nothing where even the warmest
 month stays below freezing to 96% or more where it passes 12 °C. In true deserts, cells with big rivers
-have two to ten times the cover of those without.
+have up to five times the cover of those without.
 
 | From | What | Effect |
 |---|---|---|
@@ -736,39 +750,39 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1351–1368 |
-| Heat loss, TW | 46 | 42–43 |
-| Plate speed, mm/yr | 40 | 38–42 |
-| Continents, % of surface | 41 | 42–44 |
-| Continental crust volume | 1 | 1.04–1.12 |
-| Land, % of surface | 29 | 30–36 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 21–31 |
-| Continent under lakes, % | ~2 † | 1.0–2.3 |
-| Mean land height, m | 800 | 560–610 (600–720 today) |
-| Mean ocean depth, m | 3700 | 3800–4110 |
-| Surface temperature, °C | 14 | 13.5–14.9 (13.3–14.6 today) |
-| CO₂, ppm | 280 | 310–470 (225–294 today) |
-| Oxygen, today's air = 1 | 1 | 1.05–1.26 |
-| Ice, % of surface | 10 | 2–9 (5–10 today) |
-| Mean seafloor age, Myr | 64 | 82–85 |
-| Rain on land, m/yr | 0.8 | 0.72–0.88 |
-| River water to the sea, thousand km³/yr | 36–46 † | 45–60 |
-| Sediment to the sea, Gt/yr | 17.8 | 18–22 |
-| Forest, % of land | ~40 before farming † | 28–42 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 3–13 |
-| Land draining to closed lakes, % | ~18 † | 8–15 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 4.1–5.1 |
+| Mantle temperature, °C | 1350 | 1363–1366 |
+| Heat loss, TW | 46 | 39–42 |
+| Plate speed, mm/yr | 40 | 35–41 |
+| Continents, % of surface | 41 | 41–49 |
+| Continental crust volume | 1 | 1.07–1.23 |
+| Land, % of surface | 29 | 31–35 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 16–35 |
+| Continent under lakes, % | ~2 † | 1.6–2.2 |
+| Mean land height, m | 800 | 390–860 |
+| Mean ocean depth, m | 3700 | 3810–4160 |
+| Surface temperature, °C | 14 | 11.1–15.7 (13.6–16.1 today) |
+| CO₂, ppm | 280 | 300–530 |
+| Oxygen, today's air = 1 | 1 | 1.15–1.26 |
+| Ice, % of surface | 10 | 4–13 |
+| Mean seafloor age, Myr | 64 | 89–106 |
+| Rain on land, m/yr | 0.8 | 0.65–0.88 |
+| River water to the sea, thousand km³/yr | 36–46 † | 38–50 |
+| Sediment to the sea, Gt/yr | 17.8 | 15–20 |
+| Forest, % of land | ~40 before farming † | 26–46 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 8–21 |
+| Land draining to closed lakes, % | ~18 † | 7–20 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.8–4.1 |
 | [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 5.9–6.4 |
 | [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.8–1.1 |
 | Sand in what rivers bring to the sea, % (today) | 20 | 21–23 |
 | Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 32–36 and 19–21 sand |
-| Water in plants, km³ (today) | 484 above ground | 760–940 |
-| Water in soil, thousand km³ (today) | 16.5 † | 14–18 |
+| Water in plants, km³ (today) | 484 above ground | 590–880 |
+| Water in soil, thousand km³ (today) | 16.5 † | 11–17 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 56–72% of today's crust exists (published: 60–80%).
-Supercontinents form five to seven times. The first whiffs of oxygen come 2.66–2.35 billion years ago and the first large rise 2.50–1.97,
-but on three of the four planets volcanic gases use it up again at least once, on one of them as late as 1.73 billion years ago. On Earth it rose about
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 56–77% of today's crust exists (published: 60–80%).
+Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
+but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
 
 Before the winds and currents were added, three planets (seeds 1–3) on the app's default 120 km grid averaged 1.00–1.03 of today's crust volume over the same time, continents on 39%
@@ -777,11 +791,13 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 **What does not match:**
 
-- **Deserts** are too rare: 3–13% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth the model gives its real deserts 0.37 m where they get 0.12. Storms bring them some of it.
+- **Too much crust**, by 7 to 23%. Less rain falls on land since only storms carry vapour, so less of it is worn off and lost in the trenches. Rock is now worn off at 48–62 m per million years, close to the Earth's 50.
+- **Deserts** are still somewhat too rare: 8–21% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
+  Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
-- **Too much river water**, by a fifth or more: the wettest places now get about their real rain, and what falls there mostly runs off.
-- **Antarctica** is 10–15 °C too warm on the map of the Earth, and the sea north of Norway 10 °C too cold. The model has no current around a whole continent and no salt.
-- **Rivers** carry 1.6 to 1.8 times the dissolved rock (6–7 Gt a year against 4).
+- **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
+- **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway 11 °C too cold. The model has no current around a whole continent and no salt.
+- **Rivers** carry 1.3 to 1.9 times the dissolved rock (5–8 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Land is too low**, by about a quarter, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
   sediment and shelves, not for height.

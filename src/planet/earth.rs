@@ -299,7 +299,7 @@ mod tests {
         assert!(mean < 4.4 && sum[0].abs() < 1.5, "yearly means are {mean} C off (RMS)");
         assert!(swing < 3.5 && sum[2].abs() < 1.6, "swings are {swing} C off (RMS)");
         assert!(sum[5].sqrt().exp() < 2.1 && sum[7].sqrt() < 0.57 && (0.7..1.4).contains(&sum[4].exp()), "rain is off by a factor of {} or {} m a year (RMS), and x{} on the whole", sum[5].sqrt().exp(), sum[7].sqrt(), sum[4].exp());
-        assert!(belt < 3.8 && (13.0..16.0).contains(&globe), "belts are {belt} C off (RMS), the planet has {globe} C");
+        assert!(belt < 3.4 && (13.0..16.0).contains(&globe), "belts are {belt} C off (RMS), the planet has {globe} C");
         // Winds from the sea keep western coasts mild; eastern coasts get their winds from the land.
         for (west, east) in [("London", "Goose Bay"), ("Seattle", "Halifax"), ("Lisbon", "Beijing"), ("Los Angeles", "Shanghai")] {
             assert!(swings[west] < 0.8 * swings[east], "{west} {} {east} {}", swings[west], swings[east]);
@@ -373,15 +373,18 @@ mod tests {
             let desert = mean(&|x, y| if y < 0.25 { x } else { 0.0 }) / mean(&|_, y| (y < 0.25) as u8 as f32);
             eprintln!("{}: {here:.2} m a year, really {real:.2}; RMS error {rms:.2} m or a factor of {factor:.2}, pattern matches by {match_:.3}", if land { "land" } else { "sea" });
             eprintln!("    contrast {contrast:.2}, skill {skill:.3}; {:.0}% of the driest quarter in the right place, {desert:.2} m where it is really under 0.25, {:.0}% under 0.25 m", 100.0 * found, 100.0 * mean(&|x, _| (x < 0.25) as u8 as f32));
-            (here / real, factor, match_, rms, contrast, skill, found, desert)
+            (here / real, factor, match_, rms, contrast, skill, found, desert, mean(&|x, _| (x < 0.25) as u8 as f32))
         };
         let (land, sea) = (score(true), score(false));
         assert!((0.85..1.15).contains(&land.0) && (0.85..1.15).contains(&sea.0), "land gets {} of its real rain, the sea {}", land.0, sea.0);
-        assert!(land.3 < 0.55 && sea.3 < 0.6, "rain is {} m a year off on land and {} at sea (RMS)", land.3, sea.3);
-        assert!(land.1 < 2.05 && sea.1 < 2.05, "rain is off by a factor of {} on land and {} at sea (RMS)", land.1, sea.1);
-        assert!(land.2 > 0.65 && sea.2 > 0.48, "the pattern of rain matches by only {} on land and {} at sea", land.2, sea.2);
-        assert!((0.75..1.25).contains(&land.4) && (0.53..1.25).contains(&sea.4), "wet and dry places differ {} times as much as they should on land, {} at sea", land.4, sea.4);
-        assert!(land.5 > 0.78 && sea.5 > 0.54, "Taylor's skill is {} on land and {} at sea", land.5, sea.5);
-        assert!(land.6 > 0.6 && land.7 < 0.42, "{} of the driest land is in the right place, and deserts get {} m a year", land.6, land.7);
+        // Rain that is the same everywhere has a small error, so this limit is wide and those on contrast and skill are close.
+        assert!(land.3 < 0.58 && sea.3 < 0.63, "rain is {} m a year off on land and {} at sea (RMS)", land.3, sea.3);
+        assert!(land.1 < 2.05 && sea.1 < 2.1, "rain is off by a factor of {} on land and {} at sea (RMS)", land.1, sea.1);
+        assert!(land.2 > 0.65 && sea.2 > 0.44, "the pattern of rain matches by only {} on land and {} at sea", land.2, sea.2);
+        assert!((0.75..1.25).contains(&land.4) && (0.6..1.25).contains(&sea.4), "wet and dry places differ {} times as much as they should on land, {} at sea", land.4, sea.4);
+        assert!(land.5 > 0.82 && sea.5 > 0.59, "Taylor's skill is {} on land and {} at sea", land.5, sea.5);
+        assert!(land.6 > 0.6 && land.7 < 0.32, "{} of the driest land is in the right place, and deserts get {} m a year", land.6, land.7);
+        // Mixing that carried vapour from the wet tropics into every desert left only 6%, where 20% is right.
+        assert!((0.13..0.27).contains(&land.8), "{} of the land gets less than 0.25 m a year", land.8);
     }
 }

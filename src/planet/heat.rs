@@ -8,7 +8,8 @@
 //! not. Ocean currents carry heat besides (currents.rs). What one place loses its neighbour gains, to the last digit.
 //!
 //! Air that rises in the tropics is left out on purpose. It gives off a great deal of heat as it rains, but carries nearly as much
-//! away again at height, and the sum is small. So only vapour moved by storms and by winds along the parallels counts here.
+//! away again at height, and the sum is small. So only vapour moved by storms and by winds along the parallels counts here, and the
+//! little that is left over counts as mixing of dry warmth.
 use super::climate::{co_albedo, radiates, KELVIN};
 use super::currents::Currents;
 use super::winds::{self, Belts};
@@ -17,6 +18,10 @@ use super::*;
 /// Dry warmth that storms mix, W/m^2 per degree over the planet's radius squared, for every 10^6 m^2/s by which they mix the air (water.rs).
 /// This, `LAYER`, `SEA` and `LAND` were fitted to today's Earth: the yearly means and swings of 41 places and the means by latitude (earth.rs).
 const MIX: f32 = 0.08;
+/// Mixing of dry warmth where no storms blow, m^2/s: air that rises in the tropics and sinks beyond carries warmth outwards at height. It
+/// carries no vapour that way, which hangs low and flows back with the trade winds, so vapour is mixed by storms alone. Were it mixed
+/// like this too, it would seep from the wet tropics into every desert.
+const TURNS: f32 = 1.0e6;
 /// Warmth of the layer of air that the prevailing winds move, W yr/m^2 per degree: 2.5 km deep.
 const LAYER: f32 = 0.08;
 /// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea, or a column of air with 1 m of soil. Under sea ice a metre melts
@@ -142,9 +147,12 @@ impl Ties {
                 let (a, b) = e.ends[i][k];
                 let flow = (through(b) - through(a)) * R_EARTH * MS / g.area[i];
                 // High ground holds back storms and what they carry, as in water.rs.
-                let storm = 0.5 * (storms[i] + storms[j]) * (-(under[i].top - under[j].top).abs() / water::CLIMB).exp();
-                let heat = MIX * storm * 1e-6 * e.tie[i][k];
-                let damp = LATENT * storm * 31.557 / (R_EARTH * R_EARTH) * e.tie[i][k];
+                let hold = (-(under[i].top - under[j].top).abs() / water::CLIMB).exp();
+                let storm = 0.5 * (storms[i] + storms[j]) * hold;
+                let heat = MIX * (hold * TURNS + storm) * 1e-6 * e.tie[i][k];
+                // Winds bring vapour from the cell they come from, as in water.rs. The mean of both cells would do only where storms mix well: elsewhere
+                // a damp place would cool its neighbours upwind, and the solver would hardly find an answer.
+                let damp = LATENT * (storm * 31.557 / (R_EARTH * R_EARTH) * e.tie[i][k] + 0.5 * flow.abs());
                 // Vapour follows the temperature within the step. Were it a step behind, hot planets would overshoot ever further.
                 let (wi, wj) = (under[i].vapour, under[j].vapour);
                 let carried = damp - 0.5 * LATENT * flow;
@@ -305,8 +313,16 @@ fn iterate<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], clo
     round
 }
 
-/// Mixing by storms in each cell where the air has these temperatures (C), m^2/s.
+/// Mixing by storms in each cell where the air has these temperatures (C), m^2/s. A storm is some 4000 km from one low to the next and feels only
+/// contrasts as wide as itself, not those of a single coast or mountain range: so take the slope of warmth averaged over `FEELS` km around.
 pub(super) fn storms(g: &Grid, warm: &[f32], spin: f32) -> Vec<f32> {
+    const FEELS: f32 = 1000.0;
+    // A round in which each cell takes half from its neighbours spreads things by half a cell.
+    let rounds = (2.0 * FEELS / g.dx).powi(2).round() as usize;
+    let mut warm = warm.to_vec();
+    for _ in 0..rounds {
+        warm = (0..g.n).map(|i| 0.5 * warm[i] + 0.5 * g.nb(i).iter().map(|&j| warm[j as usize]).sum::<f32>() / g.nb(i).len() as f32).collect();
+    }
     (0..g.n).map(|i| water::storms(g.grad(i, |j| warm[j]).len(), g.pos[i].y, spin)).collect()
 }
 
@@ -443,6 +459,20 @@ mod tests {
             Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
         }).collect()
     }
+    /// Storms feed on the contrast between warm and cold belts, not on that of a single island or bay.
+    #[test]
+    fn storms_feel_only_wide_contrasts() {
+        let g = Grid::new(4);
+        let belts: Vec<f32> = g.pos.iter().map(|p| 28.0 - 50.0 * p.y * p.y).collect();
+        let island = V3::from_lat_lon(45.0, 0.0);
+        let near = |p: V3, km: f32| (p - island).len() * R_EARTH < km;
+        let spot: Vec<f32> = (0..g.n).map(|i| belts[i] + if near(g.pos[i], 300.0) { 20.0 } else { 0.0 }).collect();
+        let (calm, now) = (storms(&g, &belts, 1.0), storms(&g, &spot, 1.0));
+        let most = |s: &[f32]| (0..g.n).filter(|&i| near(g.pos[i], 1500.0)).map(|i| s[i]).fold(0.0, f32::max);
+        assert!(most(&calm) > 1.0e6 && most(&now) < 1.6 * most(&calm), "storms mix by {} m^2/s around the island and {} without it", most(&now), most(&calm));
+        // Where it is equally warm everywhere, no storm blows and no vapour is mixed.
+        assert!(storms(&g, &vec![15.0; g.n], 1.0).iter().all(|&s| s < 1.0));
+    }
     /// What winds, storms and rain take from one place they must bring to another.
     #[test]
     fn heat_that_leaves_one_place_arrives_in_another() {
@@ -475,6 +505,26 @@ mod tests {
             assert!((from - t.here[i] * warm[i] + t.rest[i]).abs() < 0.05, "a wind along the parallels piles up heat");
         }
     }
+    /// Winds took vapour from both sides of an edge alike, which goes wrong where no storms mix it.
+    #[test]
+    fn vapour_brings_heat_only_from_upwind() {
+        let g = Grid::new(4);
+        let (e, damp) = (Edges::new(&g), patchwork(&g));
+        let dry: Vec<Under> = damp.iter().map(|u| Under { vapour: 0.0, ..*u }).collect();
+        let warm: Vec<f32> = g.pos.iter().map(|p| 28.0 - 50.0 * p.y * p.y + 10.0 * fbm(*p * 2.0, 9, 3)).collect();
+        let ties = |u: &[Under], s: &[f32]| Ties::new(&g, &e, &Belts::new(24.0, 14.0, 0.0), u, &warm, s, &Currents::default());
+        let calm = vec![0.0; g.n];
+        let (with, without) = (ties(&damp, &calm), ties(&dry, &calm));
+        let least = (0..g.n).flat_map(|i| (0..g.nb(i).len()).map(move |k| (i, k))).map(|(i, k)| with.near[i][k] - without.near[i][k]).fold(0.0, f32::min);
+        assert!(least > -1e-3, "a damp place cools its neighbour by {least} W/m^2 per degree");
+        for storms in [calm, storms(&g, &warm, 1.0)] {
+            let t = ties(&damp, &storms);
+            let mut x = vec![0.0; g.n];
+            let rounds = solve(&g, &t, &vec![2.0; g.n], &(0..g.n).map(|i| 2.0 * warm[i] + t.rest[i]).collect::<Vec<_>>(), &mut x, 1e-3);
+            eprintln!("solved in {rounds} rounds");
+            assert!(rounds < 150, "{rounds} rounds to solve it");
+        }
+    }
     /// Sunlight + heat from inside = heat radiated to space, once settled.
     #[test]
     fn a_settled_planet_gives_to_space_what_it_gets() {
@@ -482,12 +532,22 @@ mod tests {
         let (e, under) = (Edges::new(&g), patchwork(&g));
         for (solar, forcing, inner) in [(1.0, 0.0, 0.09), (0.75, 40.0, 0.2), (0.7, 0.0, 0.1), (0.0, 0.0, 0.1)] {
             let mut w = Warmth::new(&g);
-            for _ in 0..12 {
+            // Near the point where ice takes over a planet, it creeps: go on until no place changes any more, and that for two rounds.
+            let (mut still, mut rounds) = (0, 0);
+            while still < 2 && rounds < 100 {
+                let was = w.mean.clone();
                 w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, solar, forcing, inner, 50);
+                let most = w.mean.iter().zip(&was).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+                still = if most < 0.05 { still + 1 } else { 0 };
+                rounds += 1;
+                if rounds % 4 == 0 {
+                    eprintln!("    after {rounds}: {:+.3} W/m2, some place changed by {most:.2} C", w.books[0] + w.books[1] - w.books[2]);
+                }
             }
             let [light, inner, out] = w.books;
             let mean = w.bands::<48>(&g).0;
-            eprintln!("sun {solar}: {light:.2} + {inner:.2} in, {out:.2} W/m2 out, {mean:.1} C");
+            eprintln!("sun {solar}: {light:.2} + {inner:.2} in, {out:.2} W/m2 out, {mean:.1} C after {rounds} rounds");
+            assert!(still == 2, "never settles");
             assert!((light + inner - out).abs() < 0.02 + 1e-3 * out, "{light} + {inner} come in, {out} go out");
             assert!(w.mean.iter().all(|t| *t > -KELVIN), "colder than absolute zero");
         }

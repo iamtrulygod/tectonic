@@ -109,6 +109,29 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ## Water
 
+### What suited warmth watered every desert
+- **Seen:** real deserts got three times their rain, and only 6% of the land was as dry as 20% really is.
+- **Cause:** the air was mixed a little everywhere, storms or not. For warmth that was right, since the overturning of the tropical air carries it outwards at height. But vapour hangs low, where that same overturning blows
+  the other way. Two more errors hid behind it. Rain grew with the cube of the vapour, which rained out far too much in damp air. And storms felt the contrast of single coasts.
+- **Fix:** only storms mix vapour, and they feel contrasts as wide as themselves. Rain follows the form used by a published model, fitted to measurements. All three were needed: with the first alone 11% of the land was dry, with all of them 14%, and the planet kept its warmth.
+- **On the way:** vapour that is mixed less and storms that feel less also carry less heat to the poles. Ice spread and the planet cooled by 0.8 °C. `present_day_and_snowball_states` noticed, and the storms' reach was fitted again.
+- **Test:** `rain_falls_about_where_it_really_does` now also checks how much land is dry; `dry_air_keeps_its_vapour_and_damp_air_does_not`, `storms_feel_only_wide_contrasts`
+- **Lesson:** in dry land nearly all rain evaporates and falls again, so a small leak of vapour makes several times as much rain. Look at what comes in, not at how it falls.
+
+### The same vapour travelled by two rules
+- **Seen:** the timing of the change above. A step took 10% longer, and the solver for warmth needed 175 rounds a step instead of 73 and at times gave up.
+- **Cause:** the water cycle takes vapour from the cell the wind comes from. The heat that this vapour holds was taken from both sides of an edge alike. That is only sound where mixing outweighs the wind over one cell.
+  The even mixing had always seen to that. Without it, in the calm of the tropics, a damp place cooled its neighbours upwind.
+- **Fix:** heat in vapour travels exactly as the vapour does. The solver needs 84 rounds, and deserts came out drier still: 16% of the land instead of 14%.
+- **Test:** `vapour_brings_heat_only_from_upwind`
+- **Lesson:** a term that was put in for one reason may hold up something else. Measure the time as well as the scores: a solver that suddenly works harder is telling you something.
+
+### A copy of a formula with one power too many
+- **Seen:** a script that fed our rain law with measured vapour said that the law was right for deserts and gave the Amazon 6.1 m a year. Both were wrong.
+- **Cause:** the script had its own copy of the formula, and in it rain grew with the fourth power of the vapour instead of the third.
+- **Fix:** the copy was fed with the model's own vapour and compared with the model's own rain, and then corrected. The law gave deserts twice their rain and the Amazon 5.1 m.
+- **Lesson:** before a copy of a formula judges the original, it must reproduce it.
+
 ### The deserts went, and every test approved
 - **Seen:** the results of two versions side by side: 24% of the land was dry before, 3% after, while every score of the rain had improved.
 - **Cause:** the scores were the error and the likeness of the pattern. Where the model puts rain in some wrong places, the smallest error belongs to rain that varies *less* than it should, so each constant fitted to

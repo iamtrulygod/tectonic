@@ -1,7 +1,7 @@
 //! The water cycle: evaporation from sea, land and lakes, carried by winds until it rains out.
 //!
 //! The vapour held above each cell, W, is in balance between transport by the mean winds and
-//! storms, evaporation and rain:  div(v W - D grad W) = E - P.  Rain grows steeply as the air nears
+//! storms, evaporation and rain:  div(v W - D grad W) = E - P.  Hardly any rain falls from dry air, and the more the nearer it is to
 //! saturation, so moist air climbing a mountain loses its water and the far side stays dry. It also grows where winds
 //! run together and where storms lift the air. Most vapour hangs low, so high ground gets only what is carried over its height. Every
 //! cubic kilometre that falls has evaporated somewhere, and what land does not evaporate runs off.
@@ -10,10 +10,8 @@ use super::*;
 
 /// 1 m/s in km/yr.
 const MS: f32 = 31557.0;
-/// Mixing by weather where there is no contrast between warm and cold air to feed storms, m^2/s.
-const EDDY: f32 = 1.0e6;
-/// How far storms carry air before it mixes, km: about their own size.
-const STIR: f32 = 800.0;
+/// How far storms carry air before it mixes, km: about their own size. Fitted with `MIX` (heat.rs) to the Earth's temperatures by latitude.
+const STIR: f32 = 850.0;
 /// Mixing by storms, m^2/s, where warmth changes by `slope` C/km. Storms feed on that contrast: they grow at 0.31 g / (N T) times the slope
 /// (Eady 1949), about once a day and a half at 50 degrees, and mix as far as they reach. They are N H / f wide, some 1000 km halfway to the poles and more
 /// where the spin is felt less, and cannot feed on contrasts that are no wider than themselves. `y` is the sine of latitude.
@@ -21,17 +19,20 @@ pub(super) fn storms(slope: f32, y: f32, spin: f32) -> f32 {
     const WIDE: f32 = 2000.0;
     let growth = 0.31 * 9.8 / (0.01 * 280.0) * slope * 1e-3;
     let size = 685.0 / (spin * y.abs()).max(1e-3);
-    EDDY + growth * (STIR * 1e3).powi(2) / (1.0 + (size / WIDE).powi(2))
+    growth * (STIR * 1e3).powi(2) / (1.0 + (size / WIDE).powi(2))
 }
-/// Share of the vapour that rains out in a year from air at 70% saturation: as such, for every 1/day by which low winds run together (the air
-/// must rise) and for every 10^6 m^2/s of mixing by storms (their fronts lift it). The rain grows with the third power of the vapour. All that was fitted
-/// to the mean rain of places on Earth whose air is equally moist: fitted place by place, errors in the vapour make the law far too flat.
-const RAINOUT: f32 = 30.6;
-const LIFT: f32 = 186.0;
-const FRONTS: f32 = 7.1;
-const FULL: f32 = 0.7;
+/// How many times a year all vapour would rain out: `DAMP` in saturated air and less in proportion to its humidity, `LIFT` more for every 1/day by
+/// which low winds run together (the air must rise), `FRONTS` more for every 10^6 m^2/s of mixing by storms (their fronts lift it), and `DRY` less, as
+/// clouds do not form or their drops dry up on the way. The form is that of Stassen, Dommenget & Loveday (2019). The numbers were fitted to
+/// the Earth's measured rain, given the measured vapour, warmth and winds of every place in both halves of the year.
+const DAMP: f32 = 110.0;
+const LIFT: f32 = 82.0;
+const FRONTS: f32 = 5.4;
+const DRY: f32 = 40.0;
+/// Some rain falls from air that is too dry on average: weather varies, by about this much in the same measure.
+const VARIES: f32 = 8.0;
 /// Evaporation from the sea: share of the missing vapour that a wind of 1 m/s supplies in a year. Gusts blow even where the mean wind is nil, m/s, and
-/// more with storms, m/s for every 10^6 m^2/s. Fitted to the Earth's seas, as are the three above, but `SWEEP` came out at 6.6 there and stands
+/// more with storms, m/s for every 10^6 m^2/s. Fitted to the Earth's seas, but `SWEEP` came out at 6.6 there and stands
 /// higher for as much rain as really falls.
 const SWEEP: f32 = 8.0;
 const GUSTS: f32 = 7.7;
@@ -40,12 +41,9 @@ const SQUALLS: f32 = 2.6;
 /// storms lift some of the low air. Tuned to rain on Earth's highlands, see `earth.rs`.
 pub(super) const CLIMB: f32 = 5.0;
 
-fn fed(storms: f32) -> f32 {
-    (storms - EDDY).max(0.0) * 1e-6
-}
 /// Speed of a mean wind with its gusts, m/s, where storms mix by `storms` m^2/s.
 pub(super) fn gust(wind: V3, storms: f32) -> f32 {
-    wind.len().hypot(GUSTS + SQUALLS * fed(storms))
+    wind.len().hypot(GUSTS + SQUALLS * storms * 1e-6)
 }
 /// Evaporation from a wet surface, m/yr, with the temperature dependence of Turc (1954). Warmth
 /// varies with sunlight from place to place, but a warmer planet evaporates only ~2.5% more per
@@ -67,6 +65,16 @@ pub(super) fn drying(damp: f32, wind: f32) -> f32 {
 fn capacity(temp: f32) -> f32 {
     0.065 * (0.062 * (temp.min(45.0) - 27.0)).exp()
 }
+/// Rain from a column of `w` m of vapour that could hold `full`, m/yr, and how fast it grows with `w`. For `wring` see `Air`.
+fn pours(w: f32, full: f32, wring: f32) -> (f32, f32) {
+    // On a frozen world the air holds next to nothing, and this would grow past all numbers.
+    let damp = DAMP * (w / full).min(10.0);
+    let x = damp + wring;
+    let root = (x * x + VARIES * VARIES).sqrt();
+    // It never quite stops: x where x is large, next to nothing where it is far below 0.
+    let rate = 0.5 * (x + root);
+    (rate * w, rate + 0.5 * damp * (1.0 + x / root))
+}
 /// Share of rain that evaporates where it falls (Zhang et al. 2001). `w` is how much soil water
 /// plants can reach: about 2 for forest, 0.5 for grass, 0.1 for bare ground.
 pub(super) fn evaporated_share(rain: f32, demand: f32, w: f32) -> f32 {
@@ -81,7 +89,7 @@ pub struct Air {
     /// Vapour received from each neighbour per unit held there, 1/yr.
     into: Vec<[f32; 6]>,
     out: Vec<f32>,
-    /// Share of the vapour that rains out in a year at 70% saturation.
+    /// How many times a year all vapour would rain out, but for the part that grows with its humidity. Below 0 where the air sinks.
     wring: Vec<f32>,
     /// Wind with its gusts, m/s.
     gust: Vec<f32>,
@@ -118,8 +126,8 @@ impl Air {
         let wring = cells()
             .map(|i| {
                 let leaves: f32 = g.nb(i).iter().enumerate().map(|(k, &j)| g.elen[i][k] * ((wind[i] + wind[j as usize]) * 0.5).dot((g.pos[j as usize] - g.pos[i]).norm())).sum();
-                // 1 m/s is 86.4 km a day. Even in sinking air some rain falls.
-                (RAINOUT - LIFT * 86.4 * leaves / g.area[i] + FRONTS * fed(storms[i])).max(0.1 * RAINOUT)
+                // 1 m/s is 86.4 km a day.
+                FRONTS * storms[i] * 1e-6 - LIFT * 86.4 * leaves / g.area[i] - DRY
             })
             .collect();
         let gust = cells().map(|i| self::gust(wind[i], storms[i])).collect();
@@ -171,22 +179,16 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
             // Sunlight must supply the heat, so a warmer planet evaporates only ~2.5% more per degree, like `demand`.
             let need = if s.sea { SWEEP * air.gust[i] * capacity(s.temp - 0.6 * (gmst - 14.0)) * (1.0 - 0.9 * s.ice) } else { demand(s.temp, gmst) * (1.0 - 0.6 * s.ice) };
             let full = capacity(s.air);
-            (need, full, air.wring[i] / (FULL * full))
+            (need, full, air.wring[i])
         })
         .collect();
-    // Rain from `w` of vapour, m/yr, and how fast it grows with it. Air cannot hold more than it can hold, so near saturation it rains all the harder.
-    let pours = |(_, full, rate): (f32, f32, f32), w: f32| {
-        // On a frozen world the air holds next to nothing, and this would grow past all numbers.
-        let (k, q) = (w / (FULL * full), (w / full).min(10.0).powi(6));
-        (rate * w * w * (k + q), rate * w * (3.0 * k + 8.0 * q))
-    };
     let mut next = vapour.clone();
     for _ in 0..sweeps {
         let w = &*vapour;
         next.par_iter_mut().with_min_len(1024).enumerate().for_each(|(i, x)| {
-            let (need, full, _) = cell[i];
+            let (need, full, wring) = cell[i];
             let from: f32 = g.nb(i).iter().zip(&air.into[i]).map(|(&j, a)| a * w[j as usize]).sum();
-            let (r, more) = pours(cell[i], w[i]);
+            let (r, more) = pours(w[i], full, wring);
             // Newton step on the rain, implicit in this cell. Evaporation from the sea falls to nothing as the air saturates.
             *x = if ground[i].sea {
                 (from + need + more * w[i] - r) / (air.out[i] + need / full + more)
@@ -198,7 +200,7 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
         std::mem::swap(vapour, &mut next);
     }
     let budget = |w: &[f32]| {
-        let rain: Vec<f32> = (0..g.n).map(|i| pours(cell[i], w[i]).0).collect();
+        let rain: Vec<f32> = (0..g.n).map(|i| pours(w[i], cell[i].1, cell[i].2).0).collect();
         let share: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { 0.0 } else { ground[i].share(rain[i], cell[i].0) }).collect();
         let open: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { (cell[i].0 * (1.0 - w[i] / cell[i].1)).max(0.0) } else { ground[i].lakes }).collect();
         let (mut up, mut down) = (0f64, 0f64);
@@ -208,7 +210,7 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
         }
         ((up / down.max(1e-9)).clamp(0.2, 5.0) as f32, rain, share, open)
     };
-    // The total in the air settles slowest, so set it right directly. Rain grows with its cube or faster.
+    // The total in the air settles slowest, so set it right directly. Rain grows with about its cube.
     let off = budget(vapour).0.powf(0.25);
     vapour.iter_mut().for_each(|w| *w *= off);
     let (closure, mut rain, share, open) = budget(vapour);
@@ -233,6 +235,24 @@ mod tests {
                 Ground { temp, air: temp, sea: z.is_none(), ice: 0.0, reach: 1.0, lakes: 0.0, other: None }
             })
             .collect()
+    }
+    #[test]
+    fn dry_air_keeps_its_vapour_and_damp_air_does_not() {
+        // Humidity, how fast low winds run together (1/day), mixing by storms (10^6 m^2/s) and how often a year all vapour rained out, as measured
+        // (NCEP/NCAR and GPCP): the Sahara, the storm belts at sea and the Amazon.
+        for (damp, meets, storms, really) in [(0.29, -0.04, 1.93, 5.1), (0.74, 0.01, 3.26, 70.7), (0.81, 0.133, 0.23, 53.3)] {
+            let w = 0.02 * damp;
+            let often = pours(w, 0.02, FRONTS * storms + LIFT * meets - DRY).0 / w;
+            assert!((often / really).ln().abs() < 1.5f32.ln(), "all vapour rains out {often} times a year, really {really}");
+        }
+        // The solver steps along the slope of the law, so that must be right, also far below zero.
+        for wring in [-300.0, -60.0, -20.0, 30.0] {
+            for w in [0.0005, 0.004, 0.01, 0.025] {
+                let slope = (pours(w * 1.01, 0.02, wring).0 - pours(w * 0.99, 0.02, wring).0) / (0.02 * w);
+                let (rain, said) = pours(w, 0.02, wring);
+                assert!(rain >= 0.0 && (said - slope).abs() < 0.02 * slope.abs() + 0.01, "{said} instead of {slope} at {w}, {wring}");
+            }
+        }
     }
     /// Storms on a planet that is as much colder towards the poles as the Earth.
     fn earthly(g: &Grid) -> Vec<f32> {

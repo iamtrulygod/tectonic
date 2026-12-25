@@ -29,6 +29,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Coasts as ragged on fine cells as on coarse ones, and volcanoes behind the trench | 180 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | A fantasy map at any moment, true to the land, and a regional map | 182 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | A satellite view that gets finer as one zooms in | 185 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
+| Only storms carry vapour, and dry air keeps it | 188 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 
 ## Whole histories
 
@@ -51,6 +52,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Coasts as ragged on fine cells as on coarse ones, and volcanoes behind the trench | 14.2 | 446 | 7 | 28 | 1.03 | 0.83 | 10 | 28 | 70 | 92 |
 | A fantasy map at any moment, true to the land, and a regional map | – | – | – | – | – | – | – | – | – | – |
 | A satellite view that gets finer as one zooms in | – | – | – | – | – | – | – | – | – | – |
+| Only storms carry vapour, and dry air keeps it | 13.8 | 400 | 7 | 33 | 1.15 | 0.73 | 15 | 36 | 54 | 95 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -96,6 +98,15 @@ With the finer finish the same four planets end with 19–22% sand in what river
 **Volcanoes behind the trench** is the only change to the physics here; coasts are for the eye. Most averages hardly moved. The land stands 639 m high on average, where it was 485 (800 on Earth). Some of that may be chance:
 single planets range from 467 to 798 m, and earlier sets of four with nearly the same rules lay 80 m apart. Erosion, 55 to 85 m per million years on single planets, is a tenth higher and no closer to the Earth.
 
+**Only storms carry vapour** dries the real deserts instead of the land in general: land gets nearly as much rain as before (0.77 m, was 0.80), but the land under 0.25 m went from 6 to 16%, and the part of it that is really dry from
+5.7 to 10.1% of the land. Places that really get under 0.25 m now get 0.30 m on average (0.37 before, really 0.12), the Sahara 0.17 m (0.27, really 0.06). The Amazon, 2.5 m, stays near its real 2.4.
+Steps back: at sea the pattern fell from 0.51 to 0.47. The Congo gets 2.4 m (2.0 before, really 1.7), Delhi 0.23 m (0.50, really 0.75) and Mumbai 0.27 m (0.44, really 1.4). Storms now carry less heat with their vapour, so Western Europe
+and the sea north of Norway are about 1 °C colder. The warm eastern coasts of America and China still get a third of their rain or less.
+On the four planets dry land went from 10 to 15%, 8 to 21% on single ones. They have more crust, 1.15 times today's instead of 1.03: less rain wears off less rock, 54 m per million years, where the Earth has 50. Some of that is chance, as earlier sets of
+four had 1.03 to 1.09.
+
+The change costs 4% computing time (processor time for the same 40 million years of eight planets, old and new side by side). It was some 10% until the heat in vapour also came from the cell the wind comes from. That also raised dry land from 14 to 16%.
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
@@ -108,6 +119,9 @@ Run by hand, because each takes from a minute to hours.
 | Rivers dig a volume of ground, and old sand rots | Whole history on 240 km cells ends near the Earth | Pass: all 33 quantities in range |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 33 quantities in range |
 | A satellite view that gets finer as one zooms in | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range, now with the share of sand that is not quartz |
+| Only storms carry vapour, and dry air keeps it | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| | Which climates tip over | Pass |
+| | What each kind of land does | Pass |
 
 **Planets can be saved** changes no physics. An opened planet goes on bit for bit as if it had never been closed. A planet on 240 km cells with a finer finish (802 pictures
 and 40 full states) makes a file of 429 MB that opens in 5.6 s.
