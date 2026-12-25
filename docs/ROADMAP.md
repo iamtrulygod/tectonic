@@ -157,6 +157,18 @@ Left out on purpose:
 - **Tidal heat inside the planet.** It is tiny today next to the 46 TW that the Earth loses (†).
 - **The birth of the Moon.** It came about 4.5 billion years ago (†), and the history here starts 4 billion years ago.
 
+## Far off: editing a planet by hand
+
+An asteroid can be dropped on any place already, and the **Planet** tab changes heat, water, slab pull, erosion, sunlight, life and more, for a whole new planet or from the moment on
+screen onward. This would build on both.
+
+- **Shape a place.** Raise or lower land with a brush, or make a region warmer, colder, wetter or drier, and watch the history go on from there.
+- **More values to tweak**, among them some that are fixed in the code today. Each needs limits within which the model still works.
+- **Honest books.** Rock, water and heat that a hand adds or takes away come from nowhere. They have to be counted as such, so that the checks on mass and heat still hold for
+  all the rest.
+- **To settle:** whether land that was raised stays up. Without thicker crust below it, it would sink back, so a brush should add crust and not only height. In the same way a warmer
+  region needs a cause that lasts, or its warmth is gone within one step.
+
 ## Last: a map of rocks and ores
 
 A new map for people who build worlds, also from World Orogen. It keeps a record of what happened to each piece of crust, and works out from that which rock lies at the
