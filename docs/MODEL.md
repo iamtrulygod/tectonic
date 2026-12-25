@@ -801,8 +801,8 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Land is too low**, by about a quarter, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
   sediment and shelves, not for height.
-- **Seafloor** gets too old, 82–85 million years on average against 64, because old patches linger. It forms at the right speed, 3.1–4.0 km² a year against 3.4.
-- **Plates** number 20–27. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read.
+- **Seafloor** gets too old, 89–106 million years on average against 64, because old patches linger beside quiet coasts: 13–16% is older than 180 million years, which on Earth is next to none. It forms at the right speed, 3.1–4.0 km² a year against 3.4.
+- **Plates** number 20–27. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. 11–13 plates cover more than 2% of the surface each, against 11 on Earth (†): the missing ones are small.
 
 ## Limits
 

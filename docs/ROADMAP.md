@@ -2,10 +2,27 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: more plates, younger sea floor
+## Next: younger sea floor, livelier trenches
 
-The model has 20–27 plates where the most detailed count for the Earth has 52, and its sea floor is 82–106 million years old on
-average instead of 64 (see [what does not match](MODEL.md#how-close-does-it-get)). The two may have one cause, which is being measured.
+Four planets (seeds 1–4, 240 km cells, without the finer finish) were measured every 10 million years over their last 500 million:
+
+| | Earth | Model |
+|---|---|---|
+| Mean age of the sea floor, Myr | 64 | 93–103 |
+| Sea floor older than 180 Myr, % | [next to none](https://www-udc.ig.utexas.edu/external/becker/preprints/bcbm08.pdf) | 13–16 |
+| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 58–65 |
+| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 3.5–5.7 |
+| Plates that cover more than 2% of the surface | 11 † | 11–13 |
+
+Without the floor older than 180 million years the mean would be about 60, so that old floor is the whole fault. More than half of the floor older than 140
+million years lies within 1000 km of a continent on its own plate. The large plates are right in number; those that are missing are small.
+
+1. **Trenches that spread along quiet coasts.** Here a trench can only lengthen along an edge between two plates. On Earth it may also tear its way
+   into the neighbouring quiet coast, if that is weak and the slab beside it pulls hard
+   ([Zhou and others 2020](https://doi.org/10.1126/sciadv.aaz1048); only an excerpt was read). To test: is the old floor gone, and do quiet coasts still last as long as they should?
+2. **Trenches that fall back, and seas that open behind them**, as behind Japan and the Marianas. Here a trench is the rim of the upper plate and goes only where
+   that plate goes. This would also give more small plates.
+
 
 ## Later: better rivers and coastlines, learned from others
 
