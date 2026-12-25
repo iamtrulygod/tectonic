@@ -72,7 +72,8 @@ their terms do not fit the Apache licence of this one.
 
 A new map for people who build worlds, also from World Orogen. It keeps a record of what happened to each piece of crust, and works out from that which rock lies at the
 surface and where copper, iron, coal and salt would be found. Much of what it needs is here already: the age of the crust, when mountains were last built, volcanoes,
-sand and the coal of swamps. Missing are a record of old shallow and salty seas, and how deep the rock at the surface once lay. The physics would stay as it is.
+and sand. Coal is worked out for each place too, but only the sum for the planet is kept. Missing are a record of where it was laid down, of old shallow and salty seas,
+and of how deep the rock at the surface once lay. The physics would stay as it is.
 
 ## Later: a more lifelike sea floor
 
