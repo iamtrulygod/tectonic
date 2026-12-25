@@ -37,6 +37,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | The tallest mountains of the fantasy map are the highest, and mostly the snowy ones | 199 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Ground colours that follow climate, rock, sand and wind instead of biomes | 200 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | The climate of all land is held against the real one: 60% in the right one of 7 kinds, 43% of 13 zones | 201 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
+| Cold water sinks in both hemispheres; salt tried and left out | 202 pass | 4.1 | 3.2 | 0.54 / 0.59 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 ## Whole histories
 

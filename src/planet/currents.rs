@@ -6,12 +6,13 @@
 //!   western coast, because spin changes with latitude (Stommel 1948). One equation for the stream of water, solved as heat.rs solves warmth.
 //! - Skimming. Wind drags the top of the sea along, turned aside by the spin (Ekman 1905). Trade winds so drive warm water away from the
 //!   equator and from eastern coasts, and cool water wells up there.
-//! - Overturning. Water sinks where seas are coldest. Surface water flows in from all connected seas, and cold water returns below. A slope of
+//! - Overturning. Water sinks where the seas of each hemisphere are coldest. Surface water flows in from all connected seas, and cold water returns below. A slope of
 //!   the sea's surface can only push water towards a pole along a coast, as the spin turns it aside elsewhere. So where the sea goes all the way round the
 //!   planet none gets across, and what lies beyond stays cold, as Antarctica has since Drake Passage opened (Toggweiler & Samuels 1995).
 //!
 //! No water crosses a coast. What a current takes from one cell it brings to the next, so heat is conserved to the last digit.
-//! Left out: currents that circle a whole continent, as around Antarctica, and salt, which also makes water sink.
+//! Left out: currents that circle a whole continent, as around Antarctica, which carry hardly any heat across the parallels, and salt. A budget of salt
+//! was tried (MODEL.md): it only sends water down in the right ocean if the rain on every ocean is right.
 use super::heat::{self, Edges, Ties};
 use super::*;
 use std::f32::consts::PI;
@@ -27,9 +28,11 @@ const RUB: f32 = 6e-6;
 const CLING: f32 = 1e-5;
 /// Share of the heat at the surface that a gyre carries, as it reaches deep into colder water.
 const GYRE: f32 = 0.4;
-/// Water that overturns when the seas are as much warmer than the places where it sinks as today, 10^6 m^3/s.
-const DEEP: f32 = 50.0;
-/// Water sinks where the sea is less than this much warmer than the coldest, C.
+/// Water that overturns when the seas are as much warmer than the places where it sinks as today, 10^6 m^3/s: some 18 sink in the North Atlantic and
+/// 20 around Antarctica (Lumpkin & Speer 2007, from papers that cite them).
+const DEEP: f32 = 40.0;
+/// Water sinks where the sea is less than this much warmer than the coldest of its hemisphere, and a hemisphere whose sea is this much warmer than the
+/// other's sinks nothing, C.
 const SINKS: f32 = 4.0;
 /// Distance over which water wells up again, km: nearly all over the seas.
 const REACH: f32 = 12000.0;
@@ -117,14 +120,21 @@ impl Currents {
         }
         self.below[0] = sum / all;
 
-        // Overturning.
-        let mut cold: Vec<(f32, f32)> = (0..g.n).filter(|&i| sea[i]).map(|i| (liquid(warm[i]), g.area[i])).collect();
-        cold.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let area = cold.iter().map(|c| c.1).sum::<f32>().max(1e-9);
-        let mean = cold.iter().map(|c| c.0 * c.1).sum::<f32>() / area;
-        let mut seen = 0.0;
-        let coldest = cold.iter().find(|c| { seen += c.1; seen > 0.02 * area }).map_or(0.0, |c| c.0);
-        let weight: Vec<f32> = (0..g.n).map(|i| if sea[i] { g.area[i] * (coldest + SINKS - liquid(warm[i])).max(0.0) } else { 0.0 }).collect();
+        // Overturning. Each hemisphere sends down its own coldest water, and the one with the colder sea more of it. How large its cold sea is does not
+        // matter: a wide one needs only sink more slowly. (Shared out by area, 70% sank around Antarctica, and the Atlantic carried half the heat it should.)
+        let sum = |v: &dyn Fn(usize) -> f32| (0..g.n).filter(|&i| sea[i]).map(|i| g.area[i] * v(i)).sum::<f32>();
+        let mean = sum(&|i| liquid(warm[i])) / sum(&|_| 1.0).max(1e-9);
+        let half = |i: usize| (g.pos[i].y > 0.0) as usize;
+        let coldest = [0, 1].map(|h| {
+            let mut cold: Vec<(f32, f32)> = (0..g.n).filter(|&i| sea[i] && half(i) == h).map(|i| (liquid(warm[i]), g.area[i])).collect();
+            cold.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (area, mut seen) = (cold.iter().map(|c| c.1).sum::<f32>(), 0.0);
+            cold.iter().find(|c| { seen += c.1; seen > 0.02 * area }).map_or(f32::INFINITY, |c| c.0)
+        });
+        let mut weight: Vec<f32> = (0..g.n).map(|i| if sea[i] { g.area[i] * (coldest[half(i)] + SINKS - liquid(warm[i])).max(0.0) } else { 0.0 }).collect();
+        let share = coldest.map(|c| (coldest[0].min(coldest[1]) + SINKS - c).max(0.0));
+        let whole = [0, 1].map(|h| (0..g.n).filter(|&i| half(i) == h).map(|i| weight[i]).sum::<f32>().max(1e-9));
+        weight.iter_mut().enumerate().for_each(|(i, w)| *w *= share[half(i)] / whole[half(i)]);
         let all = weight.iter().sum::<f32>().max(1e-9);
         for i in 0..g.n {
             self.sinks[i] = if sea[i] { 0.5 * (self.sinks[i] + weight[i] / all) } else { 0.0 };
@@ -293,6 +303,24 @@ mod tests {
         };
         let (middle, sides) = (gain(0.0, 6.0), gain(12.0, 40.0));
         assert!(middle < -15.0 && sides > 1.0, "currents bring {middle} W/m2 to the equator and {sides} beyond");
+    }
+    /// A wide cold sea does not take the sinking water away from a narrow one at the other pole, but a warm one gets none.
+    #[test]
+    fn water_sinks_in_the_cold_of_both_hemispheres() {
+        let g = Grid::new(4);
+        let e = Edges::new(&g);
+        let land: Vec<f32> = g.pos.iter().map(|&p| { let (lat, lon) = at(p); (lat > 40.0 && !(-120.0..0.0).contains(&lon)) as u8 as f32 }).collect();
+        let north = |north_pole: f32| {
+            let warm: Vec<f32> = g.pos.iter().map(|p| 28.0 - (28.0 - if p.y > 0.0 { north_pole } else { -6.0 }) * p.y * p.y).collect();
+            let mut c = Currents::default();
+            for _ in 0..12 {
+                c.follow(&g, &e, &vec![V3::ZERO; g.n], &warm, &land, 1.0);
+            }
+            assert!((c.sinks.iter().sum::<f32>() - 1.0).abs() < 1e-4);
+            (0..g.n).filter(|&i| g.pos[i].y > 0.0).map(|i| c.sinks[i]).sum::<f32>()
+        };
+        let (cold, mild, warm) = (north(-6.0), north(-2.0), north(8.0));
+        assert!((cold - 0.5).abs() < 0.05 && (0.02..0.45).contains(&mild) && warm < 1e-3, "{cold}, {mild} and {warm} of the water sink in the north");
     }
     /// Seas that run all the way round keep warm water from the pole, and a bridge of land lets it through.
     #[test]

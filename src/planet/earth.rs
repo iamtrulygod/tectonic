@@ -430,7 +430,7 @@ mod tests {
         }
         let heat = heat.sqrt();
         eprintln!("ocean heat: RMS error {heat:.2} PW");
-        assert!(heat < 0.45, "the sea carries heat {heat} PW off what was measured");
+        assert!(heat < 0.36, "the sea carries heat {heat} PW off what was measured");
         let area = |f: &dyn Fn(usize) -> bool, v: &dyn Fn(usize) -> f32| {
             let on = || (0..s.g.n).filter(|&i| f(i));
             on().map(|i| v(i) * s.g.area[i]).sum::<f32>() / on().map(|i| s.g.area[i]).sum::<f32>()
@@ -458,7 +458,7 @@ mod tests {
         eprintln!("by latitude: {}", belts.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join(" "));
         let belt = (belts.iter().zip(BELTS).map(|(a, b)| (a - b).powi(2)).sum::<f32>() / 12.0).sqrt();
         eprintln!("by latitude: RMS error {belt:.1} C");
-        assert!(mean < 4.4 && sum[0].abs() < 1.5, "yearly means are {mean} C off (RMS)");
+        assert!(mean < 4.25 && sum[0].abs() < 1.5, "yearly means are {mean} C off (RMS)");
         assert!(swing < 3.5 && sum[2].abs() < 1.6, "swings are {swing} C off (RMS)");
         assert!(sum[5].sqrt().exp() < 2.1 && sum[7].sqrt() < 0.57 && (0.7..1.4).contains(&sum[4].exp()), "rain is off by a factor of {} or {} m a year (RMS), and x{} on the whole", sum[5].sqrt().exp(), sum[7].sqrt(), sum[4].exp());
         assert!(belt < 3.4 && (13.0..16.0).contains(&globe), "belts are {belt} C off (RMS), the planet has {globe} C");

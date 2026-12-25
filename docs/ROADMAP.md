@@ -48,8 +48,9 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
 
 **First**, because they aim at faults that have been measured:
 
-1. **Ocean currents: [cGENIE](https://github.com/derpycode/cgenie.muffin)** (MIT). A simple and fast ocean with salt, and with currents that can run all the way around a
-   continent. Both are missing here, which may be part of why Antarctica is 10 °C too warm and the sea north of Norway 11 °C too cold on the map of the Earth.
+1. **Ocean currents: [cGENIE](https://github.com/derpycode/cgenie.muffin)** (MIT). Done, as far as it helps. A budget of salt made the heat that the seas carry clearly worse (see
+   [MODEL.md](MODEL.md#ocean-currents)), since the rain over the oceans is not good enough for it. What came out of the comparison: each hemisphere sinks its own cold water, which brought
+   Europe a degree closer to the truth.
 2. **Climate: [CLIMBER-X](https://github.com/cxesmc/climber-x)** (GPL). Works out how mountains and warm or cold ground bend the winds into lasting highs and lows, and runs
    [about 10,000 years a day](https://gmd.copernicus.org/articles/15/5905/2022/). An attempt at the highs and lows of the tropics did not help here. To test: do India and the
    warm eastern coasts, now too dry, get more rain?

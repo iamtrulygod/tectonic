@@ -210,12 +210,12 @@ errors either way do not cancel. In a trial that made every other place 5 °C wa
 
 | RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and storms (now) |
 |---|---|---|---|
-| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.4 °C |
+| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.1 °C |
 | Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C |
-| Mean by latitude | 8.3 °C | 3.4 °C | 3.3 °C |
+| Mean by latitude | 8.3 °C | 3.4 °C | 3.2 °C |
 
 The planet as a whole comes out at 14.4 °C (14.2 in the reanalysis). The gain from the currents is around the North Atlantic: Western Europe rose from 3.0 to 4.8 °C (really 9.3) and the sea north of Norway from
-−15.7 to −6.7 (really 3.3). Since vapour is mixed by storms alone, less heat goes north with it, and both are about 1 °C colder again. Most of what is left by latitude is Antarctica, which is some 10 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
+−15.7 to −6.7 (really 3.3). Since vapour is mixed by storms alone, less heat goes north with it, and both became about 1 °C colder again. Cold water that sinks in both hemispheres brought that degree back: London has 5.9 °C (really 10.4), Bergen 0.7 (7.4) and the North Atlantic 5.0 (8.1). Most of what is left by latitude is Antarctica, which is some 10 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
 Left out: the heat that ice takes to melt and gives back as it freezes, and the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
 Rivers report what their lakes evaporate one step late.
 
@@ -226,7 +226,7 @@ Three kinds of flow (`currents.rs`), all driven by winds and temperatures that t
 - **Gyres.** Wind sets whole basins circling. The water returns along the western coast in a swift, narrow current, because the planet's spin is felt more towards the poles (Stommel 1948 †). In the model
   that current is 300 km wide, as narrow as its grid can show; real ones are about 100.
 - **Skimming.** Wind drags the top of the sea along and the spin turns it aside (Ekman 1905 †). Trade winds so part the water along the equator, and cold water wells up there.
-- **Overturning.** Water sinks where seas are coldest, warm water flows in to replace it, and it wells up again over all seas. Where the sea goes all the way round the planet,
+- **Overturning.** Water sinks where the seas of each hemisphere are coldest, warm water flows in to replace it, and it wells up again over all seas. The hemisphere with the colder sea sinks more, however wide that sea is. Where the sea goes all the way round the planet,
   hardly any gets across, since a slope of the sea's surface can push water towards a pole only along a coast. This is
   [what Drake Passage does](https://wind.mit.edu/~jscott/AMOC/toggweiler_samuels_95.pdf) for Antarctica (Toggweiler & Samuels 1995, known from excerpts).
 
@@ -236,12 +236,18 @@ No water crosses a coast, and what a current takes from one cell it brings to th
 | | 30° S | 19° S | 14.5° N | 24° N | 47° N | 55° N |
 |---|---|---|---|---|---|---|
 | All seas, measured | −0.6 | −0.8 | 1.8 | 1.83 | 0.6 | 0.3 |
-| All seas, model | −0.38 | −0.42 | 1.76 | 1.18 | 0.70 | 0.42 |
+| All seas, model | −0.44 | −0.36 | 2.07 | 1.48 | 0.85 | 0.54 |
 | Atlantic, measured | 0.35 | 0.8 | 1.22 | 1.3 | 0.6 | 0.28 |
-| Atlantic, model | 0.26 | 0.25 | 0.73 | 0.61 | 0.35 | 0.24 |
+| Atlantic, model | 0.26 | 0.31 | 0.89 | 0.76 | 0.45 | 0.32 |
 
-The RMS error is 0.37 PW; without currents it would be 1.0. The Atlantic carries only about half of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. Two strengths were **fitted** to this: how deep gyres reach and how much water overturns. Left out are salt, which also makes water sink,
-and currents that circle a whole continent, as around Antarctica.
+The RMS error is 0.32 PW; without currents it would be 1.0. The Atlantic carries about two thirds of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. How deep gyres reach was **fitted** to this.
+How much water overturns, 40 million m³/s, is about what is measured: some 18 sink in the North Atlantic and 20 around Antarctica (Lumpkin & Speer 2007, as [two](https://par.nsf.gov/servlets/purl/10523465)
+[papers](https://floats.pmel.noaa.gov/sites/default/files/atoms/files/gcj_4e.pdf) that cite them have it). Before, the sinking water was shared out by the area of cold sea, so that 70% sank in the south, and the error was 0.37 PW.
+
+**Tried and left out: salt.** It makes water sink too, and is the reason why the North Atlantic overturns and the North Pacific does not. A budget of salt on the map of the Earth (rain and rivers thin the sea, evaporation leaves salt behind,
+currents and eddies carry it) sent 87–98% of the water down in the south and raised the error to 0.74–0.83 PW, with every one of 18 settings and also when each ocean got its real sum of fresh water. Around Antarctica the model's sea is not thinned enough by rain and ice,
+and the Atlantic does not lose the vapour that it really sends over to the Pacific. There is little to gain, too: with the water sinking just where it really does, the error would still be 0.27 PW. So salt has to wait until the rain over the oceans is right.
+Currents that circle a whole continent, as around Antarctica, are left out as well. They run along the parallels and carry hardly any heat across them.
 To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst, and the overturning by 1–2% and 38%. No heat is lost by that.
 
 ## Winds and the water cycle
@@ -826,7 +832,8 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
-- **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway 11 °C too cold. The model has no current around a whole continent and no salt.
+- **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway far too cold. [Salt was tried](#ocean-currents) and does not help. Ice sheets lack the thin layer of
+  cold, heavy air that lies on them in winter, which may be part of it.
 - **Rivers** carry 1.5 to 1.9 times the dissolved rock (6–7.5 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Land is too low**, by about a quarter, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
