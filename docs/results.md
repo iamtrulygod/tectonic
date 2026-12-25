@@ -44,6 +44,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Groundwater drains in weeks: rivers get 80% of their water in the wetter half of the year instead of 71%, really 78% (46 rivers) | 205 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | All of the above together | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Deserts without marbled bands, with dunes and dark rock where the simulation has sand and bare rock | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Lakes and coasts coloured by how deep and how clear the water is, fitted to 40 real lakes | 208 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 Since ground colours follow climate, working out the pictures of a planet takes 13% more processor time (51.2 s against 45.2 s for the whole drawing test). The 28% in the message of that commit was measured while other programs ran.
 

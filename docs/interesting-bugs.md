@@ -669,3 +669,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** what counts is how thick the sand is, and dark rock shows only where it is steep or bare.
 - **Test:** `rock_sand_and_mud_have_their_own_colours`
 - **Lesson:** a share says nothing without the whole.
+
+### Seas like swimming pools
+- **Seen:** by the user: lakes looked flat, and the coast as if cut out with scissors. Lakes had one blue from shore to shore, and shelf seas were turquoise, often brighter than the land beside them.
+- **Cause:** the colours of the sea came from a version of NASA's picture into which the depth of the sea floor is painted. In the one without it, seas 40 m deep are as dark as the ocean.
+- **Fix:** a law for how deep light gets, fitted to real lakes of known depth. Turquoise only over warm shallows beside the deep ocean.
+- **Second look:** the user asked whether that was the sharpest copy of NASA's picture. It was not: 7 km a pixel, and the original has 500 m. The small one had blurred olive, blue and milky lakes into the same dull green, so the law was fitted again, to 40 lakes instead of 5.
+- **Not done:** white rims around salt lakes. They catch the eye around the Aral Sea, but measured around whole lakes there are none.
+- **Found on the way:** 5.6% of the simulated sea is less than 10 m deep, most of it filled to the brim by rivers. That is far too much, and not solved yet, see the [roadmap](ROADMAP.md).
+- **Caught before it was drawn:** a rule that coral grows where the water is shallow and deep. Both were asked of the same spot, so there would have been no coral at all.
+- **Test:** `lakes_have_the_colours_of_real_ones`

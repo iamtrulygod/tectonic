@@ -271,6 +271,8 @@ struct Ground<'a> {
     rugged: Vec<f32>,
     /// For each cell on land the nearest at sea, and the other way round.
     across: Vec<u32>,
+    /// See `deep_sea`.
+    ocean: Vec<f32>,
     seed: u32,
 }
 /// The three cells around a pixel, with their shares.
@@ -369,6 +371,16 @@ fn openness(g: &Grid, land: &[bool]) -> Vec<f32> {
     open
 }
 
+/// How much of the surroundings, some 200 km, is deep sea.
+fn deep_sea(f: &Frame) -> Vec<f32> {
+    let g = &*f.grid;
+    let mut v: Vec<f32> = (0..g.n).map(|i| if f.land(i) { 0.0 } else { smooth(0.15, 0.5, -f.get(F::Z, i)) }).collect();
+    for _ in 0..(2.0 * (200.0 / g.dx).powi(2)).ceil() as usize {
+        v = (0..g.n).into_par_iter().map(|i| 0.5 * (v[i] + g.nb(i).iter().map(|&j| v[j as usize]).sum::<f32>() / g.nn[i] as f32)).collect();
+    }
+    v
+}
+
 impl<'a> Ground<'a> {
     fn new(f: &'a Frame, seed: u32) -> Ground<'a> {
         let g = &*f.grid;
@@ -399,7 +411,7 @@ impl<'a> Ground<'a> {
             edge = next;
         }
         let open = openness(g, &land);
-        let mut ground = Ground { f, g, shore, land, ragged: vec![], rugged, across, seed };
+        let mut ground = Ground { f, g, shore, land, ragged: vec![], rugged, across, ocean: deep_sea(f), seed };
         ground.ragged = (0..g.n).into_par_iter().map(|i| ground.crinkle(i, open[i])).collect();
         ground
     }
@@ -456,7 +468,10 @@ impl<'a> Ground<'a> {
             return ((deep * sat(-edge * 1.6).powf(1.3) + hills * sat(-edge * 2.0)).min(-0.003), Water::Sea);
         }
         let full = |i: usize| f.get(F::Lake, i) > 0.004 && self.land[i];
-        if s.mix(|i| full(i) as u8 as f32) + rough * 0.3 > 0.42 {
+        let lake = s.mix(|i| full(i) as u8 as f32);
+        // Lakes fill the hollows of uneven ground, so their shores are as ragged as coasts.
+        let bent = if lake > 0.0 && lake < 1.0 { 0.32 * r.country(self.g.dx / 0.9, seed + 12, octaves, 0.75) } else { 0.0 };
+        if lake + 0.7 * bent > 0.42 {
             if let Some(level) = (0..3).map(|k| s.id[k] as usize).find(|&i| full(i)).map(|i| z(i) + f.get(F::Lake, i)) {
                 return (level.max(0.002), Water::Lake);
             }
@@ -1286,16 +1301,42 @@ impl Look<'_> {
         let valley = if self.c.window.is_none() { self.alive[0] * smooth(1.2, 0.4, moist) } else { 0.0 };
         mix(col, mix(v3(34.0, 62.0, 76.0), v3(58.0, 66.0, 36.0), valley), 0.75 * stream * (1.0 - 0.5 * valley)) * (1.0 + 0.10 * grain + 0.05 * fine)
     }
-    /// The colour of clear water over its floor: turquoise over warm shallows, grey-green over cold ones, and ever darker blue with depth.
-    fn water(&self, i: usize, s: &Site) -> V3 {
-        let temp = s.temp + 2.0 * self.rocks[i].country(900.0, self.seed + 201, 4, 0.5);
+    fn sea(&self, i: usize, s: &Site, grain: f32) -> V3 {
+        let (deep, patch) = (-self.h[i], self.rocks[i].country(500.0, self.seed + 201, 5, 0.6));
+        let temp = s.temp + 1.5 * patch;
         let by = |cold: V3, cool: V3, mild: V3| mix(mix(cold, cool, smooth(0.0, 10.0, temp)), mild, smooth(9.0, 24.0, temp));
-        let shelf = by(v3(36.0, 79.0, 102.0), v3(38.0, 96.0, 122.0), v3(47.0, 127.0, 146.0));
         let clear = mix(v3(8.0, 35.0, 79.0), v3(11.0, 47.0, 92.0), smooth(0.7, 1.6, s.rain).max(smooth(24.0, 28.0, temp)));
         let open = mix(by(v3(16.0, 41.0, 63.0), v3(11.0, 43.0, 74.0), clear), v3(31.0, 53.0, 88.0), smooth(30.0, 36.0, temp));
-        mix(shelf, open, smooth(0.1, 0.3, -s.high))
+        let open = mix(open, v3(5.0, 17.0, 46.0), 0.65);
+        let murk = 1.0 - self.clear(i, temp, 0.1 * patch);
+        let own = mix(mix(v3(7.0, 32.0, 56.0), v3(5.0, 22.0, 30.0), murk), open, smooth(0.05, 0.9, deep + 0.05 * grain));
+        through(deep * 1000.0 * (0.5 * patch).exp(), murk, mix(v3(186.0, 182.0, 156.0), MUD, murk), own)
+    }
+    /// Rivers, waves and algae make shallow seas between lands murky and green, like the north of the Caspian. The water over warm shallows beside the open
+    /// ocean, like those of the Bahamas, is clear.
+    fn clear(&self, i: usize, temp: f32, more: f32) -> f32 {
+        smooth(14.0, 22.0, temp) * smooth(0.2, 0.5, self.spots[i].mix(|k| self.g.ocean[k]) + more) * (1.0 - sat(3.0 * self.on(F::Delta, i)))
+    }
+    fn lake(&self, i: usize, s: &Site) -> V3 {
+        let patch = self.rocks[i].country(120.0, self.seed + 202, self.down(120.0), 0.6);
+        // Real lakes of the same depth differ a lot by the silt and algae in them, which the simulation does not know.
+        let kind = self.rocks[i].country(700.0, self.seed + 203, 2, 0.5);
+        // The floor falls away from the shore.
+        let deep = 1000.0 * self.on(F::Lake, i).max(0.002) * 1.2 * (1.0 - (self.coast[i] / 12.0).exp()) * (0.4 * patch + 0.5 * kind).exp();
+        through(deep, 1.0, MUD, mix(DEEP_LAKE[1], DEEP_LAKE[0], smooth(0.4, 0.8, s.rain)))
     }
 }
+/// Water of so many m from above: what its floor and the mud stirred up from it send back, and its `own` colour where the floor is too deep for that. Red light
+/// is lost within 3 m, blue within 5 and green within 9, so shallow lakes are green. Fitted to 40 lakes of known depth in the Blue Marble, see
+/// `lakes_have_the_colours_of_real_ones`. In clear seas, `murk` 0, blue and green go some 10 m deep, which makes banks of sand turquoise.
+fn through(deep: f32, murk: f32, floor: V3, own: V3) -> V3 {
+    let lost = mix(v3(0.40, 0.10, 0.08), v3(0.30, 0.11, 0.19), murk) * -deep;
+    let seen = |own: f32, floor: f32, lost: f32| own + (floor - own) * lost.exp();
+    v3(seen(own.x, floor.x, lost.x), seen(own.y, floor.y, lost.y), seen(own.z, floor.z, lost.z))
+}
+/// Mud on the floor of a lake, and deep lakes: those of wet country are brown from rotting leaves, those of dry country blue.
+const MUD: V3 = v3(142.0, 107.0, 72.0);
+const DEEP_LAKE: [V3; 2] = [v3(3.0, 4.0, 6.0), v3(0.0, 11.0, 16.0)];
 fn mix(a: V3, b: V3, t: f32) -> V3 {
     a + (b - a) * sat(t)
 }
@@ -1399,7 +1440,7 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
 fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
     let c = l.c;
     let cell = l.g.g.dx / R_EARTH;
-    (0..c.len())
+    let (color, white): (Vec<[u8; 4]>, Vec<u8>) = (0..c.len())
         .into_par_iter()
         .map(|i| {
             let grain = l.grain(i);
@@ -1410,30 +1451,26 @@ fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
             let mut white = 0.0;
             if s.sea {
                 let deep = -l.h[i];
-                let clear = l.water(i, &s);
-                col = mix(clear, v3(16.0, 58.0, 92.0), smooth(0.0, 0.14, deep + grain * 0.03) * 0.75);
-                col = mix(col, mix(v3(9.0, 32.0, 68.0), clear, 0.35), smooth(0.08, 1.2, deep));
-                col = mix(col, mix(v3(5.0, 17.0, 46.0), clear, 0.35), smooth(1.0, 5.5, deep + grain * 0.5));
-                let coral = smooth(16.0, 19.0, s.temp - s.swing) * smooth(35.0, 32.0, s.temp + s.swing) * smooth(0.12, 0.07, deep);
+                col = l.sea(i, &s, grain);
+                // Coral wants warm, clear water: it lines the edges of shelves and rings islands, and leaves muddy bays alone.
+                let coral = smooth(16.0, 19.0, s.temp - s.swing) * smooth(35.0, 32.0, s.temp + s.swing) * smooth(0.06, 0.02, deep) * l.clear(i, s.temp, 0.0);
                 if coral > 0.0 {
                     // Patches and rings of coral just below the surface.
                     let gaps = sat(0.35 + 3.0 * l.rocks[i].noise(70.0 / cell, l.seed + 73, 4));
-                    let ring = smooth(0.06, 0.0, (fine - 0.05).abs()) * smooth(0.12, 0.02, deep) * gaps;
+                    let ring = smooth(0.06, 0.0, (fine - 0.05).abs()) * smooth(0.06, 0.02, deep) * gaps;
                     col = mix(mix(col, v3(50.0, 140.0, 150.0), 0.35 * coral), v3(116.0, 196.0, 190.0), 0.55 * ring * coral);
                 }
                 // Mud off river mouths.
                 let mud = l.on(F::Delta, i) * 3.0 * smooth(120.0, 0.0, -l.coast[i] + grain * 80.0);
-                col = mix(col, v3(112.0, 108.0, 78.0), mud * 0.7);
+                col = mix(col, v3(120.0, 103.0, 64.0), mud * 0.7);
                 shine = 255.0;
                 let ice = smooth(0.0, 0.02, l.on(F::Ice, i)).max(smooth(-6.0, -8.0, s.temp)) * smooth(-0.5, -5.0, s.temp + grain * 3.0);
                 let floes = sat(ice * 1.6 - 0.25 * (1.0 - (fine * 5.0).abs().min(1.0)));
                 col = mix(col, v3(226.0, 234.0, 240.0), floes * 0.95);
                 shine *= 1.0 - floes;
             } else if s.lake > 0.004 {
-                let salt = if s.shut { smooth(0.9, 0.5, s.rain) } else { 0.0 };
                 let frozen = smooth(-6.0, -8.0, s.temp);
-                let clear = mix(mix(v3(28.0, 65.0, 86.0), v3(111.0, 143.0, 138.0), salt), v3(216.0, 226.0, 234.0), frozen);
-                col = mix(clear * 1.5, clear, s.lake / 0.12);
+                col = mix(l.lake(i, &s), v3(216.0, 226.0, 234.0), frozen);
                 shine = 255.0 - 215.0 * frozen;
             } else {
                 col = l.land(i, &s, grain, fine);
@@ -1450,7 +1487,19 @@ fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
             let b = |x: f32| x.clamp(0.0, 255.0) as u8;
             ([b(col.x), b(col.y), b(col.z), b(shine)], b(white * 255.0))
         })
-        .unzip()
+        .unzip();
+    // A pixel at the water's edge shows some of both sides, or shores look cut out with scissors.
+    let wet = |i: usize| l.water[i] != Water::Land;
+    let soft = (0..c.len()).into_par_iter().map(|i| {
+        if ![(1, 0), (0, 1), (-1, 0), (0, -1)].iter().any(|&(x, y)| wet(c.step(i, x, y)) != wet(i)) {
+            return color[i];
+        }
+        let near = |k: usize| EIGHT.iter().map(|&(x, y)| color[c.step(i, x, y)][k] as f32).sum::<f32>() / 8.0;
+        let mut out = color[i];
+        (0..3).for_each(|k| out[k] = (0.5 * color[i][k] as f32 + 0.5 * near(k)) as u8);
+        out
+    }).collect();
+    (soft, white)
 }
 
 #[cfg(test)]
@@ -1761,6 +1810,50 @@ mod tests {
         let [none, all] = [0.05, 0.95].map(|x| light(look(&[(F::Hc, 35.0), (F::Ho, 1.0), (F::Sed, 0.0), (F::Sand, x)])));
         assert!((none - all).abs() < 2.0, "ground without sand has a brightness of {none:.0} or {all:.0}");
     }
+    /// Depth in m (†) and colour of the middle of 40 lakes in NASA's Blue Marble of 2004, at 500 m a pixel. Turkana is left out: 30 m deep, and
+    /// olive all over (70, 74, 31) from one muddy river.
+    #[test]
+    fn lakes_have_the_colours_of_real_ones() {
+        // Victoria, Tanganyika, Malawi, Superior, Michigan, Erie centre, Erie west, St Clair, Nicaragua, Winnipeg north, Winnipeg south, Manitoba,
+        // Ladoga, Vanern, Peipus, Okeechobee, Tai, Khanka, Athabasca, Great Slave.
+        let wet = [
+            (40.0, [0.0, 9.0, 4.0]), (570.0, [0.0, 1.0, 5.0]), (292.0, [0.0, 1.0, 6.0]), (147.0, [0.0, 3.0, 8.0]), (85.0, [1.0, 3.0, 7.0]),
+            (19.0, [1.0, 7.0, 5.0]), (7.0, [20.0, 53.0, 30.0]), (3.4, [9.0, 54.0, 41.0]), (13.0, [7.0, 19.0, 6.0]), (13.0, [20.0, 41.0, 12.0]),
+            (10.0, [41.0, 44.0, 17.0]), (4.0, [47.0, 82.0, 40.0]), (52.0, [0.0, 6.0, 6.0]), (27.0, [2.0, 8.0, 5.0]), (7.0, [6.0, 13.0, 5.0]),
+            (2.7, [20.0, 16.0, 6.0]), (1.9, [101.0, 102.0, 68.0]), (4.5, [91.0, 87.0, 56.0]), (20.0, [1.0, 8.0, 4.0]), (40.0, [13.0, 30.0, 15.0]),
+        ];
+        // Titicaca, Caspian north, Caspian south, Aral east, Aral west, Aral north, Balkhash west, Balkhash east, Urmia, Issyk-Kul, Van, Qinghai,
+        // Great Salt, Nam Co, Alakol, Sasykkol, Tengiz, Chad pool, Pyramid, Mar Chiquita.
+        let dry = [
+            (107.0, [0.0, 2.0, 1.0]), (5.0, [7.0, 49.0, 25.0]), (325.0, [0.0, 3.0, 4.0]), (3.0, [127.0, 134.0, 98.0]), (20.0, [0.0, 19.0, 8.0]),
+            (13.0, [3.0, 32.0, 12.0]), (5.0, [11.0, 58.0, 37.0]), (8.0, [16.0, 72.0, 57.0]), (5.0, [39.0, 80.0, 52.0]), (278.0, [1.0, 4.0, 19.0]),
+            (171.0, [1.0, 8.0, 13.0]), (20.0, [0.0, 19.0, 24.0]), (4.5, [29.0, 68.0, 17.0]), (40.0, [0.0, 23.0, 40.0]), (22.0, [1.0, 33.0, 28.0]),
+            (3.3, [103.0, 114.0, 78.0]), (2.5, [33.0, 54.0, 12.0]), (1.5, [90.0, 91.0, 52.0]), (60.0, [2.0, 25.0, 19.0]), (5.0, [42.0, 50.0, 27.0]),
+        ];
+        let real: Vec<(f32, [f32; 3], V3)> = wet.iter().map(|w| (w.0, w.1, DEEP_LAKE[0])).chain(dry.iter().map(|d| (d.0, d.1, DEEP_LAKE[1]))).collect();
+        let mut off = 0.0;
+        for (from, to) in [(0.0, 5.5), (5.5, 9.0), (9.0, 15.0), (15.0, 30.0), (30.0, 1e4)] {
+            let some: Vec<_> = real.iter().filter(|l| l.0 > from && l.0 <= to).collect();
+            let (mut is, mut has) = (v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0));
+            for (deep, c, own) in &some {
+                let (a, b) = (v3(c[0], c[1], c[2]), through(*deep, 1.0, MUD, *own));
+                off += (a - b).dot(a - b) / 3.0 / real.len() as f32;
+                (is, has) = (is + a * (1.0 / some.len() as f32), has + b * (1.0 / some.len() as f32));
+            }
+            let d = has - is;
+            eprintln!("{:2} lakes of {from} to {to} m: {:3.0} {:3.0} {:3.0}, really {:3.0} {:3.0} {:3.0}", some.len(), has.x, has.y, has.z, is.x, is.y, is.z);
+            assert!(d.x.abs().max(d.y.abs()).max(d.z.abs()) < 14.0, "lakes of {from} to {to} m are off by {:.0} {:.0} {:.0} of 255", d.x, d.y, d.z);
+        }
+        // Single lakes differ by the silt and algae in them. If all had the same colour, it would be 31 off.
+        assert!(off.sqrt() < 21.0, "off by {:.1} of 255", off.sqrt());
+        // Shelf seas 40 m deep look like the ocean, clear or murky. Banks of sand 5 m deep shine: 0, 94, 126 west of Andros in the Bahamas.
+        let (sand, none) = (v3(186.0, 182.0, 156.0), v3(0.0, 0.0, 0.0));
+        for murk in [0.0, 1.0] {
+            let c = through(40.0, murk, sand, none);
+            assert!(c.x.max(c.y).max(c.z) < 8.0, "{:.0} {:.0} {:.0}", c.x, c.y, c.z);
+        }
+        assert!(through(5.0, 0.0, sand, none).y > 90.0);
+    }
     /// `PLANET` names a saved planet, `PICTURES` a folder. Draws it as it looks from orbit, without a window.
     #[test]
     #[ignore]
@@ -1772,6 +1865,9 @@ mod tests {
         let (f, begun) = (Frame::of(&planet.now), std::time::Instant::now());
         let a = Atlas::new(&f, 1024, planet.info.p.seed);
         eprintln!("worked out in {:.1} s", begun.elapsed().as_secs_f32());
+        let mut lakes: Vec<_> = (0..f.grid.n).filter(|&i| f.land(i) && f.get(F::Lake, i) > 0.004).map(|i| (f.grid.pos[i].lat_lon(), f.get(F::Lake, i) * 1000.0, f.marks[i] >> 4, f.get(F::Precip, i))).collect();
+        lakes.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if std::env::var("LAKES").is_ok() { lakes.iter().for_each(|l| eprintln!("lake {:.0?} {:.0} m, shut {} rain {:.2}", l.0, l.1, l.2, l.3)); }
         let p = std::sync::Arc::new(Pictures::new(&a));
         for (name, kind, lat, lon, zoom, w, h) in [
             ("map", Equirect, 0.0, 30.0, 1.0, 2048, 1024), ("globe", Globe, -10.0, 110.0, 1.0, 1152, 1152), ("north", Globe, 45.0, 60.0, 1.0, 1152, 1152),

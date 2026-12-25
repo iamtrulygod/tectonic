@@ -816,6 +816,14 @@ All of it is made up. The simulation knows nothing smaller than a cell.
 - *Patterns* each have a cause and fade in and out with it: dark massifs in deserts where rock lies bare, cut by pale valleys, streaks and dunes along the simulation's wind where some 100 m of sand lie near the surface, green valleys in dry country, ponds on cold flat ground,
   scars of fires in forests with a dry season, floors of salt in basins without an outlet.
 
+**Water** has the colour of its floor as far as light gets, and its own below that. Red light is lost within 3 m, blue within 5 and green within 9 in murky water, so shallow lakes are green and deep ones nearly black. In clear water
+blue and green go some 10 m deep. This was fitted to 40 lakes in the Blue Marble at 500 m a pixel. It misses single lakes by 19 levels of 255, since they differ by their silt and algae, and groups of the same depth by up to 12. One colour for all would be 31 off.
+Shelf seas 40 m deep look like the ocean, as they do there.
+
+- *Clear or murky:* shallow seas between lands are murky from rivers, waves and algae, as the northern Caspian is. Turquoise banks and coral need warm water beside the deep open ocean, as in the Bahamas.
+- *Lakes* are as deep on average as in the simulation, and get deeper away from the shore within some 12 km (assumed). Their shores are as ragged as coasts. Lakes without an outlet get no pale rim: around 11 real ones, the ground by the water has the colour of the ground 50 km off.
+- *The water's edge:* a pixel there shows some of both sides, as in a photograph.
+
 A test holds the result against the Blue Marble: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.
 
 The biome of each pixel is worked out with the same rules as on the map of biomes. It sets the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
