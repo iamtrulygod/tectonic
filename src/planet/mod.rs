@@ -33,6 +33,8 @@ mod tsunami;
 pub mod valleys;
 #[cfg(test)]
 mod earth;
+#[cfg(test)]
+mod satellite;
 mod sand;
 mod wetlands;
 mod water;

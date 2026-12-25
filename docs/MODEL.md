@@ -834,7 +834,15 @@ Shelf seas 40 m deep look like the ocean, as they do there.
 - *Lakes* are as deep on average as in the simulation, and get deeper away from the shore within some 12 km (assumed). Their shores are as ragged as coasts. Lakes without an outlet get no pale rim: around 11 real ones, the ground by the water has the colour of the ground 50 km off.
 - *The water's edge:* a pixel there shows some of both sides, as in a photograph.
 
-A test holds the result against the Blue Marble: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.
+**For another round of tuning** there are slower tests that do not run by default (`src/planet/satellite.rs`). They draw the Earth, set it beside NASA's Blue Marble and print a score each: the colours of 68 places, how much
+brightness changes over 5 to 160 km in sand, rock, steppe and forest, a sheet with pictures of 16 places, and how much of a saved planet's sea is shallow or turquoise. They fail if the score is clearly worse than before.
+[tools/blue_marble.html](../tools/blue_marble.html), opened in a browser, shows the same 16 places as they really are and measures any other in the same way.
+
+```
+cargo test --release --lib satellite_ -- --ignored --nocapture --test-threads 1
+```
+
+A quick test holds the result against the Blue Marble every time: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.
 
 The biome of each pixel is worked out with the same rules as on the map of biomes. It sets the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
 conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Grassland and ice are colour and texture only. What is hard to cross stands out: forest, jungle and mountains. Mountains stand where the ground is steep: where valleys are more than 0.75 km deep or a cell lies that much higher than the next.

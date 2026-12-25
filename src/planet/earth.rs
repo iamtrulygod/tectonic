@@ -147,9 +147,15 @@ const RAIN: [&str; 36] = [
     "777788999999999999999998888777766554444333333222333222222223333344566777",
     "888989999999888877777777666666555555554444444444444444445555555556666777",
 ];
+/// The same at one place, m a year.
+#[cfg(test)]
+pub(super) fn real_rain(lat: f32, lon: f32) -> f32 {
+    let row = ((90.0 - lat) / 5.0).clamp(0.0, 35.0) as usize;
+    (RAIN[row].as_bytes()[((lon + 180.0) / 5.0) as usize % 72] as char).to_digit(36).map_or(0.0, |d| (d as f32 / 17.0).powi(2))
+}
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// Rocks once took up only 0.8 of what volcanoes give off, even on a map of the Earth, so every planet ended with too much CO2.
@@ -204,7 +210,7 @@ mod tests {
     }
 
     /// The map of the Earth with its climate and plants, and as a moment to draw.
-    fn settled(level: u32) -> (Sim, crate::history::Frame) {
+    pub(in crate::planet) fn settled(level: u32) -> (Sim, crate::history::Frame) {
         use crate::history::{Frame, F};
         let mut s = earth(level);
         settle(&mut s, 60);
@@ -665,9 +671,8 @@ mod tests {
             .enumerate()
             .filter(|(_, q)| q[0] > 0.0)
             .map(|(k, q)| {
-                let real = RAIN[k / 72].as_bytes()[k % 72] as char;
-                let real = (real.to_digit(36).unwrap() as f32 / 17.0).powi(2);
-                (87.5 - 5.0 * (k / 72) as f32, 5.0 * (k % 72) as f32 - 177.5, q[0], q[1] > 0.5 * q[0], q[2] / q[0], real)
+                let (lat, lon) = (87.5 - 5.0 * (k / 72) as f32, 5.0 * (k % 72) as f32 - 177.5);
+                (lat, lon, q[0], q[1] > 0.5 * q[0], q[2] / q[0], real_rain(lat, lon))
             })
             .collect();
         for (name, south, north, west, east) in REGIONS {

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><title>Real places for the satellite view</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; max-width: 1200px }
+  #sheet { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 12px 0 }
+  figure { margin: 0 } canvas { width: 100%; display: block } textarea { width: 100%; height: 9em; font: 12px monospace } pre { white-space: pre-wrap; font-size: 12px }
+</style>
+<h1>Real places for the satellite view</h1>
+<p>NASA's Blue Marble at 500 m a pixel, loaded from NASA when this page is open. Nothing of it is part of the program. The 16 places are those of <code>satellite_pictures</code> in
+<code>src/planet/satellite.rs</code>, in the same order, 5.2 by 5.2 degrees each. Name others, one on each line, to see and measure them the same way.</p>
+<p><select id="layer"><option value="BlueMarble_NextGeneration">photograph</option><option value="BlueMarble_ShadedRelief_Bathymetry">with a chart of the sea floor</option></select>
+<button id="go">Show and measure</button></p>
+<textarea id="places">Libyan sands, 28, 22
+Arabia, 20, 51
+Sahara, 23, -4
+Karakum, 40, 60
+Iran, 32, 57
+Great Basin, 39, -116
+Sahara, middle, 25, 8
+Altiplano, -22, -67
+Kazakhstan, 49, 70
+Mongolia, 47, 112
+Great Plains, 42, -100
+South Africa, -29, 25
+Congo, -2, 23
+Amazon, -4, -58
+Urals, 60, 58
+Quebec, 52, -72</textarea>
+<div id="sheet"></div><pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id), KM = 111.2, HALF = 2.6, APART = [5, 10, 20, 40, 80, 160], cache = new Map();
+// Tiles of 512 pixels; those of size z are 288 / 2^z degrees wide.
+const tile = (z, r, c) => {
+  const url = `https://gibs.earthdata.nasa.gov/wmts/epsg4326/best/${$('layer').value}/default/500m/${z}/${r}/${c}.jpeg`;
+  if (!cache.has(url)) cache.set(url, fetch(url).then(async q => q.ok ? createImageBitmap(await q.blob()) : null));
+  return cache.get(url);
+};
+// The square around a place, `half` degrees of latitude to each side.
+async function box(lat, lon, half, z) {
+  const d = 288 / 2 ** z / 512, wide = half / Math.cos(lat * Math.PI / 180);
+  const x0 = Math.round((lon - wide + 180) / d), y0 = Math.round((90 - lat - half) / d), w = Math.round(2 * wide / d), h = Math.round(2 * half / d);
+  const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = canvas.getContext('2d', { willReadFrequently: true }), jobs = [];
+  for (let r = Math.floor(y0 / 512); r <= Math.floor((y0 + h - 1) / 512); r++) for (let c = Math.floor(x0 / 512); c <= Math.floor((x0 + w - 1) / 512); c++)
+    jobs.push(tile(z, r, c).then(b => b && x.drawImage(b, c * 512 - x0, r * 512 - y0)));
+  await Promise.all(jobs);
+  return { canvas, w, h, data: x.getImageData(0, 0, w, h).data, ky: d * KM, kx: d * KM * Math.cos(lat * Math.PI / 180) };
+}
+// Mean colour without water, and by how much the brightness of squares of 5 km differs (root mean square) at each distance.
+function measure(b) {
+  const w = Math.floor(b.w * b.kx / 5), h = Math.floor(b.h * b.ky / 5), v = new Float64Array(w * h), n = new Float64Array(w * h), colour = [0, 0, 0]; let land = 0;
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+    const i = 4 * (y * b.w + x), [r, g, u] = b.data.subarray(i, i + 3);
+    if (r < 16 && g < 24 && u > r) continue;
+    land++; colour[0] += r; colour[1] += g; colour[2] += u;
+    const X = Math.floor(x * b.kx / 5), Y = Math.floor(y * b.ky / 5);
+    if (X < w && Y < h) { v[Y * w + X] += (r + g + u) / 3; n[Y * w + X]++; }
+  }
+  const apart = APART.map(km => {
+    let s = 0, m = 0; const d = km / 5;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) for (const [X, Y] of [[x + d, y], [x, y + d]]) {
+      const i = y * w + x, j = Y * w + X;
+      if (X < w && Y < h && n[i] && n[j]) { s += (v[i] / n[i] - v[j] / n[j]) ** 2; m++; }
+    }
+    return Math.sqrt(s / m);
+  });
+  return { colour: colour.map(c => c / land), apart };
+}
+$('go').onclick = async () => {
+  $('sheet').replaceChildren(); $('out').textContent = `mean colour, and how much brightness changes over ${APART.join(', ')} km\n`;
+  for (const line of $('places').value.split('\n').filter(l => l.trim())) {
+    const part = line.split(','), lon = +part.pop(), lat = +part.pop(), name = part.join(',').trim();
+    const b = await box(lat, lon, HALF, 6), m = measure(b), f = document.createElement('figure');
+    f.append(b.canvas, name); $('sheet').append(f);
+    $('out').textContent += `("${name}", ${lat}, ${lon}, [${m.colour.map(c => c.toFixed(1)).join(', ')}], [${m.apart.map(c => c.toFixed(1)).join(', ')}])\n`;
+  }
+};
+</script></html>
