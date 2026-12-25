@@ -101,14 +101,7 @@ impl Currents {
             .collect();
 
         // Skimming.
-        let top: Vec<V3> = (0..g.n)
-            .map(|i| {
-                let f = f(g.pos[i].y);
-                (push[i] * CLING + push[i].cross(g.pos[i]) * f) * (1.0 / (1025.0 * (CLING * CLING + f * f)))
-            })
-            .collect();
-        // m^2/s km = 10^3 m^3/s.
-        self.skim = across(g, &sea, |i, j, k| ((top[i] + top[j]) * 0.5).dot(toward(i, j)) * g.elen[i][k] * 1e-3);
+        self.skim = skimmed(g, &sea, push, spin);
         // It sinks where it runs together, and that water comes up again elsewhere.
         let (mut sum, mut all) = (0.0, 1e-9);
         for i in (0..g.n).filter(|&i| sea[i]) {
@@ -216,6 +209,22 @@ impl Currents {
         }
         sum
     }
+}
+/// Water that the wind pushes off across each edge, 10^6 m^3/s.
+fn skimmed(g: &Grid, sea: &[bool], push: &[V3], spin: f32) -> Vec<[f32; 6]> {
+    let top: Vec<V3> = (0..g.n)
+        .map(|i| {
+            let f = 4.0 * PI / 86164.0 * spin * g.pos[i].y;
+            (push[i] * CLING + push[i].cross(g.pos[i]) * f) * (1.0 / (1025.0 * (CLING * CLING + f * f)))
+        })
+        .collect();
+    // m^2/s km = 10^3 m^3/s.
+    across(g, sea, |i, j, k| ((top[i] + top[j]) * 0.5).dot((g.pos[j] - g.pos[i]).norm()) * g.elen[i][k] * 1e-3)
+}
+/// How fast water rises from the deep to take the place of what a `wind`, m/s, pushes off, m/yr. Below zero it sinks.
+pub(crate) fn rising(g: &Grid, sea: &[bool], wind: &[V3], spin: f32) -> Vec<f32> {
+    let push: Vec<V3> = wind.iter().map(|&w| stress(w, 9.0)).collect();
+    skimmed(g, sea, &push, spin).iter().zip(&g.area).map(|(s, a)| s.iter().sum::<f32>() / a * 3.156e7).collect()
 }
 /// The same flow seen from both sides of each edge between two seas.
 fn across(g: &Grid, sea: &[bool], flow: impl Fn(usize, usize, usize) -> f32) -> Vec<[f32; 6]> {

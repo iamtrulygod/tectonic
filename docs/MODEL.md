@@ -813,13 +813,20 @@ All of it is made up. The simulation knows nothing smaller than a cell.
 - *Bare ground* in warm country runs through the five shades of the real hot deserts, from dark weathered rock to pale sand. The simulation's sand, sediment, slopes and lava decide where on that scale a place lies. Ground that has weathered for
   billions of years is red, as in Australia. In the cold, on steep slopes and before there was oxygen the shades of the rocks in the table show.
 - *Soils* differ in how well they hold water, in patches of all sizes up to 700 km. That matters most where rain is neither short nor plenty, as on the real Earth, where colours change most in the steppes and least in the rainforest.
-- *Patterns* each have a cause and fade in and out with it: dark massifs in deserts where rock lies bare, cut by pale valleys, streaks and dunes along the simulation's wind where some 100 m of sand lie near the surface, green valleys in dry country, ponds on cold flat ground,
+- *Patterns* each have a cause and fade in and out with it: dark massifs in deserts where rock lies bare, cut by pale valleys, streaks and dunes along the simulation's wind where some 100 m of sand lie near the surface, ponds on cold flat ground,
   scars of fires in forests with a dry season, floors of salt in basins without an outlet.
+
+**Rivers** show from space by the ground they flood rather than by their water. Meadows and reeds there have nearly the same green in all climates, about 57/62/30 along the Nile, the Volga and the Mississippi. In a desert that is a dark ribbon and in a
+dark forest a pale one. Rivers flood 5 km to either side where they carry 85 km³ a year (the Nile) and 30 km where they carry 6600 (the Amazon), less where the land rises, and nothing in gorges. Within each cell the ground is ranked from wet to dry by its slope and the share that rivers flood, and the ranks pass over gradually from cell to cell. The water itself is as wide as it really is, so it only shows from close by.
 
 **Water** has the colour of its floor as far as light gets, and its own below that. Red light is lost within 3 m, blue within 5 and green within 9 in murky water, so shallow lakes are green and deep ones nearly black. In clear water
 blue and green go some 10 m deep. This was fitted to 40 lakes in the Blue Marble at 500 m a pixel. It misses single lakes by 19 levels of 255, since they differ by their silt and algae, and groups of the same depth by up to 12. One colour for all would be 31 off.
 Shelf seas 40 m deep look like the ocean, as they do there.
 
+- *The open ocean* gets its colour from algae, which take away blue light and leave green. They need what deep water and land bring them. So the sea is greenest near land, where the simulated winds draw up deep water, as off
+  Peru and along the equator, and where cold stirs it; the middle of warm oceans is nearly empty and violet-blue. The law has three terms, for warmth, rising water and distance from land. It was fitted to 36 days of 2005 seen by
+  [MODIS](https://gibs.earthdata.nasa.gov/) over a map of the Earth with simulated winds and warmth. For 28 seas the likeness (correlation) is 0.88, and the typical error a factor of 1.7, while the seas differ by a factor of 40. The Mediterranean is emptier
+  than the law says, and seas next to deserts are greener. The colours are those of clear days in July, less the haze and a third brighter. The Blue Marble does not help here: its deep ocean is a single colour, painted in.
 - *Clear or murky:* shallow seas between lands are murky from rivers, waves and algae, as the northern Caspian is. Turquoise banks and coral need warm water beside the deep open ocean, as in the Bahamas.
 - *Lakes* are as deep on average as in the simulation, and get deeper away from the shore within some 12 km (assumed). Their shores are as ragged as coasts. Lakes without an outlet get no pale rim: around 11 real ones, the ground by the water has the colour of the ground 50 km off.
 - *The water's edge:* a pixel there shows some of both sides, as in a photograph.

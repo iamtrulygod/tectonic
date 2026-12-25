@@ -271,8 +271,9 @@ struct Ground<'a> {
     rugged: Vec<f32>,
     /// For each cell on land the nearest at sea, and the other way round.
     across: Vec<u32>,
-    /// See `deep_sea`.
+    /// See `deep_sea` and `algae`.
     ocean: Vec<f32>,
+    algae: Vec<f32>,
     seed: u32,
 }
 /// The three cells around a pixel, with their shares.
@@ -285,10 +286,10 @@ impl Spot {
     fn mix(&self, v: impl Fn(usize) -> f32) -> f32 {
         (0..3).map(|k| v(self.id[k] as usize) * self.w[k]).sum()
     }
-    /// The same over some of the cells only.
-    fn mix_of(&self, on: impl Fn(usize) -> bool, v: impl Fn(usize) -> f32) -> f32 {
+    /// The same over some of the cells only, if they have any share.
+    fn mix_of(&self, on: impl Fn(usize) -> bool, v: impl Fn(usize) -> f32) -> Option<f32> {
         let (s, w) = (0..3).filter(|&k| on(self.id[k] as usize)).fold((0.0, 0.0), |t, k| (t.0 + v(self.id[k] as usize) * self.w[k], t.1 + self.w[k]));
-        if w > 0.0 { s / w } else { 0.0 }
+        (w > 0.0).then(|| s / w)
     }
 }
 
@@ -381,6 +382,33 @@ fn deep_sea(f: &Frame) -> Vec<f32> {
     v
 }
 
+/// Algae in the sea, as the logarithm of mg of their green per m^3. They need what deep water and land bring them. So the sea is richest near land, where the wind
+/// draws up deep water and where cold stirs it, and the middle of warm oceans is as empty as a desert. The numbers are fitted to a year of NASA's maps, over
+/// a map of the Earth with simulated winds and warmth, see `seas_are_green_where_the_real_ones_are`. `across` gives the land nearest to each cell.
+fn algae(f: &Frame, land: &[bool], across: &[u32]) -> Vec<f32> {
+    let g = &*f.grid;
+    let sea: Vec<bool> = land.iter().map(|l| !l).collect();
+    let wind: Vec<V3> = (0..g.n).map(|i| { let (e, n) = g.pos[i].east_north(); e * f.get(F::WindE, i) + n * f.get(F::WindN, i) }).collect();
+    let mut up = crate::planet::rising(g, &sea, &wind, 24.0 / crate::planet::day_length(f.t));
+    // The fit was made with cells of 480 km.
+    for _ in 0..(2.0 * (200.0 / g.dx).powi(2)).round() as usize {
+        up = (0..g.n).into_par_iter().map(|i| {
+            let (sum, n) = g.nb(i).iter().filter(|&&j| sea[j as usize]).fold((0.0, 0.0), |s, &j| (s.0 + up[j as usize], s.1 + 1.0));
+            if n > 0.0 { 0.5 * (up[i] + sum / n) } else { up[i] }
+        }).collect();
+    }
+    // Until some 660 million years ago there were hardly more than bacteria (a third as much is assumed).
+    let young = 0.5 * smooth(-600.0, -720.0, f.t);
+    (0..g.n).into_par_iter().map(|i| {
+        let far = if across[i] == NONE { 1e4 } else { (g.pos[i].dot(g.pos[across[i] as usize]).clamp(-1.0, 1.0).acos() * R_EARTH - 0.5 * g.dx).max(30.0) };
+        0.23 * smooth(20.0, 10.0, f.get(F::Temp, i)) + 0.15 * (up[i] / 28.5).tanh() + 0.89 * (-far / 1380.0).exp() - 1.42 - young
+    }).collect()
+}
+#[cfg(test)]
+pub(crate) fn sea_life(f: &Frame) -> Vec<f32> {
+    Ground::new(f, 1).algae
+}
+
 impl<'a> Ground<'a> {
     fn new(f: &'a Frame, seed: u32) -> Ground<'a> {
         let g = &*f.grid;
@@ -411,7 +439,8 @@ impl<'a> Ground<'a> {
             edge = next;
         }
         let open = openness(g, &land);
-        let mut ground = Ground { f, g, shore, land, ragged: vec![], rugged, across, ocean: deep_sea(f), seed };
+        let algae = algae(f, &land, &across);
+        let mut ground = Ground { f, g, shore, land, ragged: vec![], rugged, across, ocean: deep_sea(f), algae, seed };
         ground.ragged = (0..g.n).into_par_iter().map(|i| ground.crinkle(i, open[i])).collect();
         ground
     }
@@ -463,7 +492,7 @@ impl<'a> Ground<'a> {
         let edge = edge + rough * s.mix(|i| self.ragged[i]) * (1.0 - edge * edge).max(0.0).sqrt();
         let z = |i: usize| f.get(F::Z, i);
         if edge <= 0.0 {
-            let deep = s.mix_of(|i| !self.land[i], z).min(-0.004);
+            let deep = s.mix_of(|i| !self.land[i], z).unwrap_or(0.0).min(-0.004);
             let hills = r.noise(1.6 / cell, seed + 23, 5) * 0.35 * smooth(0.3, 3.0, -deep);
             return ((deep * sat(-edge * 1.6).powf(1.3) + hills * sat(-edge * 2.0)).min(-0.003), Water::Sea);
         }
@@ -476,7 +505,7 @@ impl<'a> Ground<'a> {
                 return (level.max(0.002), Water::Lake);
             }
         }
-        let high = s.mix_of(|i| self.land[i], z).max(0.01);
+        let high = s.mix_of(|i| self.land[i], z).unwrap_or(0.0).max(0.01);
         // Ridges: noise folded over at its middle.
         let folds = 0.55 - 2.2 * r.noise(0.8 / cell, seed + 37, octaves).abs();
         let bumps = r.noise(2.4 / cell, seed + 41, 5);
@@ -802,7 +831,7 @@ impl Ground<'_> {
     #[allow(clippy::too_many_arguments)]
     fn finish(&self, cube: Cube, spots: &[Spot], rocks: &[Rock], nearest: &[u32], s: Shaped, mut rivers: Vec<River>, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
         let Shaped { height, water, coast, flow, delta } = s;
-        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta: &delta, seed: self.seed, alive: alive(self.f) };
+        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], plain: plains(cube, &flow, &water, &height), delta: &delta, seed: self.seed, alive: alive(self.f) };
         look.dry = look.rank(nearest);
         if !go_on(0.8) {
             return None;
@@ -831,6 +860,40 @@ impl Ground<'_> {
         }
         Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, snow, wash, cover, isles, rivers, sky })
     }
+}
+
+/// Half the width of the flat ground that a river floods, km, from its flow in km^3 a year: some 5 km along the Nile, 8 along the Volga, 11 along the
+/// Mississippi and 30 along the Amazon (measured in the Blue Marble).
+fn flooded(flow: f32) -> f32 {
+    0.9 * flow.powf(0.4)
+}
+/// Share of each pixel that rivers flood. From space one sees this ground rather than the water. It ends where the land rises, 100 m within 10 km.
+fn plains(c: Cube, flow: &[f32], water: &[Water], h: &[f32]) -> Vec<f32> {
+    let px = c.pixel() * R_EARTH;
+    let key = |left: f32| (left * 1000.0) as i32;
+    let mut share: Vec<f32> = (0..c.len()).into_par_iter().map(|i| if water[i] == Water::Land { (2.0 * flooded(flow[i]) / px).min(1.0) } else { 0.0 }).collect();
+    let mut left = vec![-0.5 * px; c.len()];
+    let mut edge = BinaryHeap::new();
+    for i in (0..c.len()).filter(|&i| water[i] == Water::Land && flooded(flow[i]) > 0.5 * px) {
+        left[i] = flooded(flow[i]);
+        edge.push((key(left[i]), i as u32, i as u32));
+    }
+    while let Some((l, i, from)) = edge.pop() {
+        let (i, from) = (i as usize, from as usize);
+        if l < key(left[i]) {
+            continue;
+        }
+        share[i] = share[i].max(sat(left[i] / px + 0.5));
+        for (x, y) in EIGHT {
+            let j = c.step(i, x, y);
+            let l = flooded(flow[from]) - (c.dir(j) - c.dir(from)).len() * R_EARTH - 100.0 * (h[j] - h[from]).max(0.0);
+            if water[j] == Water::Land && l > left[j] + 0.01 {
+                left[j] = l;
+                edge.push((key(l), j as u32, from as u32));
+            }
+        }
+    }
+    share
 }
 
 /// Distance to the nearest of some pixels, up to `most` km, and which one it is. Each pixel hands on what it knows to its neighbours.
@@ -925,7 +988,7 @@ impl Ground<'_> {
             let m = &mut most[nearest[i as usize] as usize];
             *m = m.max(flow[i as usize]);
         }
-        let on = |x: F, i: usize| spots[i].mix_of(|k| self.land[k], |k| self.f.get(x, k));
+        let on = |x: F, i: usize| spots[i].mix_of(|k| self.land[k], |k| self.f.get(x, k)).unwrap_or(0.0);
         let mut main = vec![];
         for &i in &d.order {
             let (i, j) = (i as usize, d.to[i as usize]);
@@ -1065,6 +1128,8 @@ struct Look<'a> {
     flow: &'a [f32],
     /// Place of each pixel in its cell, from the wettest, 0, to the driest, 1.
     dry: Vec<f32>,
+    /// See `plains`.
+    plain: Vec<f32>,
     delta: &'a [bool],
     seed: u32,
     /// How much of what could be green is, and how much of what could be forest.
@@ -1098,19 +1163,41 @@ impl Look<'_> {
         let far = 2.0 * R_EARTH * self.c.pixel();
         (step(1, 0) - step(-1, 0)).hypot(step(0, 1) - step(0, -1)) / far
     }
-    /// Water gathers where much ground drains through a gentle slope (the wetness index of Beven and Kirkby 1979).
+    /// How dry each pixel is next to the rest of its cell, from 0 to 1. Water gathers on gentle slopes (as in the wetness index of Beven and Kirkby 1979) and
+    /// where rivers flood. Between cells it passes over from the order in one to the order in the next, or the borders of cells would show.
     fn rank(&self, nearest: &[u32]) -> Vec<f32> {
-        let mut all: Vec<(u32, f32, u32)> = (0..self.c.len())
-            .into_par_iter()
-            .filter(|&i| self.water[i] == Water::Land)
-            .map(|i| (nearest[i], (self.slope(i) + 0.002).ln() - (self.flow[i] + 0.02).ln() - 1.5 * self.rocks[i].noise(60.0, self.seed + 67, 3), i as u32))
+        let (c, land) = (self.c, |i: usize| self.water[i] == Water::Land);
+        let mut key: Vec<f32> = (0..c.len()).into_par_iter()
+            .map(|i| if land(i) { (self.slope(i) + 0.002).ln() - 5.0 * self.plain[i] - 1.5 * self.rocks[i].noise(60.0, self.seed + 67, 3) } else { 0.0 })
             .collect();
-        all.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-        let mut rank = vec![1f32; self.c.len()];
-        for cell in all.chunk_by(|a, b| a.0 == b.0) {
-            cell.iter().enumerate().for_each(|(k, x)| rank[x.2 as usize] = (k as f32 + 0.5) / cell.len() as f32);
+        // Soils stay moist some km around, not in lines a pixel wide.
+        for _ in 0..(1.5 * (3.0 / (c.pixel() * R_EARTH)).powi(2)).clamp(1.0, 16.0) as usize {
+            key = (0..c.len()).into_par_iter().map(|i| {
+                if !land(i) {
+                    return 0.0;
+                }
+                let (sum, n) = EIGHT.iter().map(|&(x, y)| c.step(i, x, y)).filter(|&j| land(j)).fold((key[i], 1.0), |s, j| (s.0 + key[j], s.1 + 1.0));
+                sum / n
+            }).collect();
         }
-        rank
+        let mut all: Vec<(u32, f32)> = (0..c.len()).into_par_iter().filter(|&i| land(i)).map(|i| (nearest[i], key[i])).collect();
+        all.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut cells = vec![(0, 0); self.g.g.n];
+        let mut at = 0;
+        for cell in all.chunk_by(|a, b| a.0 == b.0) {
+            cells[cell[0].0 as usize] = (at, at + cell.len());
+            at += cell.len();
+        }
+        let order = |k: usize, x: f32| {
+            let cell = &all[cells[k].0..cells[k].1];
+            (cell.partition_point(|a| a.1 < x) as f32 + 0.5) / cell.len() as f32
+        };
+        (0..c.len()).into_par_iter().map(|i| {
+            if !land(i) {
+                return 1.0;
+            }
+            self.spots[i].mix_of(|k| cells[k].1 > cells[k].0, |k| order(k, key[i])).unwrap_or_else(|| order(nearest[i] as usize, key[i]))
+        }).collect()
     }
     fn on(&self, x: F, i: usize) -> f32 {
         self.on_of(|k| self.g.f.get(x, k), i)
@@ -1118,11 +1205,8 @@ impl Look<'_> {
     fn on_of(&self, v: impl Fn(usize) -> f32, i: usize) -> f32 {
         let s = &self.spots[i];
         let same = |k: usize| self.g.land[k] == (self.water[i] != Water::Sea);
-        if (0..3).any(|k| same(s.id[k] as usize)) {
-            return s.mix_of(same, v);
-        }
         // New land at sea, such as a delta, has the soil and plants of the land beside it.
-        s.mix(|k| v(if self.g.across[k] == NONE { k } else { self.g.across[k] as usize }))
+        s.mix_of(same, &v).unwrap_or_else(|| s.mix(|k| v(if self.g.across[k] == NONE { k } else { self.g.across[k] as usize })))
     }
     fn grain(&self, i: usize) -> f32 {
         self.rocks[i].noise(1.3 * R_EARTH / self.g.g.dx, self.seed + 71, 6)
@@ -1145,8 +1229,8 @@ impl Look<'_> {
             if by_water { near } else { ((all - wet * near) / (1.0 - wet).max(0.05)).clamp(0.0, 1.0) }
         };
         // Some soils and rocks hold water better than others, in patches of all sizes up to some 700 km. It matters most where rain is neither short nor plenty.
-        let soil = self.rocks[i].country(700.0, self.seed + 91, 6, 0.55);
-        let held = (0.38 * soil).exp();
+        let soil = self.rocks[i].country(700.0, self.seed + 91, 7, 0.60);
+        let held = (0.42 * soil).exp();
         let shift = |share: f32| if share > 0.0 && share < 1.0 { 1.0 / (1.0 + (1.0 / share - 1.0) * (-1.5 * soil).exp()) } else { share };
         // High ground above the cell's mean may lie above the trees.
         let warm = temp + swing;
@@ -1203,11 +1287,11 @@ impl Look<'_> {
         const SHADES: [V3; 5] = [v3(104.0, 74.0, 50.0), v3(143.0, 115.0, 82.0), v3(176.0, 145.0, 108.0), v3(193.0, 163.0, 122.0), v3(206.0, 180.0, 140.0)];
         let (on, seed) = (|x: F| self.on(x, i), self.seed);
         let rock = &self.rocks[i];
-        let hard = rock.country(1300.0, seed + 111, self.down(1300.0), 0.60);
+        let hard = rock.country(1300.0, seed + 111, self.down(1300.0), 0.63);
         // Sand lies on low and even ground where the wind finds enough of it, some 100 m in the uppermost 300. Its share alone says little: where no mud lies,
         // there is no sand either.
         let thick = self.on_of(|k| (self.g.f.get(F::Sed, k).min(0.3) * self.g.f.get(F::Sand, k)).max(0.003).ln(), i);
-        let sand = sat(0.5 + 0.5 * (rock.country(900.0, seed + 141, self.down(900.0), 0.58) + 0.8 * (thick - 0.1f32.ln()).clamp(-2.0, 1.5) - 3.0 * smooth(0.1, 0.6, s.rough)));
+        let sand = sat(0.5 + 0.5 * (rock.country(900.0, seed + 141, self.down(900.0), 0.62) + 0.8 * (thick - 0.1f32.ln()).clamp(-2.0, 1.5) - 3.0 * smooth(0.1, 0.6, s.rough)));
         // The wind draws it out in streaks, and from close by one sees the ridges of its dunes.
         let drawn = |wide: f32, seed: u32| {
             let (east, north) = self.g.f.under(self.c.dir(i)).east_north();
@@ -1222,7 +1306,7 @@ impl Look<'_> {
         // Mud hides such rock where the ground is flat.
         let massif = smooth(0.4, 0.03, s.sed).max(smooth(0.15, 0.4, s.rough)) * smooth(0.85, 1.25, -hard);
         let dark = 0.30 * smooth(0.15, 0.7, s.rough) + 0.50 * black + 0.20 * massif * (1.0 - sand);
-        let k = 4.0 * sat(0.70 + 0.21 * hard + 0.20 * (sand - 0.5) + streak * sand + (0.18 + 0.20 * massif) * (0.5 - self.dry[i]) * (1.0 - sand) - dark);
+        let k = 4.0 * sat(0.70 + 0.25 * hard + 0.22 * (sand - 0.5) + streak * sand + (0.18 + 0.20 * massif) * (0.5 - self.dry[i]) * (1.0 - sand) - dark);
         let shade = mix(mix(SHADES[k as usize], SHADES[(k as usize + 1).min(4)], k.fract()), own, 0.3 * (1.0 - sand));
         // Old sand is red with rust, and most of all the ground of old continents, which has weathered longest.
         let red = 0.25 * rock.country(1500.0, seed + 161, 4, 0.5).clamp(-0.3, 1.6) + 0.5 * self.weathered(i, s);
@@ -1292,25 +1376,24 @@ impl Look<'_> {
             col = mix(col, v3(24.0, 44.0, 58.0), 0.8 * smooth(1.0, 0.6, self.dry[i] / ponds));
         }
 
-        // Water too narrow for a pixel darkens it, or greens it where the land around is dry.
-        let stream = match self.c.window {
-            None => smooth(1.7, 3.3, (1.0 + self.flow[i]).log10()),
-            // From close by a river is as wide as it is, or a little wider: some 0.03 km for the root of each km^3 a year.
-            Some(_) => sat(1.6 * 0.03 * self.flow[i].sqrt() / (self.c.pixel() * R_EARTH) - 0.12),
-        };
-        let valley = if self.c.window.is_none() { self.alive[0] * smooth(1.2, 0.4, moist) } else { 0.0 };
-        mix(col, mix(v3(34.0, 62.0, 76.0), v3(58.0, 66.0, 36.0), valley), 0.75 * stream * (1.0 - 0.5 * valley)) * (1.0 + 0.10 * grain + 0.05 * fine)
+        // Meadows and reeds on ground that rivers flood have the same green in all climates: 58/65/37 along the Nile, 57/63/30 along the Volga, 58/63/29 along
+        // the Mississippi. In a desert that is a dark ribbon and in a dark forest a pale one. Where nothing grows it is mud.
+        let green = mix(v3(112.0, 98.0, 72.0), v3(57.0, 62.0, 30.0), self.alive[0] * smooth(-4.0, 4.0, warm));
+        // Brooks flood hardly anything, and rivers in gorges neither.
+        let floods = self.plain[i] * smooth(0.05, 0.01, slope) * smooth(0.2, 3.0, self.flow[i].max(3.0 * self.plain[i]));
+        let col = mix(col, green, floods * (0.9 - 0.4 * cover));
+        mix(col, v3(26.0, 32.0, 17.0), 0.9 * self.stream(i)) * (1.0 + 0.10 * grain + 0.05 * fine)
     }
-    fn sea(&self, i: usize, s: &Site, grain: f32) -> V3 {
+    /// Share of the pixel under the water of a river, some 0.05 km wide for the root of each km^3 a year.
+    fn stream(&self, i: usize) -> f32 {
+        sat(0.05 * self.flow[i].sqrt() / (self.c.pixel() * R_EARTH))
+    }
+    fn sea(&self, i: usize, s: &Site) -> V3 {
         let (deep, patch) = (-self.h[i], self.rocks[i].country(500.0, self.seed + 201, 5, 0.6));
-        let temp = s.temp + 1.5 * patch;
-        let by = |cold: V3, cool: V3, mild: V3| mix(mix(cold, cool, smooth(0.0, 10.0, temp)), mild, smooth(9.0, 24.0, temp));
-        let clear = mix(v3(8.0, 35.0, 79.0), v3(11.0, 47.0, 92.0), smooth(0.7, 1.6, s.rain).max(smooth(24.0, 28.0, temp)));
-        let open = mix(by(v3(16.0, 41.0, 63.0), v3(11.0, 43.0, 74.0), clear), v3(31.0, 53.0, 88.0), smooth(30.0, 36.0, temp));
-        let open = mix(open, v3(5.0, 17.0, 46.0), 0.65);
-        let murk = 1.0 - self.clear(i, temp, 0.1 * patch);
-        let own = mix(mix(v3(7.0, 32.0, 56.0), v3(5.0, 22.0, 30.0), murk), open, smooth(0.05, 0.9, deep + 0.05 * grain));
-        through(deep * 1000.0 * (0.5 * patch).exp(), murk, mix(v3(186.0, 182.0, 156.0), MUD, murk), own)
+        let murk = 1.0 - self.clear(i, s.temp + 1.5 * patch, 0.1 * patch);
+        // Over shelves the mud of the floor feeds algae too.
+        let algae = self.spots[i].mix(|k| self.g.algae[k]) + 0.12 * patch + 0.5 * murk * smooth(0.25, 0.02, deep);
+        through(deep * 1000.0 * (0.2 * patch).exp(), murk, mix(v3(186.0, 182.0, 156.0), MUD, murk), tinted(algae))
     }
     /// Rivers, waves and algae make shallow seas between lands murky and green, like the north of the Caspian. The water over warm shallows beside the open
     /// ocean, like those of the Bahamas, is clear.
@@ -1333,6 +1416,13 @@ fn through(deep: f32, murk: f32, floor: V3, own: V3) -> V3 {
     let lost = mix(v3(0.40, 0.10, 0.08), v3(0.30, 0.11, 0.19), murk) * -deep;
     let seen = |own: f32, floor: f32, lost: f32| own + (floor - own) * lost.exp();
     v3(seen(own.x, floor.x, lost.x), seen(own.y, floor.y, lost.y), seen(own.z, floor.z, lost.z))
+}
+/// The colour of deep water by its algae. They take away blue light and leave green: MODIS sees 14/18/39 in the empty middle of the oceans, 15/20/33 where the
+/// logarithm of the algae is -0.8 and 16/24/31 where it is -0.2 (clear days of July, at least 200 km from land). About 10 of that is haze, which is not drawn on
+/// the ground. What is left is made a third brighter here.
+fn tinted(algae: f32) -> V3 {
+    let (empty, some, much, full) = (v3(4.0, 12.0, 39.0), v3(5.0, 15.0, 32.0), v3(8.0, 21.0, 29.0), v3(14.0, 32.0, 29.0));
+    mix(mix(mix(empty, some, (algae + 1.5) / 0.8), much, (algae + 0.7) / 0.7), full, algae / 0.6)
 }
 /// Mud on the floor of a lake, and deep lakes: those of wet country are brown from rotting leaves, those of dry country blue.
 const MUD: V3 = v3(142.0, 107.0, 72.0);
@@ -1451,7 +1541,7 @@ fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
             let mut white = 0.0;
             if s.sea {
                 let deep = -l.h[i];
-                col = l.sea(i, &s, grain);
+                col = l.sea(i, &s);
                 // Coral wants warm, clear water: it lines the edges of shelves and rings islands, and leaves muddy bays alone.
                 let coral = smooth(16.0, 19.0, s.temp - s.swing) * smooth(35.0, 32.0, s.temp + s.swing) * smooth(0.06, 0.02, deep) * l.clear(i, s.temp, 0.0);
                 if coral > 0.0 {
@@ -1474,10 +1564,7 @@ fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
                 shine = 255.0 - 215.0 * frozen;
             } else {
                 col = l.land(i, &s, grain, fine);
-                shine = match c.window {
-                    None => 90.0 * smooth(1.7, 3.3, (1.0 + l.flow[i]).log10()),
-                    Some(_) => 90.0 * sat(1.6 * 0.03 * l.flow[i].sqrt() / (c.pixel() * R_EARTH) - 0.12),
-                };
+                shine = 90.0 * l.stream(i);
                 // Snow lies where the year is cold, first on high ground, unless a warm summer melts it.
                 let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(13.0, 8.0, s.temp + s.swing) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
                 white = smooth(0.03, 0.07, s.ice).max(snow);
@@ -1527,6 +1614,38 @@ mod tests {
             assert!((c.read(&v, q) - (q.x + 2.0 * q.y - q.z)).abs() < 0.03, "{q:?}");
         }
         assert!(((0..c.len()).map(|i| c.area(i)).sum::<f32>() / 5.1006e8 - 1.0).abs() < 2e-3);
+    }
+
+    /// Pixels on the line between two cells at sea counted as land of a third one that has no share there, and got no rain, no warmth and no plants: a dashed
+    /// pink line beside a river's mouth.
+    #[test]
+    fn a_cell_without_a_share_has_no_say() {
+        let s = Spot { id: [0, 1, 2], w: [0.0, 0.4, 0.6] };
+        assert_eq!(s.mix_of(|k| k == 0, |_| 5.0), None);
+        assert_eq!(s.mix_of(|k| k < 2, |k| [5.0, 7.0, 9.0][k]), Some(7.0));
+    }
+
+    /// Wetness was ranked within each cell alone, so the hexagons of the grid showed as patches with sharp borders.
+    #[test]
+    fn borders_of_cells_do_not_show() {
+        let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
+        while s.t < -50.0 {
+            s.step();
+        }
+        let f = Frame::of(&s);
+        let a = Atlas::new(&f, 512, 3);
+        let (c, cell) = (a.cube, |i: usize| f.grid.nearest(f.under(a.cube.dir(i))));
+        let light = |i: usize| (a.water[i] == Water::Land && a.snow[i] < 25 && a.coast[i] > 60.0).then(|| a.color[i][..3].iter().map(|&x| x as f32).sum::<f32>() / 3.0);
+        let mut step = [(0.0, 0.0); 2];
+        for i in 0..c.len() {
+            if let (Some(x), Some(y)) = (light(i), light(c.step(i, 1, 0))) {
+                let k = &mut step[(cell(i) != cell(c.step(i, 1, 0))) as usize];
+                (k.0, k.1) = (k.0 + (x - y).powi(2), k.1 + 1.0);
+            }
+        }
+        let [inside, across] = step.map(|k: (f32, f32)| (k.0 / k.1).sqrt());
+        eprintln!("from pixel to pixel the brightness changes by {inside:.2} inside cells and {across:.2} from one cell to the next");
+        assert!(step[1].1 > 300.0 && across < 1.08 * inside, "{inside:.2} inside, {across:.2} across, {} pairs", step[1].1);
     }
 
     #[test]

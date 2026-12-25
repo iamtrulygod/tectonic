@@ -670,6 +670,16 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `rock_sand_and_mud_have_their_own_colours`
 - **Lesson:** a share says nothing without the whole.
 
+### Rivers like cracks in dry mud
+- **Seen:** while comparing with the Blue Marble at 500 m a pixel: a net of thin dark lines over all green country.
+- **Cause, first guess:** rivers were painted as dark water about ten times as wide as they are. From space one hardly sees the water. One sees the flooded ground beside it, which is paler than a forest and greener than a desert. So flooded ground got one green in all
+  climates, as wide as measured along the Nile, Volga, Mississippi and Amazon. That was right, but the lines stayed.
+- **Cause, found:** every brook made its whole pixel, 12 km wide, the wettest ground around, and wet ground is greener. Now it counts for the share of the pixel that it floods.
+- **Found beside it:** pale curls like worms along steep slopes, for the same reason, and patches with straight, sharp borders. Wetness was ranked within each cell of the grid, so the ranks jumped where one cell met the next. Now they pass over gradually.
+- **Also:** a dashed pink line beside a river's mouth, on the line between two cells at sea. The only land cell around had a share of exactly 0 there, and the mean over nothing was given as 0: no rain, no warmth, no plants. That mean is now an `Option`, so nobody can forget the case again.
+- **Test:** `borders_of_cells_do_not_show`, `a_cell_without_a_share_has_no_say`
+- **Measured wrong on the way:** the ground seemed half as varied as the real one over 5 km. But the picture that was measured had pixels 12 km wide, and three of the real places had a piece of sea in them. Measured alike, the ground was at most a quarter too even.
+
 ### Seas like swimming pools
 - **Seen:** by the user: lakes looked flat, and the coast as if cut out with scissors. Lakes had one blue from shore to shore, and shelf seas were turquoise, often brighter than the land beside them.
 - **Cause:** the colours of the sea came from a version of NASA's picture into which the depth of the sea floor is painted. In the one without it, seas 40 m deep are as dark as the ocean.
@@ -678,4 +688,5 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Not done:** white rims around salt lakes. They catch the eye around the Aral Sea, but measured around whole lakes there are none.
 - **Found on the way:** 5.6% of the simulated sea is less than 10 m deep, most of it filled to the brim by rivers. That is far too much, and not solved yet, see the [roadmap](ROADMAP.md).
 - **Caught before it was drawn:** a rule that coral grows where the water is shallow and deep. Both were asked of the same spot, so there would have been no coral at all.
-- **Test:** `lakes_have_the_colours_of_real_ones`
+- **Third look:** the open ocean had the same blue nearly everywhere and ended in a straight dark green line where the shelf began. The Blue Marble could not show that: its deep ocean is painted in one flat colour. Daily pictures and maps of algae could.
+- **Test:** `lakes_have_the_colours_of_real_ones`, `seas_are_green_where_the_real_ones_are`

@@ -267,6 +267,40 @@ mod tests {
             if last.is_none() { break; }
         }
     }
+    /// Green in the water, as the logarithm of mg of chlorophyll per m^3: means of 36 days of 2005, seen by MODIS on Aqua, in boxes of latitude and longitude.
+    #[test]
+    fn seas_are_green_where_the_real_ones_are() {
+        let (_, f) = settled(5);
+        let algae = crate::atlas::sea_life(&f);
+        let real = [
+            ("South Pacific, middle", -30, -18, -130, -95, -1.74), ("North Pacific, middle", 15, 28, 150, 175, -1.46), ("North Atlantic, middle", 20, 32, -70, -45, -1.38),
+            ("South Atlantic, middle", -25, -12, -32, -15, -1.52), ("Indian Ocean, middle", -30, -18, 65, 100, -1.43), ("Pacific, equator", -3, 3, -140, -95, -0.80),
+            ("Pacific, warm pool", -4, 4, 150, 170, -1.23), ("Peru", -16, -6, -86, -76, -0.42), ("Chile", -38, -28, -78, -71, -0.38), ("Benguela", -28, -18, 7, 14, -0.45),
+            ("Canary", 14, 26, -22, -16, -0.34), ("California", 28, 40, -128, -118, -0.74), ("Arabian Sea", 14, 22, 54, 62, -0.26), ("Bay of Bengal", 8, 18, 83, 93, -0.78),
+            ("North Atlantic", 48, 58, -35, -18, -0.53), ("Norwegian Sea", 64, 72, -5, 10, -0.51), ("Labrador Sea", 54, 62, -55, -45, -0.40), ("North Pacific", 44, 52, -175, -145, -0.61),
+            ("Bering Sea", 55, 62, -178, -165, -0.27), ("South of India", -52, -45, 60, 110, -0.84), ("Southern Ocean", -58, -50, -150, -100, -0.89), ("Patagonia", -50, -40, -65, -58, -0.13),
+            ("Gulf of Guinea", -4, 4, -5, 7, -0.66), ("Off Japan", 36, 44, 145, 160, -0.62), ("Mediterranean", 32, 38, 15, 33, -0.99), ("Red Sea", 16, 26, 35, 41, -0.60),
+            ("Indonesia", -8, 2, 105, 130, -0.55), ("Coral Sea", -20, -12, 150, 165, -1.16),
+        ];
+        let mut both: Vec<(f32, f32)> = vec![];
+        for (name, south, north, west, east, is) in real {
+            let (sum, all) = (0..f.grid.n).filter(|&i| !f.land(i)).fold((0.0, 0.0), |s, i| {
+                let (lat, lon) = f.grid.pos[i].lat_lon();
+                let on = lat >= south as f32 && lat <= north as f32 && lon >= west as f32 && lon <= east as f32;
+                if on { (s.0 + algae[i] * f.grid.area[i], s.1 + f.grid.area[i]) } else { s }
+            });
+            if all > 0.0 {
+                eprintln!("{name:24} {:5.2}, really {is:5.2}", sum / all);
+                both.push((sum / all, is));
+            }
+        }
+        let n = both.len() as f32;
+        let (a, b) = both.iter().fold((0.0, 0.0), |s, x| (s.0 + x.0 / n, s.1 + x.1 / n));
+        let (ab, aa, bb) = both.iter().fold((0.0, 0.0, 0.0), |s, x| (s.0 + (x.0 - a) * (x.1 - b), s.1 + (x.0 - a).powi(2), s.2 + (x.1 - b).powi(2)));
+        let off = (both.iter().map(|x| (x.0 - x.1).powi(2)).sum::<f32>() / n).sqrt();
+        eprintln!("{n} seas: likeness {:.2}, off by {off:.2}", ab / (aa * bb).sqrt());
+        assert!(n > 24.0 && ab / (aa * bb).sqrt() > 0.75 && off < 0.3, "likeness {:.2}, off by {off:.2}, {n} seas", ab / (aa * bb).sqrt());
+    }
     /// The satellite view had one colour for each biome, with a sharp border around it and hardly any variety inside.
     #[test]
     fn ground_changes_colour_as_gradually_and_as_much_as_on_the_real_earth() {

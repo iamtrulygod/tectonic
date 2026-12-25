@@ -44,6 +44,7 @@ pub use aftermath::Aftermath;
 pub use books::{Books, RHO};
 pub use climate::Climate;
 pub use shine::cloud;
+pub(crate) use currents::rising;
 pub use water::storms;
 pub use life::Cover;
 pub use winds::{day_length, Belts};
