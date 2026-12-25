@@ -515,3 +515,90 @@ fn ends_near_earth(level: u32) {
     assert!(bad.is_empty(), "{bad:#?}");
     assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
 }
+
+/// Turning a planet by half a cell changes nothing but where its cells lie. Coasts and islands that change all the same come from the grid
+/// alone, and flicker in the replay while plates move over it. World Orogen has a test like this one.
+#[test]
+fn a_planet_looks_the_same_wherever_its_cells_lie() {
+    // Young planets have little land, so this one is made up: continents on two fifths of the globe, rough at every width.
+    let made_up = |seed: u32| {
+        let mut s = Sim::new(Params { level: 5, seed: seed as u64, impact_flux: 0.0, ..Default::default() });
+        let g = s.g.clone();
+        let high = |x: V3| fbm(x * 1.7, 5 + seed, 9);
+        let mut all: Vec<f32> = g.pos.iter().map(|&x| high(x)).collect();
+        all.sort_by(f32::total_cmp);
+        let coast = all[g.n * 6 / 10];
+        for (&l, c) in s.plates.iter_mut().flat_map(|p| p.loc.iter().zip(&mut p.cols)) {
+            let h = high(g.pos[l as usize]) - coast;
+            *c = if h > 0.0 { Col { hc: 28.0 + 50.0 * h, lith: 130.0, depl: 0.6, ..Default::default() } } else { Col { ho: 7.0, lith: 80.0, ..Default::default() } };
+        }
+        // Nor does the mantle lift anything, for it has a grid of its own.
+        s.mantle.up.fill(0.0);
+        s.mantle.lo.fill(0.0);
+        s
+    };
+    /// Land at points four times as close as cells, on a planet turned by `by` (a rotation vector). `crude` reads the nearest column instead of
+    /// a mean of the three around.
+    fn land(s: &Sim, fine: &Grid, by: V3, crude: bool) -> Vec<bool> {
+        let (mut s, by) = (s.clone(), [by.x as f64, by.y as f64, by.z as f64]);
+        // All plates turn as one, so none moves against another.
+        s.plates.iter_mut().for_each(|p| p.w = by);
+        s.dt = 1.0;
+        s.remap();
+        s.btype.fill(B_NONE);
+        if crude {
+            for i in 0..s.g.n {
+                let p = &s.plates[s.own[i] as usize];
+                if let Some(&c) = p.get(s.g.nearest(p.m.tmul(s.g.pos[i]))) {
+                    s.col[i] = c;
+                }
+            }
+        }
+        s.isostasy();
+        let turn = Quat::from_rotvec(by).mat();
+        fine.pos.par_iter().map(|&x| {
+            let (id, w) = s.g.bary(turn.mul(x));
+            (0..3).map(|k| w[k] * (s.z[id[k] as usize] - s.sea_level)).sum::<f32>() > 0.0
+        }).collect()
+    }
+    let measure = |crude: bool| {
+        let all: Vec<[f32; 5]> = [1, 2, 3, 4].into_par_iter().map(|seed| {
+            let s = made_up(seed);
+            let (dx, fine) = (s.g.dx, Grid::new(s.g.level + 2));
+            let views = [v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0), v3(-0.6, -0.6, -0.5)].map(|axis| land(&s, &fine, axis * (0.5 * dx / R_EARTH), crude));
+            let mut sum = [0f32; 5];
+            for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 0)].map(|(a, b)| (&views[a], &views[b])) {
+                let mut seen = vec![false; fine.n];
+                for i in 0..fine.n {
+                    sum[0] += if a[i] != b[i] { fine.area[i] } else { 0.0 };
+                    sum[1] += if a[i] { fine.area[i] } else { 0.0 };
+                    sum[2] += dx * fine.nb(i).iter().zip(&fine.elen[i]).filter(|e| a[i] && !a[*e.0 as usize]).map(|e| *e.1).sum::<f32>();
+                    if !a[i] || seen[i] {
+                        continue;
+                    }
+                    let (mut todo, mut kept) = (vec![i], false);
+                    seen[i] = true;
+                    while let Some(i) = todo.pop() {
+                        kept |= b[i];
+                        for &j in fine.nb(i) {
+                            if a[j as usize] && !std::mem::replace(&mut seen[j as usize], true) {
+                                todo.push(j as usize);
+                            }
+                        }
+                    }
+                    sum[3] += 1.0;
+                    sum[4] += !kept as u8 as f32;
+                }
+            }
+            sum
+        }).collect();
+        let [change, land, coast, islands, gone] = std::array::from_fn(|k| all.iter().map(|a| a[k]).sum::<f32>());
+        println!("land {:.0}%, {:.1}% of it changes, the coast moves by {:.3} cells, {gone} of {islands} islands go", land / 16.0 / 5.1e6, 100.0 * change / land, change / coast);
+        (land / 16.0 / 510e6, change / coast, gone / islands)
+    };
+    let (land, coast, gone) = measure(false);
+    let (_, worse, lost) = measure(true);
+    assert!((0.2..0.4).contains(&land), "land on {land:.2} of the globe");
+    assert!(coast < 0.1 && gone < 0.2, "turned by half a cell, the coast moves by {coast:.3} cells and {:.0}% of the islands go", 100.0 * gone);
+    assert!(worse > 1.5 * coast, "the test does not see a cruder view: {worse:.3} cells and {lost:.2}");
+}

@@ -139,3 +139,13 @@ The most in a single frame was 0.21%, some 2.1 billion years ago. That was sea i
 
 In the satellite view and the fantasy map, 0.034% of the planet changed back from one moment to the next around 600 million years ago, nearly all of it single pixels along the shores, which glide with their plates.
 Patches of three pixels or more made up 0.001%, all of them sea and land. No lake jumped.
+
+**How much comes from the grid alone.** A test turns planets by half a cell, which changes nothing but where the cells lie
+(`a_planet_looks_the_same_wherever_its_cells_lie`, four made-up planets with 240 km cells). A cruder way of reading the plates is there to show that the test can tell.
+
+| Version | Land that changes | How far the coast moves, in cells | Islands that go |
+|---|---|---|---|
+| Steadiness test | 3.0% | 0.08 | 28 of 195 |
+| The same, but each cell reads only the nearest column | 11.2% | 0.29 | 51 of 230 |
+
+The islands that go are about a cell wide. In the replay they come and go less than that, because maps show water and land that last.
