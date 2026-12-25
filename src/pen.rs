@@ -927,7 +927,7 @@ mod tests {
         let mut parts = [0; 4];
         peaks.iter().for_each(|s| parts[(s.snow > 0.01) as usize + (s.snow > 0.33) as usize + (s.snow > 0.9) as usize] += 1);
         eprintln!("{} mountains and volcanoes: {} bare, {} up to a third white, {} up to nine tenths, {} more", peaks.len(), parts[0], parts[1], parts[2], parts[3]);
-        let show = render::Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds: 0.0 };
+        let show = render::Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, floor: 0.0, clouds: 0.0 };
         use Kind::{Fantasy, Satellite};
         // The app does this once, when the map first shows.
         let begun = std::time::Instant::now();

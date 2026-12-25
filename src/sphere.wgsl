@@ -8,7 +8,7 @@ struct U {
     show: vec4f,    // boundaries, rivers, graticule, coastlines
     pick: vec4f,    // where the marked point is on screen, in pixels, w = visible
     size: vec4u,    // lookup table width, size of the panel in pixels
-    back: vec4f,    // x = see `ease` in sky.rs, z = pixels per point, w = how much of the usual share of the sky is under clouds, 0 to 1
+    back: vec4f,    // x = see `ease` in sky.rs, y = how much of a chart of the sea floor shows, z = pixels per point, w = how much of the usual share of the sky is under clouds, 0 to 1
 };
 @group(0) @binding(0) var<uniform> u: U;
 const PI = 3.14159265;

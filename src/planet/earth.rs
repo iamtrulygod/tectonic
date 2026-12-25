@@ -252,7 +252,7 @@ mod tests {
                 ("south", Projection::Globe, -55.0, 20.0, 1.0, 1.0), ("north", Projection::Globe, 50.0, -40.0, 2.6, 1.0), ("map", Projection::Mollweide, 0.0, 0.0, 1.0, 1.0),
                 ("clear", Projection::Mollweide, 0.0, 0.0, 1.0, 0.0), ("half", Projection::Globe, 25.0, -30.0, 1.0, 0.5), ("quarter", Projection::Globe, 25.0, -30.0, 1.0, 0.25), ("flat", Projection::Equirect, 0.0, 0.0, 1.0, 1.0),
             ] {
-                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, floor: 0.0, clouds };
                 let (w, h) = match kind { Projection::Globe => (1024, 1024), Projection::Equirect => (2048, 1024), _ => (1536, 800) };
                 let Some(px) = offscreen::view(p.clone(), crate::layers::Kind::Satellite, View { kind, lon, lat, zoom }, show, w, h) else { return };
                 let file = std::io::BufWriter::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap());

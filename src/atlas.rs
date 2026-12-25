@@ -184,7 +184,7 @@ pub struct Atlas {
     pub coast: Vec<f32>,
     /// What kind of country each pixel is, as a `Biome`.
     pub biome: Vec<u8>,
-    /// What a camera in orbit sees, sRGB. The last value is how much it shines: 255 for water.
+    /// What a camera in orbit sees, sRGB. The last value is how much it shines: 255 for the sea, 250 for lakes.
     pub color: Vec<[u8; 4]>,
     /// How much of each pixel lies under snow or ice there: 255 for all of it.
     pub snow: Vec<u8>,
@@ -1566,7 +1566,8 @@ fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
             } else if s.lake > 0.004 {
                 let frozen = smooth(-6.0, -8.0, s.temp);
                 col = mix(l.lake(i, &s), v3(216.0, 226.0, 234.0), frozen);
-                shine = 255.0 - 215.0 * frozen;
+                // A little less than the sea, so that no chart of the sea floor is laid over lakes that lie below its level.
+                shine = 250.0 - 210.0 * frozen;
             } else {
                 col = l.land(i, &s, grain, fine);
                 shine = 90.0 * l.stream(i);
@@ -2027,7 +2028,7 @@ mod tests {
             if std::env::var("ONLY").is_ok_and(|v| !v.split(',').any(|v| v == name)) {
                 continue;
             }
-            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds: 0.0 };
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, floor: std::env::var("FLOOR").map_or(0.5, |v| v.parse().unwrap()), clouds: 0.0 };
             // Closer up the app works out the part in view again.
             let close = (zoom > 3.0).then(|| {
                 let mid = V3::from_lat_lon(lat, lon);

@@ -138,7 +138,7 @@ pub struct App {
 /// Scripted run used for testing: `tectonic --shot out.png --to -2500 [--at -2600] [--level 5] [--coarse]
 /// [--seed 1] [--layer Plates] [--proj globe|region|map|mollweide] [--lat 20] [--lon 40] [--zoom 1]
 /// [--tab charts|place|events|planet] [--section] [--arrows] [--pick lat,lon] [--hit km] [--size 1500x920]
-/// [--clouds 0.5] [--open file.planet] [--autosave]`
+/// [--clouds 0.5] [--floor 0.5] [--open file.planet] [--autosave]`
 /// Several pictures can be taken from one run by separating their settings with `--next`. Without `--shot` the window stays open, for use as usual.
 #[derive(Clone)]
 pub struct Shot {
@@ -232,7 +232,7 @@ impl App {
             frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
             view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
             layer: 0,
-            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, clouds: 1.0 },
+            show: Overlays { boundaries: true, rivers: true, graticule: false, coast: true, detail: true, relief: 1.0, floor: 0.5, clouds: 1.0 },
             arrows: false, winds: false, craters: true, plumes: false, tool: Tool::Inspect, impactor: 12.0, pick: None, section: false, azimuth: 90.0, length: 12000.0,
             tab: Tab::Charts, kinds: [true; 8], story: None, heading: None, struck: None, clock: Instant::now(), note: None, shot, saved: Default::default(),
             auto: false, shelf: vec![], looked: None, sure: None,
@@ -527,6 +527,9 @@ impl App {
             ui.add(Slider::new(&mut self.show.relief, 0.0..=3.0).text("Shading").show_value(false));
             let percent = |x: f64, _: std::ops::RangeInclusive<usize>| if x < 0.005 { "off".into() } else { format!("{:.0}%", x * 100.0) };
             let read = |s: &str| if s.trim() == "off" { Some(0.0) } else { s.trim().trim_end_matches('%').trim().parse::<f64>().ok().map(|x| x / 100.0) };
+            ui.add(Slider::new(&mut self.show.floor, 0.0..=1.0).text("Sea floor").custom_formatter(percent).custom_parser(read)).on_hover_text(
+                "In the satellite view. Light does not reach the floor of the deep sea, so a photograph never shows it: that is \"off\". At 100% the sea is a chart of its depth. In between, shallow coasts keep the colours of a photograph. Lakes turn blue along with the sea.",
+            );
             ui.add(Slider::new(&mut self.show.clouds, 0.0..=1.0).text("Clouds").custom_formatter(percent).custom_parser(read)).on_hover_text(
                 "In the satellite view. At 100% each place is as cloudy as the simulation says. Less means a clearer day: fewer clouds, but no thinner ones. Their shapes are made up.",
             );
@@ -1316,6 +1319,7 @@ impl App {
                 "plumes" => self.plumes = v != "off",
                 "grid" => self.show.graticule = v != "off",
                 "detail" => self.show.detail = v != "off",
+                "floor" => self.show.floor = if v == "off" { 0.0 } else { v.parse::<f32>().map_or(0.5, |x| x.clamp(0.0, 1.0)) },
                 "clouds" => self.show.clouds = if v == "off" { 0.0 } else { v.parse::<f32>().map_or(1.0, |x| x.clamp(0.0, 1.0)) },
                 "lines" => self.show.boundaries = v != "off",
                 "tool" => self.tool = if v == "impact" { Tool::Impact } else { Tool::Inspect },

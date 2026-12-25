@@ -497,6 +497,8 @@ pub struct Overlays {
     pub coast: bool,
     pub detail: bool,
     pub relief: f32,
+    /// In the satellite view: how much of a chart of the sea floor shows, from 0 for a photograph to 1.
+    pub floor: f32,
     /// In the satellite view: how much of the usual share of the sky is under clouds, 0 to 1.
     pub clouds: f32,
 }
@@ -562,7 +564,7 @@ impl Draw {
             show: [on(self.show.boundaries), on(self.show.rivers), on(self.show.graticule), on(self.show.coast)],
             pick: self.pick.and_then(|p| self.view.project(self.rect, p)).map_or([0.0; 4], |p| [p.x * ppp, p.y * ppp, 0.0, 1.0]),
             size: [g.tab_n as u32, (self.panel.x * ppp) as u32, (self.panel.y * ppp) as u32, 0],
-            back: [self.finished.as_ref().map_or(1.0, |f| f.1.ease), 0.0, ppp, self.show.clouds],
+            back: [self.finished.as_ref().map_or(1.0, |f| f.1.ease), self.show.floor, ppp, self.show.clouds],
         };
         queue.write_buffer(&gpu.uniform, 0, bytemuck::bytes_of(&u));
     }
@@ -752,7 +754,7 @@ mod tests {
         ] {
             let mut gpu = Gpu::new(dev, format);
             let scene = Arc::new(Scene { grid: Arc::new(Grid::new(1)), cells: vec![], plates: vec![], lut: vec![], kind, o2: 0.0, id: 1 });
-            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, floor: 0.0, clouds };
             let view = View { kind: Projection::Globe, lon: 20.0, lat: 20.0, zoom };
             Draw { scene, view, rect: r, show, pick: None, finished: Some((kind, pictures.clone())), close: None, panel: r.size() }.upload(&mut gpu, dev, queue, 1.0);
             let mut ms: Vec<f32> = (0..9).map(|_| pace(&gpu, dev, queue, format, w, h, 10)).collect();
@@ -780,7 +782,7 @@ mod tests {
             let view = View { kind, lon: 70.0, lat, zoom: 1.1 };
             for (get, want) in gets {
                 let layer = Layer { name: "", group: "", unit: "", about: "", lo: -1.0, hi: 1.0, log: false, ramp: &[[0; 3], [255; 3]], kind: Kind::Scalar, get };
-                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0, clouds: 0.0 };
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0, floor: 0.0, clouds: 0.0 };
                 let d = Draw { scene: Arc::new(painter.scene(&frame, &layer)), view, rect: r, show, pick: None, finished: None, close: None, panel: r.size() };
                 d.upload(&mut gpu, dev, queue, 1.0);
                 let px = render(&gpu, dev, queue, format, w, h);
@@ -803,6 +805,49 @@ mod tests {
         }
     }
 
+    /// The slider for the sea floor goes from a photograph to a chart. Land stays as in the photograph, and coasts do until the last tenth of the way. Lakes turn blue along with the sea.
+    #[test]
+    fn a_slider_leads_from_a_photograph_to_a_chart_of_the_sea_floor() {
+        if card().is_none() {
+            return;
+        }
+        let sim = crate::planet::Sim::new(crate::params::Params { level: 4, ..Default::default() });
+        let mut a = Atlas::new(&Frame::of(&sim), crate::atlas::QUICK, 1);
+        // Five strips: a coast 5 m deep, a ridge, a plain, land, and a lake that lies below the level of the sea.
+        let strip = |q: V3| ((q.lat_lon().1 + 180.0) / 72.0) as usize % 5;
+        let gray = 30u8;
+        for i in 0..a.cube.len() {
+            let k = strip(a.cube.dir(i));
+            (a.height[i], a.color[i]) = ([-0.005, -2.6, -5.5, 0.3, -0.2][k], [gray, gray, gray, [255, 255, 255, 0, 250][k]]);
+        }
+        let p = Arc::new(Pictures::new(&a));
+        let (w, h) = (512u32, 256u32);
+        let (r, view) = (Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32)), View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 });
+        // The blue in the middle of each strip.
+        let blue = |floor: f32| -> [f32; 5] {
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor, clouds: 0.0 };
+            let px = super::offscreen::view(p.clone(), Kind::Satellite, view, show, w, h).unwrap();
+            let mut sum = [(0.0, 0.0); 5];
+            for (x, y) in (h / 2 - 8..h / 2 + 8).flat_map(|y| (0..w).map(move |x| (x, y))) {
+                let Some(q) = view.unproject(r, Pos2::new(x as f32 + 0.5, y as f32 + 0.5)) else { continue };
+                let off = (q.lat_lon().1 + 180.0) % 72.0;
+                if (24.0..48.0).contains(&off) {
+                    let s = &mut sum[strip(q)];
+                    (s.0, s.1) = (s.0 + px[((y * w + x) * 4 + 2) as usize] as f32, s.1 + 1.0);
+                }
+            }
+            sum.map(|s| s.0 / s.1)
+        };
+        let [photo, half, most, chart] = [0.0, 0.5, 0.9, 1.0].map(blue);
+        eprintln!("coast, ridge, plain, land and lake: {photo:.0?} in the photograph, {half:.0?} halfway, {most:.0?} at 90%, {chart:.0?} in the chart");
+        assert!(photo[..3].iter().all(|x| (x - photo[0]).abs() < 2.0), "a photograph shows no floor");
+        assert!([half, most, chart].iter().all(|x| (x[3] - photo[3]).abs() < 1.5), "land must not change");
+        assert!((half[0] - photo[0]).abs() < 1.5 && (most[0] - photo[0]).abs() < 1.5 && chart[0] > photo[0] + 20.0, "coasts keep their colours to 90%");
+        assert!(half[1] > half[2] + 15.0 && chart[1] > chart[2] + 30.0, "ridges must stand out");
+        assert!(half[4] > photo[4] + 20.0 && chart[4] > half[4] + 20.0 && (chart[4] - chart[1]).abs() < 40.0, "lakes must turn blue with the sea");
+        assert!((half[2] - 0.5 * (photo[2] + chart[2])).abs() < 8.0, "halfway is not in the middle");
+    }
+
     /// Half on the slider means clouds over half as much of the sky, each as thick as ever, and not a veil over all of them.
     #[test]
     fn a_clearer_day_has_fewer_clouds_but_no_thinner_ones() {
@@ -820,7 +865,7 @@ mod tests {
         // Share of the sky under clouds, for all and for each of six belts, and how much light those clouds throw back: all of them, and away from their rims.
         // Small clouds have more rim for their size, and rims are thin.
         let look = |clouds: f32| {
-            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds };
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds };
             let px = super::offscreen::view(p.clone(), Kind::Satellite, view, show, w, h).unwrap();
             let light: Vec<f32> = px.chunks(4).map(|c| (c[0] as f32 / 255.0).powf(2.2)).collect();
             let (mut area, mut under, mut whole, mut inner) = ([0.0f32; 7], [0.0f32; 7], 0.0, (0.0, 1e-9));
@@ -864,7 +909,7 @@ mod tests {
         }
         let n = 64;
         let cube = crate::atlas::Cube::new(n);
-        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
         for along in [|q: V3| q.x, |q: V3| q.y, |q: V3| q.z] {
             let side: Vec<f32> = (0..cube.len()).map(|i| along(cube.dir(i))).collect();
             let small = crate::atlas::Cube::new(n / 4);
@@ -918,7 +963,7 @@ mod tests {
             }
         };
         let wide = Arc::new(Pictures::new(&picture(crate::atlas::Cube::new(64), &|_| false)));
-        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
         for (lat, lon, turned) in [(0.0, 10.0, 0.0f32), (52.0, -120.0, 0.6), (-86.0, 75.0, 2.5)] {
             let mid = V3::from_lat_lon(lat, lon);
             let (e, n) = mid.east_north();
@@ -1000,7 +1045,7 @@ mod tests {
             wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], snow: vec![], isles: vec![255; 6 * 128 * 128], coast, sky: crate::sky::Sky::clear(),
         };
         let p = Arc::new(Pictures::new(&a));
-        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
         let mut all = vec![];
         for view in views {
             let px = offscreen::view(p.clone(), Kind::Fantasy, view, show, w, h).unwrap();
@@ -1054,7 +1099,7 @@ mod tests {
                 t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
                 wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(192).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(192).len()], snow: vec![], isles, coast: coast.clone(), sky: crate::sky::Sky::clear(),
             };
-            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
             offscreen::view(Arc::new(Pictures::new(&a)), Kind::Fantasy, view, show, w, h).unwrap()
         };
         let (some, none) = (picture(sizes.clone()), picture(vec![0; sizes.len()]));
@@ -1151,7 +1196,7 @@ mod tests {
         let (w, h) = (640u32, 400u32);
         let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
         let view = View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 };
-        let show = Overlays { boundaries: false, rivers, graticule: false, coast, detail: true, relief: 1.0, clouds: 0.0 };
+        let show = Overlays { boundaries: false, rivers, graticule: false, coast, detail: true, relief: 1.0, floor: 0.0, clouds: 0.0 };
         let px = layer_picture(frame, layer, view, show, w, h)?;
         let at = |k: u32| view.unproject(r, Pos2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5));
         Some((0..w * h).filter_map(|k| at(k).map(|q| (q, px[k as usize * 4..][..3].try_into().unwrap()))).collect())

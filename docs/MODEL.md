@@ -827,6 +827,9 @@ Shelf seas 40 m deep look like the ocean, as they do there.
   Peru and along the equator, and where cold stirs it; the middle of warm oceans is nearly empty and violet-blue. The law has three terms, for warmth, rising water and distance from land. It was fitted to 36 days of 2005 seen by
   [MODIS](https://gibs.earthdata.nasa.gov/) over a map of the Earth with simulated winds and warmth. For 28 seas the likeness (correlation) is 0.88, and the typical error a factor of 1.7, while the seas differ by a factor of 40. The Mediterranean is emptier
   than the law says, and seas next to deserts are greener. The colours are those of clear days in July, less the haze and a third brighter. The Blue Marble does not help here: its deep ocean is a single colour, painted in.
+- *The floor of the deep sea* is in no photograph, since light is lost long before it. Pictures of the Earth that show ridges and trenches have them painted in from measured depths. The slider **Sea floor** goes from the
+  photograph (off) to such a chart (100%), in the colours of NASA's Blue Marble with the sea floor (measured in ten places), and stands halfway at first. Coasts keep their own colours in water of less than 10 m, and lose them by 90 m, until the last tenth of the way. Lakes turn blue in step, though no chart does that:
+  beside a blue ocean, dark lakes look like holes.
 - *Clear or murky:* shallow seas between lands are murky from rivers, waves and algae, as the northern Caspian is. Turquoise banks and coral need warm water beside the deep open ocean, as in the Bahamas.
 - *Lakes* are as deep on average as in the simulation, and get deeper away from the shore within some 12 km (assumed). Their shores are as ragged as coasts. Lakes without an outlet get no pale rim: around 11 real ones, the ground by the water has the colour of the ground 50 km off.
 - *The water's edge:* a pixel there shows some of both sides, as in a photograph.

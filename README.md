@@ -41,7 +41,7 @@ leave that out, clear **Finer finish** on the **Planet** tab. The size of the ce
 | Turn and zoom | Drag, scroll. Double-click to centre a point |
 | Move through time | Drag on the timeline, press space to play, or use the arrow keys (10 Myr) |
 | Change what is shown | Pick one of the 42 layers on the left. The legend is at the lower right |
-| See the planet in detail | Pick **Satellite view** or **Fantasy map**, first in the list, at any moment. While time passes they are drawn coarsely, and finely once it stands still. Zoom in on the satellite view and hold still for a moment, and it draws that part more finely. **Clouds**, below, sets how much of the sky they cover, down to none |
+| See the planet in detail | Pick **Satellite view** or **Fantasy map**, first in the list, at any moment. While time passes they are drawn coarsely, and finely once it stands still. Zoom in on the satellite view and hold still for a moment, and it draws that part more finely. **Clouds**, below, sets how much of the sky they cover, down to none. **Sea floor** goes from a photograph, which never shows the floor of the deep sea, to a chart of its depth |
 | See a place as it is | **Regional**, above the map, is flat but not stretched, even at the poles |
 | See motion | Tick **Plate motion arrows** or **Prevailing winds** on the left |
 | Read a point | Click it. The **Place** tab lists everything there and can cut a cross-section |
