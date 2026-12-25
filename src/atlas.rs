@@ -216,6 +216,19 @@ impl Atlas {
     }
 }
 
+/// The same with a spread of about 1. Each octave has `keep` times the height of the one before: 0.5 is smooth, 0.65 rough.
+fn country(p: V3, seed: u32, octaves: u32, keep: f32) -> f32 {
+    const TURN: M3 = M3([v3(0.0, 0.8, 0.6), v3(-0.8, 0.36, -0.48), v3(-0.6, -0.48, 0.64)]);
+    let (mut q, mut amp, mut sum, mut all) = (TURN.mul(p), 1.0, 0.0, 0.0);
+    for o in 0..octaves {
+        sum += fbm(q, seed + o * 131, 1) * amp;
+        all += amp * amp;
+        q = TURN.mul(q) * 2.0;
+        amp *= keep;
+    }
+    sum / (0.18 * all.sqrt())
+}
+
 /// A piece of ground as its plate knows it, for noise that travels with the rock: a place in the frame of the plate, which plate, and its share.
 /// Near an edge two or three plates have a share, or the noise would tear there.
 #[derive(Clone, Copy, Default)]
@@ -226,6 +239,25 @@ struct Rock {
 impl Rock {
     fn noise(&self, scale: f32, seed: u32, octaves: u32) -> f32 {
         self.at[..self.n].iter().map(|(x, _, w)| fractal(*x * scale, seed, octaves) * w).sum()
+    }
+    /// Noise of spread 1 with waves of so many km and shorter, whatever the size of the cells.
+    fn country(&self, km: f32, seed: u32, octaves: u32, keep: f32) -> f32 {
+        self.at[..self.n].iter().map(|(x, _, w)| country(*x * (R_EARTH / km), seed, octaves, keep) * w).sum()
+    }
+    /// The same rock, folded: each place takes after one some way off.
+    fn folded(&self, km: f32, seed: u32) -> Rock {
+        let mut r = *self;
+        for (x, _, _) in &mut r.at[..self.n] {
+            let q = *x * (R_EARTH / km);
+            *x = *x + v3(country(q, seed, 3, 0.5), country(q, seed + 1, 3, 0.5), country(q, seed + 2, 3, 0.5)) * (0.22 * km / R_EARTH);
+        }
+        r
+    }
+    /// Rock some way off.
+    fn aside(&self, f: &Frame, way: V3) -> Rock {
+        let mut r = *self;
+        r.at[..self.n].iter_mut().for_each(|(x, k, _)| *x = *x + f.plates[*k as usize].1.tmul(way));
+        r
     }
     /// Noise in all three directions.
     fn bend(&self, f: &Frame, scale: f32, seed: u32, octaves: u32) -> V3 {
@@ -676,7 +708,7 @@ impl Ground<'_> {
     #[allow(clippy::too_many_arguments)]
     fn finish(&self, cube: Cube, spots: &[Spot], rocks: &[Rock], nearest: &[u32], s: Shaped, mut rivers: Vec<River>, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
         let Shaped { height, water, coast, flow, delta } = s;
-        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta: &delta, seed: self.seed };
+        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], delta: &delta, seed: self.seed, alive: alive(self.f) };
         look.dry = look.rank(nearest);
         if !go_on(0.8) {
             return None;
@@ -696,7 +728,7 @@ impl Ground<'_> {
             smooth = (0..cube.len()).into_par_iter().map(|i| if icy(i) { 0.2 * smooth[i] + 0.1 * EIGHT.iter().map(|&(x, y)| smooth[cube.step(i, x, y)].max(0.0)).sum::<f32>() } else { smooth[i] }).collect();
         }
         look.h = &smooth;
-        let (color, snow) = paint(&look, &biome);
+        let (color, snow) = paint(&look);
         let (wash, cover) = if cube.window.is_none() { tint(self, cube, &biome, &water) } else { (vec![], vec![]) };
         let isles = if cube.window.is_none() { lands(cube, &water) } else { vec![] };
         let sky = if cube.window.is_some() { Sky::clear() } else { Sky::new(self.f, if cube.n > QUICK { crate::sky::SIZE } else { crate::sky::QUICK }, self.seed as u64) };
@@ -941,6 +973,30 @@ struct Look<'a> {
     dry: Vec<f32>,
     delta: &'a [bool],
     seed: u32,
+    /// How much of what could be green is, and how much of what could be forest.
+    alive: [f32; 2],
+}
+/// How far the rain goes: all that falls in a year next to what plants need where it is so warm, after Koeppen's border of the dry climates.
+fn moisture(temp: f32, rain: f32, summer: f32) -> f32 {
+    rain.max(0.002) / (0.02 * temp.max(0.0) + 0.28 * sat((summer - 0.3) / 0.4) + 0.04)
+}
+/// The share of the ground that plants hide where the rain goes so far. Fitted to the colours of 22,000 places in NASA's Blue Marble.
+fn greened(moist: f32) -> f32 {
+    1.0 - (-moist / 0.75).exp()
+}
+/// Life may be young or poor: how green the wet lands are, and how wooded the wettest, next to those of today.
+fn alive(f: &Frame) -> [f32; 2] {
+    let (mut green, mut wood) = ((0.0, 1e-3), (0.0, 1e-3));
+    for i in (0..f.grid.n).filter(|&i| f.land(i) && f.get(F::Ice, i) < 0.01 && f.get(F::Temp, i) + f.get(F::Swing, i) > 11.0) {
+        let x = moisture(f.get(F::Temp, i), f.get(F::Precip, i), f.get(F::Summer, i));
+        if x > 1.0 {
+            green = (green.0 + f.get(F::Veg, i), green.1 + greened(x));
+        }
+        if x > 2.0 {
+            wood = (wood.0 + f.get(F::Wood, i), wood.1 + smooth(0.9, 3.0, x));
+        }
+    }
+    [sat(green.0 / green.1), sat(wood.0 / wood.1)]
 }
 impl Look<'_> {
     fn slope(&self, i: usize) -> f32 {
@@ -991,14 +1047,18 @@ impl Look<'_> {
             let near = if wet > 1e-3 { (all / wet).min(1.0) } else { 0.0 };
             if by_water { near } else { ((all - wet * near) / (1.0 - wet).max(0.05)).clamp(0.0, 1.0) }
         };
+        // Some soils and rocks hold water better than others, in patches of all sizes up to some 700 km. It matters most where rain is neither short nor plenty.
+        let soil = self.rocks[i].country(700.0, self.seed + 91, 6, 0.55);
+        let held = (0.38 * soil).exp();
+        let shift = |share: f32| if share > 0.0 && share < 1.0 { 1.0 / (1.0 + (1.0 / share - 1.0) * (-1.5 * soil).exp()) } else { share };
         // High ground above the cell's mean may lie above the trees.
         let warm = temp + swing;
         let (trees, grass) = if above > 0.0 { (smooth(6.5, 9.5, warm), smooth(1.0, 6.0, warm)) } else { (1.0, 1.0) };
         let rough = 0.5 * self.g.rugged[k] + 25.0 * self.slope(i);
         let ice = on(F::Ice);
         Site {
-            t: f.t, o2: f.o2, sea, high: h, rough, temp, swing, rain: on(F::Precip) * (1.0 + 0.25 * grain), summer: on(F::Summer), damp: on(F::Damp),
-            veg: sat(place(on(F::Veg)) * (1.0 + 0.5 * grain) * grass), wood: sat(place(on(F::Wood)) * (1.0 + 0.7 * grain) * trees),
+            t: f.t, o2: f.o2, sea, high: h, rough, temp, swing, rain: on(F::Precip) * (1.0 + 0.25 * grain) * held, summer: on(F::Summer), damp: on(F::Damp),
+            veg: sat(shift(place(on(F::Veg))) * (1.0 + 0.5 * grain) * grass), wood: sat(shift(place(on(F::Wood))) * (1.0 + 0.7 * grain) * trees),
             swamp: (self.dry[i] < swamp) as u8 as f32, delta: if sea { on(F::Delta) * smooth(140.0, 20.0, -self.coast[i]) } else { self.delta[i] as u8 as f32 }, banks: (by_water && banks > 0.02) as u8 as f32,
             // Ice too thin to cover its cell lies on the high ground.
             ice: if ice > 0.01 { ice + (0.5 * above).clamp(-0.4, 0.4) + 0.35 * grain - 0.08 } else { 0.0 },
@@ -1014,11 +1074,10 @@ impl Look<'_> {
         let rust = |old: V3, new: V3| mix(old, new, air);
         let hot = smooth(14.0, 24.0, s.temp);
         // Granite and gneiss from grey to pink, the oldest darker with greenstone. Basalt is nearly black, and weathers red where it is hot and wet.
-        let (felsic, basalt) = (on(F::Hc), on(F::Ho));
         let granite = rust(v3(134.0, 131.0, 128.0), mix(v3(140.0, 132.0, 124.0), v3(166.0, 138.0, 120.0), 0.5 + grain));
         let granite = mix(granite, v3(112.0, 110.0, 102.0), smooth(2300.0, 3300.0, s.t - on(F::TCrust)) * 0.6);
         let black = rust(v3(76.0, 74.0, 74.0), mix(v3(78.0, 68.0, 62.0), v3(128.0, 74.0, 52.0), hot * smooth(0.5, 1.4, s.rain)));
-        let rock = mix(granite, black, smooth(0.35, 0.8, basalt / (felsic + basalt).max(0.1) + 0.2 * grain).max(smooth(0.4, 3.0, s.volc)));
+        let rock = mix(granite, black, smooth(0.35, 0.8, self.basalt(i) + 0.2 * grain).max(smooth(0.4, 3.0, s.volc)));
         // Layers of mud and sand, which show as bands on steep walls.
         let band = fractal(v3(self.h[i] * 7.0, 0.37, 0.71), self.seed + 81, 3) * smooth(0.02, 0.06, slope);
         let mud = rust(v3(118.0, 115.0, 110.0), mix(v3(158.0, 134.0, 108.0), v3(122.0, 114.0, 104.0), 0.5 + 1.2 * grain + band));
@@ -1029,12 +1088,133 @@ impl Look<'_> {
         let soil = rust(v3(112.0, 107.0, 100.0), mix(mix(v3(116.0, 104.0, 90.0), v3(102.0, 82.0, 60.0), smooth(0.0, 9.0, s.temp)), v3(152.0, 86.0, 56.0), hot));
         mix(mix(rock, bed, buried), soil, 0.7 * smooth(0.35, 1.0, s.rain) * smooth(0.06, 0.015, slope))
     }
+    /// How many octaves waves of so many km need to reach down to the pixels.
+    fn down(&self, km: f32) -> u32 {
+        ((km / (2.0 * self.c.pixel() * R_EARTH)).log2().ceil() as u32).clamp(3, 13)
+    }
+    /// Share of basalt in the crust.
+    fn basalt(&self, i: usize) -> f32 {
+        let (felsic, basalt) = (self.on(F::Hc, i), self.on(F::Ho, i));
+        basalt / (felsic + basalt).max(0.1)
+    }
+    fn weathered(&self, i: usize, s: &Site) -> f32 {
+        smooth(1500.0, 3000.0, s.t - self.on(F::TCrust, i)) * smooth(13.0, 22.0, s.temp)
+    }
+    /// Bare ground in warm country, from dark varnished rock to pale sand: the five colours are those of the hot deserts in the Blue Marble, by brightness.
+    /// `own` is the colour of the rock or mud itself, which shows where no sand hides it.
+    fn desert(&self, i: usize, s: &Site, own: V3) -> V3 {
+        const SHADES: [V3; 5] = [v3(104.0, 74.0, 50.0), v3(143.0, 115.0, 82.0), v3(176.0, 145.0, 108.0), v3(193.0, 163.0, 122.0), v3(206.0, 180.0, 140.0)];
+        let (on, seed) = (|x: F| self.on(x, i), self.seed);
+        let rock = self.rocks[i].folded(900.0, seed + 101);
+        let hard = rock.country(1300.0, seed + 111, self.down(1300.0), 0.60);
+        // Layers of rock come to light as bands along the contours of a fold.
+        let fold = rock.country(1100.0, seed + 121, self.down(1100.0), 0.48);
+        let band = country(v3(5.0 * fold, 0.37, 0.71), seed + 131, 5, 0.65);
+        // Sand lies where the simulation has it, on low and even ground.
+        let sand = sat(0.5 + 0.5 * (rock.country(900.0, seed + 141, self.down(900.0), 0.58) + (s.sand - 0.36) / 0.10 + smooth(0.05, 0.6, s.sed) - 0.7 - 3.0 * smooth(0.1, 0.6, s.rough)));
+        // The wind draws it out in streaks, and from close by one sees the ridges of its dunes.
+        let drawn = |wide: f32, seed: u32| {
+            let (east, north) = self.g.f.under(self.c.dir(i)).east_north();
+            let wind = east * on(F::WindE) + north * on(F::WindN);
+            let step = wind * (0.4 * wide / R_EARTH / wind.len().max(0.01));
+            (-4..=4).map(|k| self.rocks[i].aside(self.g.f, step * k as f32).country(wide, seed, 2, 0.5)).sum::<f32>() / 3.6
+        };
+        let near = smooth(1.5, 0.6, self.c.pixel() * R_EARTH);
+        let streak = if sand > 0.05 { 0.12 * drawn(110.0, seed + 151) + if near > 0.0 { 0.10 * near * drawn(4.0, seed + 152) } else { 0.0 } } else { 0.0 };
+        // Weathered massifs and bare basalt are nearly black, and what the rare floods wash out of rock lies pale in its valleys.
+        let black = (smooth(0.35, 0.8, self.basalt(i)) * smooth(0.45, 0.03, s.sed)).max(0.7 * smooth(0.3, 3.0, s.volc));
+        let dark = 0.30 * smooth(0.15, 0.7, s.rough) + 0.50 * black + 0.20 * smooth(0.85, 1.25, -hard) * (1.0 - sand);
+        let k = 4.0 * sat(0.70 + 0.21 * hard + 0.18 * band * (1.0 - 0.8 * sand) + 0.20 * (sand - 0.5) + streak * sand + 0.18 * (0.5 - self.dry[i]) * (1.0 - sand) - dark);
+        let shade = mix(mix(SHADES[k as usize], SHADES[(k as usize + 1).min(4)], k.fract()), own, 0.3 * (1.0 - sand));
+        // Old sand is red with rust, and most of all the ground of old continents, which has weathered longest.
+        let red = 0.25 * rock.country(1500.0, seed + 161, 4, 0.5).clamp(-0.3, 1.6) + 0.5 * self.weathered(i, s);
+        v3(shade.x, shade.y * (1.0 - 0.30 * red), shade.z * (1.0 - 0.48 * red))
+    }
+    /// Land from above. It asks for no biome: its colour follows rain, warmth, plants, rock, sand, wind and slope, all of which change gradually, each in its
+    /// own way. When every biome had a colour, the picture was a map of zones with sharp borders.
+    fn land(&self, i: usize, s: &Site, grain: f32, fine: f32) -> V3 {
+        let (seed, slope, warm) = (self.seed, self.slope(i), s.temp + s.swing);
+        let rock = &self.rocks[i];
+        // Valleys keep more of the rain than ridges.
+        let moist = moisture(s.temp, s.rain, s.summer) * (0.6 * (0.5 - self.dry[i])).exp();
+        let warmth = if warm < 16.0 { smooth(0.0, 11.0, warm + 1.2 * rock.country(300.0, seed + 171, 4, 0.5)) } else { smooth(56.0, 46.0, warm) };
+        // Nothing grows on fresh lava or where an asteroid fell.
+        let (lava, scar) = (smooth(2.0, 7.0, s.volc) * (1.0 - s.wood), smooth(0.3, 0.9, s.hit));
+        // Basins without an outlet have a floor of salt.
+        let basin = self.spots[i].mix(|k| (self.g.land[k] && (self.g.f.marks[k] >> 4) > 5) as u8 as f32);
+        let salt = if basin > 0.2 {
+            // Some are white with it, others hardly.
+            let much = smooth(-0.5, 1.5, rock.country(500.0, seed + 232, 3, 0.5));
+            much * smooth(0.45, 1.0, basin + 0.30 * rock.country(90.0, seed + 231, self.down(90.0), 0.65)) * smooth(0.5, 0.2, moist) * smooth(0.30, 0.10, s.rough)
+        } else {
+            0.0
+        };
+        // Even closed forest has clearings.
+        let gaps = 0.30 * smooth(0.6, 2.3, rock.country(420.0, seed + 181, self.down(420.0), 0.68));
+        let mut cover = self.alive[0] * greened(moist) * warmth * (1.0 - gaps);
+        if s.banks > 0.0 {
+            cover = cover.max(0.5 * smooth(0.04, 0.55, s.veg));
+        }
+        cover *= (1.0 - 0.9 * lava) * (1.0 - scar) * (1.0 - salt);
+
+        // Trees are dark, grass is paler, and what grows in the cold is brown.
+        let trees = (0.8 * s.wood).max(self.alive[1] * smooth(0.9, 4.0, moist));
+        let forest = mix(v3(28.0, 43.0, 13.0), v3(38.0, 53.0, 19.0), smooth(5.0, 9.0, s.temp) * smooth(21.0, 15.0, s.temp));
+        let mut leaf = mix(v3(58.0, 62.0, 30.0), forest, trees);
+        leaf = mix(leaf, v3(62.0, 60.0, 36.0), smooth(9.0, 3.0, warm));
+        leaf = mix(leaf, v3(42.0, 47.0, 28.0), 0.5 * s.swamp);
+        let kind = rock.country(600.0, seed + 191, self.down(600.0), 0.64).clamp(-1.5, 3.0);
+        leaf = leaf * ((1.0 + 0.13 * kind) * (1.0 + 0.15 * fine) * (1.0 - 0.45 * s.wood * (sat(0.5 + 2.5 * fine) - 0.5)));
+
+        // Fires leave pale scars in forests that are dry for part of the year.
+        let burnt = if s.wood > 0.1 && moist < 4.5 { s.wood * smooth(4.5, 2.0, moist) * smooth(1.1, 1.3, rock.country(130.0, seed + 211, 4, 0.55)) } else { 0.0 };
+        leaf = mix(leaf, v3(66.0, 67.0, 40.0), 0.5 * burnt);
+
+        let mut bare = self.ground(i, s, grain, slope);
+        let hot = smooth(2.0, 13.0, s.temp) * smooth(-4.0, -2.0, s.o2);
+        if hot > 0.0 && cover < 0.97 {
+            // Soil is darker than sand, and red where it is hot.
+            let soil = mix(v3(112.0, 88.0, 62.0), v3(140.0, 80.0, 50.0), 0.4 * smooth(16.0, 25.0, s.temp) + 0.5 * self.weathered(i, s));
+            bare = mix(bare, mix(self.desert(i, s, bare), soil, 0.7 * smooth(0.4, 1.6, moist)), hot);
+        }
+        // Before there were plants, microbes darkened wet ground.
+        let crust = 0.45 * (1.0 - self.alive[0]) * smooth(-3000.0, -2600.0, s.t) * smooth(0.4, 1.0, s.rain) * smooth(0.42, 0.2, s.rough) * smooth(2.0, 8.0, warm);
+        bare = mix(bare, v3(106.0, 95.0, 76.0), crust);
+        bare = mix(bare, v3(125.0, 90.0, 70.0), 0.45 * smooth(46.0, 56.0, warm));
+        bare = mix(bare, v3(57.0, 49.0, 48.0), 0.85 * lava);
+        bare = mix(bare, v3(75.0, 68.0, 64.0), 0.85 * scar);
+        bare = mix(bare, v3(213.0, 204.0, 184.0), 0.85 * salt);
+        let mut col = mix(bare, leaf, cover);
+        // Frost and old ice sheets left cold flat ground full of ponds and lakes, too small for the simulation.
+        let mut ponds = 0.16 * smooth(5.0, -3.0, s.temp) * smooth(0.30, 0.08, s.rough) * smooth(0.7, 1.4, moist);
+        if self.dry[i] < ponds {
+            ponds *= smooth(-0.6, 1.0, rock.country(800.0, seed + 221, 3, 0.5));
+        }
+        if self.dry[i] < ponds {
+            col = mix(col, v3(24.0, 44.0, 58.0), 0.8 * smooth(1.0, 0.6, self.dry[i] / ponds));
+        }
+
+        // Water too narrow for a pixel darkens it, or greens it where the land around is dry.
+        let stream = match self.c.window {
+            None => smooth(1.7, 3.3, (1.0 + self.flow[i]).log10()),
+            // From close by a river is as wide as it is, or a little wider: some 0.03 km for the root of each km^3 a year.
+            Some(_) => sat(1.6 * 0.03 * self.flow[i].sqrt() / (self.c.pixel() * R_EARTH) - 0.12),
+        };
+        let valley = if self.c.window.is_none() { self.alive[0] * smooth(1.2, 0.4, moist) } else { 0.0 };
+        mix(col, mix(v3(34.0, 62.0, 76.0), v3(58.0, 66.0, 36.0), valley), 0.75 * stream * (1.0 - 0.5 * valley)) * (1.0 + 0.10 * grain + 0.05 * fine)
+    }
+    /// The colour of clear water over its floor: turquoise over warm shallows, grey-green over cold ones, and ever darker blue with depth.
+    fn water(&self, i: usize, s: &Site) -> V3 {
+        let temp = s.temp + 2.0 * self.rocks[i].country(900.0, self.seed + 201, 4, 0.5);
+        let by = |cold: V3, cool: V3, mild: V3| mix(mix(cold, cool, smooth(0.0, 10.0, temp)), mild, smooth(9.0, 24.0, temp));
+        let shelf = by(v3(36.0, 79.0, 102.0), v3(38.0, 96.0, 122.0), v3(47.0, 127.0, 146.0));
+        let clear = mix(v3(8.0, 35.0, 79.0), v3(11.0, 47.0, 92.0), smooth(0.7, 1.6, s.rain).max(smooth(24.0, 28.0, temp)));
+        let open = mix(by(v3(16.0, 41.0, 63.0), v3(11.0, 43.0, 74.0), clear), v3(31.0, 53.0, 88.0), smooth(30.0, 36.0, temp));
+        mix(shelf, open, smooth(0.1, 0.3, -s.high))
+    }
 }
 fn mix(a: V3, b: V3, t: f32) -> V3 {
     a + (b - a) * sat(t)
-}
-fn color(c: [u8; 3]) -> V3 {
-    v3(c[0] as f32, c[1] as f32, c[2] as f32)
 }
 
 /// What the painter of the fantasy map lays under the ink: the wash of each biome and what covers it, on land without the sea beside it, and
@@ -1133,90 +1313,56 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
 }
 
 /// Colours of a clear day in the growing season, close to those of cloud-free satellite pictures: the ground's own, under the plants of its biome.
-fn paint(l: &Look, biome: &[u8]) -> (Vec<[u8; 4]>, Vec<u8>) {
-    let (c, f) = (l.c, l.g.f);
+fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
+    let c = l.c;
     let cell = l.g.g.dx / R_EARTH;
     (0..c.len())
         .into_par_iter()
         .map(|i| {
-            let b = Biome::of(biome[i]);
             let grain = l.grain(i);
             let fine = l.rocks[i].noise(9.0 / cell, l.seed + 72, 3);
             let s = l.site(i, grain);
-            // Biomes grade into each other over a pixel or two. The mud of a river comes later and thins out over a longer way.
-            let clear = if b == Biome::MuddySea { Site { delta: 0.0, ..s }.biome() } else { b };
-            let mut canopy = color(clear.info().canopy) * 4.0;
-            let mut n = 4.0;
-            for (k, &(x, y)) in EIGHT.iter().enumerate() {
-                let o = Biome::of(biome[c.step(i, x, y)]);
-                if o.water() == b.water() && o != Biome::MuddySea {
-                    let w = if k % 2 == 0 { 2.0 } else { 1.0 };
-                    (canopy, n) = (canopy + color(o.info().canopy) * w, n + w);
-                }
-            }
-            let canopy = canopy * (1.0 / n);
             let mut shine;
             let mut col;
             let mut white = 0.0;
             if s.sea {
                 let deep = -l.h[i];
-                col = mix(canopy, v3(16.0, 58.0, 92.0), smooth(0.0, 0.14, deep + grain * 0.03) * 0.75);
-                col = mix(col, mix(v3(9.0, 32.0, 68.0), canopy, 0.35), smooth(0.08, 1.2, deep));
-                col = mix(col, mix(v3(5.0, 17.0, 46.0), canopy, 0.35), smooth(1.0, 5.5, deep + grain * 0.5));
-                if b == Biome::Reef {
+                let clear = l.water(i, &s);
+                col = mix(clear, v3(16.0, 58.0, 92.0), smooth(0.0, 0.14, deep + grain * 0.03) * 0.75);
+                col = mix(col, mix(v3(9.0, 32.0, 68.0), clear, 0.35), smooth(0.08, 1.2, deep));
+                col = mix(col, mix(v3(5.0, 17.0, 46.0), clear, 0.35), smooth(1.0, 5.5, deep + grain * 0.5));
+                let coral = smooth(16.0, 19.0, s.temp - s.swing) * smooth(35.0, 32.0, s.temp + s.swing) * smooth(0.12, 0.07, deep);
+                if coral > 0.0 {
                     // Patches and rings of coral just below the surface.
                     let gaps = sat(0.35 + 3.0 * l.rocks[i].noise(70.0 / cell, l.seed + 73, 4));
                     let ring = smooth(0.06, 0.0, (fine - 0.05).abs()) * smooth(0.12, 0.02, deep) * gaps;
-                    col = mix(col, v3(116.0, 196.0, 190.0), 0.55 * ring);
+                    col = mix(mix(col, v3(50.0, 140.0, 150.0), 0.35 * coral), v3(116.0, 196.0, 190.0), 0.55 * ring * coral);
                 }
                 // Mud off river mouths.
                 let mud = l.on(F::Delta, i) * 3.0 * smooth(120.0, 0.0, -l.coast[i] + grain * 80.0);
                 col = mix(col, v3(112.0, 108.0, 78.0), mud * 0.7);
                 shine = 255.0;
-                let ice = smooth(0.0, 0.02, l.on(F::Ice, i)) * smooth(-0.5, -5.0, s.temp + grain * 3.0);
+                let ice = smooth(0.0, 0.02, l.on(F::Ice, i)).max(smooth(-6.0, -8.0, s.temp)) * smooth(-0.5, -5.0, s.temp + grain * 3.0);
                 let floes = sat(ice * 1.6 - 0.25 * (1.0 - (fine * 5.0).abs().min(1.0)));
                 col = mix(col, v3(226.0, 234.0, 240.0), floes * 0.95);
                 shine *= 1.0 - floes;
-            } else if b.water() {
-                col = mix(canopy * 1.5, canopy, s.lake / 0.12);
-                shine = if b == Biome::FrozenLake { 40.0 } else { 255.0 };
+            } else if s.lake > 0.004 {
+                let salt = if s.shut { smooth(0.9, 0.5, s.rain) } else { 0.0 };
+                let frozen = smooth(-6.0, -8.0, s.temp);
+                let clear = mix(mix(v3(28.0, 65.0, 86.0), v3(111.0, 143.0, 138.0), salt), v3(216.0, 226.0, 234.0), frozen);
+                col = mix(clear * 1.5, clear, s.lake / 0.12);
+                shine = 255.0 - 215.0 * frozen;
             } else {
-                let slope = l.slope(i);
-                let ground = l.ground(i, &s, grain, slope);
-                // Some biomes are what their ground looks like. Elsewhere it shows between the plants.
-                let own = match b {
-                    Biome::SaltFlat | Biome::LavaField | Biome::ImpactScar => 0.85,
-                    Biome::DuneSea => 0.65,
-                    Biome::FogDesert | Biome::PolarDesert | Biome::Scorched => 0.45,
-                    // The crust thins out towards deserts and steep slopes.
-                    Biome::MicrobeCrust => 0.45 * smooth(0.4, 1.0, s.rain) * smooth(0.42, 0.2, s.rough),
-                    _ => 0.0,
+                col = l.land(i, &s, grain, fine);
+                shine = match c.window {
+                    None => 90.0 * smooth(1.7, 3.3, (1.0 + l.flow[i]).log10()),
+                    Some(_) => 90.0 * sat(1.6 * 0.03 * l.flow[i].sqrt() / (c.pixel() * R_EARTH) - 0.12),
                 };
-                col = mix(ground, canopy, own);
-                if own == 0.0 {
-                    // Trees stand darker than what grows between them.
-                    let trees = s.wood * sat(0.5 + 2.5 * fine) * 0.45;
-                    col = mix(col, canopy * (1.0 - trees) * (1.0 + 0.15 * fine), smooth(0.04, 0.55, s.veg));
-                } else if b == Biome::DuneSea {
-                    col = mix(col, v3(204.0, 152.0, 106.0), 0.35 * sat(0.5 + 1.5 * grain) * smooth(-4.0, -2.0, f.o2));
-                }
-                // Water too narrow for a pixel darkens it.
-                let stream = match c.window {
-                    None => smooth(1.7, 3.3, (1.0 + l.flow[i]).log10()),
-                    // From close by a river is as wide as it is, or a little wider: some 0.03 km for the root of each km^3 a year.
-                    Some(_) => sat(1.6 * 0.03 * l.flow[i].sqrt() / (c.pixel() * R_EARTH) - 0.12),
-                };
-                col = mix(col, v3(34.0, 62.0, 76.0), stream * 0.75);
-                shine = 90.0 * stream;
-                // Snow lies where the year is cold, first on high ground.
-                let ice = matches!(b, Biome::Glacier | Biome::IceSheet);
-                let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
-                white = if ice { 1.0 } else { snow };
-                if white > 0.0 {
-                    col = mix(col, v3(236.0, 241.0, 246.0) * (1.0 - 0.04 * sat(fine + 0.5)), white);
-                    shine *= 1.0 - white;
-                }
-                col = col * (1.0 + 0.10 * grain + 0.05 * fine);
+                // Snow lies where the year is cold, first on high ground, unless a warm summer melts it.
+                let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(13.0, 8.0, s.temp + s.swing) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
+                white = smooth(0.03, 0.07, s.ice).max(snow);
+                col = mix(col, v3(236.0, 241.0, 246.0) * (1.0 - 0.04 * sat(fine + 0.5)), white);
+                shine *= 1.0 - white;
             }
             let b = |x: f32| x.clamp(0.0, 255.0) as u8;
             ([b(col.x), b(col.y), b(col.z), b(shine)], b(white * 255.0))
@@ -1514,7 +1660,43 @@ mod tests {
         let warm = |c: [f32; 3]| c[0] - c[2];
         let said = format!("granite {granite:.0?}, basalt {basalt:.0?}, sand {sand:.0?}, mud {mud:.0?}");
         assert!(light(basalt) < 0.75 * light(granite), "{said}");
-        assert!(warm(sand) > warm(mud) + 15.0 && light(sand) > light(mud) + 10.0, "{said}");
+        // The shades of the real deserts differ by no more than 17 in this, from the darkest to the palest.
+        assert!(warm(sand) > warm(mud) + 7.0 && light(sand) > light(mud) + 10.0, "{said}");
         assert!(warm(mud) > warm(granite), "{said}");
+    }
+    /// `PLANET` names a saved planet, `PICTURES` a folder. Draws it as it looks from orbit, without a window.
+    #[test]
+    #[ignore]
+    fn draws_a_saved_planet_from_orbit() {
+        use crate::render::{offscreen, Overlays, Pictures, Projection::*, View};
+        let dir = std::env::var("PICTURES").unwrap_or("out/orbit".into());
+        std::fs::create_dir_all(&dir).unwrap();
+        let planet = crate::saved::read(std::env::var("PLANET").expect("PLANET names no file").as_ref(), |_| ()).unwrap();
+        let (f, begun) = (Frame::of(&planet.now), std::time::Instant::now());
+        let a = Atlas::new(&f, 1024, planet.info.p.seed);
+        eprintln!("worked out in {:.1} s", begun.elapsed().as_secs_f32());
+        let p = std::sync::Arc::new(Pictures::new(&a));
+        for (name, kind, lat, lon, zoom, w, h) in [
+            ("map", Equirect, 0.0, 30.0, 1.0, 2048, 1024), ("globe", Globe, -10.0, 110.0, 1.0, 1152, 1152), ("north", Globe, 45.0, 60.0, 1.0, 1152, 1152),
+            ("desert", Region, -28.0, 112.0, 2.2, 1408, 896), ("range", Region, 28.0, 118.0, 2.2, 1408, 896), ("forest", Region, 55.0, 20.0, 2.2, 1408, 896),
+            ("sand", Region, -22.0, 105.0, 12.0, 1408, 896), ("edge", Region, -36.0, 112.0, 12.0, 1408, 896), ("woods", Region, 52.0, 25.0, 12.0, 1408, 896),
+        ] {
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds: 0.0 };
+            // Closer up the app works out the part in view again.
+            let close = (zoom > 3.0).then(|| {
+                let mid = V3::from_lat_lon(lat, lon);
+                let (east, north) = mid.east_north();
+                let w = Window { mid, east, north, half: 1.6 / zoom };
+                let begun = std::time::Instant::now();
+                let c = Atlas::closer(&f, &a, w, 1024, planet.info.p.seed, |_| true).unwrap();
+                eprintln!("{name} worked out in {:.1} s, {:.1} km a pixel", begun.elapsed().as_secs_f32(), c.cube.pixel() * R_EARTH);
+                std::sync::Arc::new(crate::render::Close::new(&c).unwrap())
+            });
+            let Some(px) = offscreen::closer(p.clone(), close, crate::layers::Kind::Satellite, View { kind, lon, lat, zoom }, show, w, h) else { return };
+            let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap()), w, h);
+            e.set_color(png::ColorType::Rgba);
+            let px: Vec<u8> = px.chunks(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+        }
     }
 }

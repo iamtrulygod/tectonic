@@ -591,6 +591,15 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
   slopes counted for more than sunny ones. Now all shares are within 2 points.
 - **Lesson:** what two pictures share should be worked out once. And measure the picture itself, not what the code meant to draw.
 
+### A map of zones, seen from orbit
+- **Seen:** by the user. Deserts in the satellite view looked cut out with scissors, their insides were even, and shallow seas changed from turquoise to blue along a straight line.
+- **Cause:** every pixel was first given a biome and then that biome's colour. So each threshold of the climate became a border. What variety there was had waves as long as a cell, 60 km, where the real
+  ground varies most over hundreds.
+- **Found by:** measuring the Blue Marble. Green turns to desert over 240 to 850 km there; here it took 90. Over 120, 240 and 480 km the brightness of the real ground changes by 7.0, 10.4 and 14.3 levels; here by 3.7, 6.0 and 9.8.
+- **Fix:** the picture asks for no biome. Colours follow rain, warmth, plants, rock, sand, slope and wind, which all change gradually.
+- **Test:** `ground_changes_colour_as_gradually_and_as_much_as_on_the_real_earth`
+- **Lesson:** names are for people. Work with the quantities behind them, and name things last.
+
 ### Foothills taller than the summits
 - **Seen:** by the user, on the fantasy map: a third of the tallest mountains of a range had snow, where it looked as if three quarters should.
 - **Cause:** a mountain was drawn large when many others stood around it, whether it was high or not. And its snow was measured at its foot, which could lie in a valley next to the white crest.

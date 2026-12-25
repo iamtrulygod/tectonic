@@ -118,8 +118,8 @@ the share of cloud that its climate has. Learned from [World Orogen](https://git
 
 **Ground, sea and air:**
 
-1. **Measure the colours**: done for the biomes that the Earth has enough of, from NASA's
-   [Blue Marble](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/). The others follow their nearest kin.
+1. **Measure the colours**: done, from NASA's [Blue Marble](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/). They follow rain, warmth, plants, rock, sand and wind,
+   not biomes, and change as gradually as on the real Earth.
 2. **Let the lie of the land show in its colour**, not only in its shading: darker and greener hollows, paler crests, snow that stays in gullies, and patchy borders between biomes
    in place of smooth blends. World Orogen has notes on all of these.
 3. **A realistic atmosphere**: done, simply. Air scatters blue light most, hides the ground towards the rim, and glows beyond it. There is no red sunset at the edge of the night yet;

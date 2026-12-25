@@ -13,8 +13,6 @@ pub struct Info {
     pub about: &'static str,
     /// On the map of biomes.
     pub color: [u8; 3],
-    /// Its plants, or its water, from orbit in the growing season.
-    pub canopy: [u8; 3],
     /// Watercolour on the fantasy map.
     pub wash: [u8; 3],
 }
@@ -22,12 +20,12 @@ const fn rgb(x: u32) -> [u8; 3] {
     [(x >> 16) as u8, (x >> 8) as u8, x as u8]
 }
 macro_rules! biomes {
-    ($($group:literal { $($id:ident $name:literal $color:literal $canopy:literal $wash:literal $about:literal)* })*) => {
+    ($($group:literal { $($id:ident $name:literal $color:literal $wash:literal $about:literal)* })*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         #[repr(u8)]
         pub enum Biome { $($($id,)*)* }
         /// In the order of `Biome`.
-        pub static BIOMES: &[Info] = &[$($(Info { name: $name, group: $group, about: $about, color: rgb($color), canopy: rgb($canopy), wash: rgb($wash) },)*)*];
+        pub static BIOMES: &[Info] = &[$($(Info { name: $name, group: $group, about: $about, color: rgb($color), wash: rgb($wash) },)*)*];
         impl Biome {
             pub const ALL: &'static [Biome] = &[$($(Biome::$id,)*)*];
         }
@@ -35,94 +33,94 @@ macro_rules! biomes {
 }
 biomes! {
     "Forests" {
-        Rainforest "Tropical rainforest" 0x0b5d2a 0x1a290c 0x7fa35c "Hot and wet all year. The densest forest there is."
-        MonsoonForest "Monsoon forest" 0x2f7d32 0x253511 0x93ae62 "Hot, with one very wet season and one dry one, when many trees drop their leaves."
-        DryForest "Tropical dry forest" 0x7c9a3c 0x3c421f 0xb4b56c "Hot, with a long dry season that leaves the trees bare."
-        CloudForest "Cloud forest" 0x1f7a68 0x1e2e11 0x84ad84 "Mountains near the equator, wrapped in cloud. Mosses and tree ferns."
-        Laurel "Evergreen subtropical forest" 0x3f8f4f 0x283713 0x92b26c "Mild winters and rain all year: laurels, evergreen oaks and tall ferns."
-        WinterRainWood "Mediterranean woodland" 0x8f9f4a 0x3c401e 0xb9b878 "Wet winters and dry summers: open woods of tough-leaved trees."
-        CoolRainforest "Temperate rainforest" 0x14695c 0x1a260d 0x7ba585 "Cool and wet, close to the sea. Giant conifers hung with moss."
-        Broadleaf "Broadleaf forest" 0x5aa845 0x283714 0xa3bb68 "Warm summers and cold winters: oaks, beeches and maples that shed their leaves."
-        Mixed "Mixed forest" 0x4d8f5a 0x1c2e0d 0x95b074 "Where broadleaf trees and conifers meet."
-        DryPine "Dry pine woodland" 0x7f8f55 0x3b401f 0xaeb181 "Too dry for closed forest: pines and junipers with grass between them."
-        MountainForest "Mountain conifer forest" 0x2f6b57 0x243014 0x86a382 "Firs, spruces and pines on high slopes."
-        DarkTaiga "Dark taiga" 0x245a5a 0x202b0f 0x7f9c86 "The northern forest of spruce and fir: long winters, short mild summers."
-        LightTaiga "Larch taiga" 0x5b8580 0x2a3114 0x9db098 "Far from the sea, where winters are too cold for any tree that keeps its needles."
-        RiverForest "Riverside forest" 0x2f9f7a 0x243412 0x8cb573 "A strip of trees along a river through dry country."
-        SeedlessForest "Fern and conifer forest" 0x3c7f3a 0x223211 0x8fae66 "A warm forest before there were flowers: tree ferns, cycads, ginkgos and conifers."
+        Rainforest "Tropical rainforest" 0x0b5d2a 0x7fa35c "Hot and wet all year. The densest forest there is."
+        MonsoonForest "Monsoon forest" 0x2f7d32 0x93ae62 "Hot, with one very wet season and one dry one, when many trees drop their leaves."
+        DryForest "Tropical dry forest" 0x7c9a3c 0xb4b56c "Hot, with a long dry season that leaves the trees bare."
+        CloudForest "Cloud forest" 0x1f7a68 0x84ad84 "Mountains near the equator, wrapped in cloud. Mosses and tree ferns."
+        Laurel "Evergreen subtropical forest" 0x3f8f4f 0x92b26c "Mild winters and rain all year: laurels, evergreen oaks and tall ferns."
+        WinterRainWood "Mediterranean woodland" 0x8f9f4a 0xb9b878 "Wet winters and dry summers: open woods of tough-leaved trees."
+        CoolRainforest "Temperate rainforest" 0x14695c 0x7ba585 "Cool and wet, close to the sea. Giant conifers hung with moss."
+        Broadleaf "Broadleaf forest" 0x5aa845 0xa3bb68 "Warm summers and cold winters: oaks, beeches and maples that shed their leaves."
+        Mixed "Mixed forest" 0x4d8f5a 0x95b074 "Where broadleaf trees and conifers meet."
+        DryPine "Dry pine woodland" 0x7f8f55 0xaeb181 "Too dry for closed forest: pines and junipers with grass between them."
+        MountainForest "Mountain conifer forest" 0x2f6b57 0x86a382 "Firs, spruces and pines on high slopes."
+        DarkTaiga "Dark taiga" 0x245a5a 0x7f9c86 "The northern forest of spruce and fir: long winters, short mild summers."
+        LightTaiga "Larch taiga" 0x5b8580 0x9db098 "Far from the sea, where winters are too cold for any tree that keeps its needles."
+        RiverForest "Riverside forest" 0x2f9f7a 0x8cb573 "A strip of trees along a river through dry country."
+        SeedlessForest "Fern and conifer forest" 0x3c7f3a 0x8fae66 "A warm forest before there were flowers: tree ferns, cycads, ginkgos and conifers."
     }
     "Grass and scrub" {
-        Savanna "Savanna" 0xc9b23f 0x383c1b 0xd6c274 "Hot, with a dry season: grass under scattered trees."
-        TropicalGrass "Tropical grassland" 0xdcc65a 0x544d2e 0xe0cd80 "Hot and seasonally wet, but with hardly a tree."
-        ThornScrub "Thorn scrub" 0xb58f3e 0x6e5e3d 0xd3b67a "Hot and dry: thorn trees, succulents and bare ground between them."
-        WinterRainScrub "Mediterranean scrub" 0xa99b4e 0x6f5f3c 0xc7bd84 "Dry summers and mild wet winters: low, leathery, scented bushes."
-        Pampas "Subtropical grassland" 0xb9cf62 0x3f4320 0xc9cf80 "Mild winters and rain in every season: tall green grass."
-        Prairie "Tall-grass prairie" 0xa3c44e 0x3e4321 0xc3c97c "Cold winters, and enough rain for grass as high as a horse."
-        ForestSteppe "Forest steppe" 0x86ad58 0x37401d 0xb0bd78 "Groves and meadows, between the forest and the steppe."
-        Steppe "Steppe" 0xd0c878 0x625637 0xd8cf94 "Short grass as far as one can see, too dry for trees."
-        ColdSteppe "Cold steppe" 0xb7bd92 0x665c3c 0xc8c8a0 "Grass under a hard frost for most of the year."
-        SemiDesert "Semi-desert" 0xcfa66a 0x766141 0xdec394 "Scattered bushes and tufts on bare ground."
-        ColdScrub "Sagebrush" 0xb0a27c 0x7c6b49 0xcbbf9c "Dry, with cold winters: grey bushes and little else."
-        Heath "Heath and moor" 0x8c7f9a 0x302f1c 0xb8a994 "Cool, windy and wet, near the sea: heather, moss and peat."
-        FernPrairie "Fern prairie" 0x94b86a 0x38441e 0xb9c67e "Open country before there was grass: ferns, horsetails and low bushes."
-        FernSavanna "Fern savanna" 0xb4b355 0x3c421e 0xc9c078 "Scattered trees over ferns, before there was grass."
+        Savanna "Savanna" 0xc9b23f 0xd6c274 "Hot, with a dry season: grass under scattered trees."
+        TropicalGrass "Tropical grassland" 0xdcc65a 0xe0cd80 "Hot and seasonally wet, but with hardly a tree."
+        ThornScrub "Thorn scrub" 0xb58f3e 0xd3b67a "Hot and dry: thorn trees, succulents and bare ground between them."
+        WinterRainScrub "Mediterranean scrub" 0xa99b4e 0xc7bd84 "Dry summers and mild wet winters: low, leathery, scented bushes."
+        Pampas "Subtropical grassland" 0xb9cf62 0xc9cf80 "Mild winters and rain in every season: tall green grass."
+        Prairie "Tall-grass prairie" 0xa3c44e 0xc3c97c "Cold winters, and enough rain for grass as high as a horse."
+        ForestSteppe "Forest steppe" 0x86ad58 0xb0bd78 "Groves and meadows, between the forest and the steppe."
+        Steppe "Steppe" 0xd0c878 0xd8cf94 "Short grass as far as one can see, too dry for trees."
+        ColdSteppe "Cold steppe" 0xb7bd92 0xc8c8a0 "Grass under a hard frost for most of the year."
+        SemiDesert "Semi-desert" 0xcfa66a 0xdec394 "Scattered bushes and tufts on bare ground."
+        ColdScrub "Sagebrush" 0xb0a27c 0xcbbf9c "Dry, with cold winters: grey bushes and little else."
+        Heath "Heath and moor" 0x8c7f9a 0xb8a994 "Cool, windy and wet, near the sea: heather, moss and peat."
+        FernPrairie "Fern prairie" 0x94b86a 0xb9c67e "Open country before there was grass: ferns, horsetails and low bushes."
+        FernSavanna "Fern savanna" 0xb4b355 0xc9c078 "Scattered trees over ferns, before there was grass."
     }
     "Cold lands" {
-        ForestTundra "Forest tundra" 0x7f9a8c 0x49472a 0xaab59a "The last stunted trees, scattered over moss and lichen."
-        ShrubTundra "Shrub tundra" 0x9fa98c 0x545238 0xbdbf9e "Knee-high willow and birch over ground that never thaws deep down."
-        MossTundra "Moss tundra" 0xb3b8a8 0x68644c 0xc9c9b2 "Moss, lichen and sedge. The warmest month is only just above freezing."
-        AlpineMeadow "Alpine meadow" 0x8fc79a 0x645e3c 0xb5c890 "Above the last trees: short grass and flowers for a few weeks."
-        Paramo "Paramo" 0x6fa58a 0x5c5131 0xa9ba8c "Wet heights near the equator, with frost every night and spring every day."
-        Puna "Highland steppe" 0xc2ad7f 0x816648 0xd2bf93 "High, dry and cold all year, in thin air."
-        AlpineRock "Alpine rock" 0x8d8583 0x7c7668 0xb9a896 "Bare peaks and scree above the last plants."
-        FrostBarrens "Frost barrens" 0xa8a49f 0x7f7a6c 0xc4bcae "Rubble split by frost, too cold for more than a few lichens."
-        PolarDesert "Polar desert" 0xc9cdd2 0x8d8980 0xd6d2c6 "Too cold and too dry for plants or for ice."
+        ForestTundra "Forest tundra" 0x7f9a8c 0xaab59a "The last stunted trees, scattered over moss and lichen."
+        ShrubTundra "Shrub tundra" 0x9fa98c 0xbdbf9e "Knee-high willow and birch over ground that never thaws deep down."
+        MossTundra "Moss tundra" 0xb3b8a8 0xc9c9b2 "Moss, lichen and sedge. The warmest month is only just above freezing."
+        AlpineMeadow "Alpine meadow" 0x8fc79a 0xb5c890 "Above the last trees: short grass and flowers for a few weeks."
+        Paramo "Paramo" 0x6fa58a 0xa9ba8c "Wet heights near the equator, with frost every night and spring every day."
+        Puna "Highland steppe" 0xc2ad7f 0xd2bf93 "High, dry and cold all year, in thin air."
+        AlpineRock "Alpine rock" 0x8d8583 0xb9a896 "Bare peaks and scree above the last plants."
+        FrostBarrens "Frost barrens" 0xa8a49f 0xc4bcae "Rubble split by frost, too cold for more than a few lichens."
+        PolarDesert "Polar desert" 0xc9cdd2 0xd6d2c6 "Too cold and too dry for plants or for ice."
     }
     "Wetlands" {
-        Mangrove "Mangrove" 0x00796b 0x1c2c14 0x7ba48a "Trees on stilts in the mud of a warm coast."
-        PeatSwamp "Tropical swamp forest" 0x1b5e4a 0x19280d 0x78a072 "A hot forest that stands in water. Its dead leaves turn to peat, and one day to coal."
-        SwampForest "Swamp forest" 0x3b6e63 0x222d12 0x86a57f "A temperate forest that stands in water for most of the year."
-        FloodedGrass "Flooded grassland" 0x7fb48f 0x38421e 0xadc592 "A hot plain that a river or the rains flood every year."
-        Marsh "Marsh" 0x6aa79f 0x363c20 0xa3bf9d "Reeds and open water."
-        SaltMarsh "Salt marsh" 0x86b5a8 0x48482c 0xb0c4a6 "Low grass and mud on a cool coast, where the tide comes and goes."
-        Bog "Bog" 0x6d7f77 0x3a3620 0xa3aa92 "Cold, sour and wet: moss growing on its own peat."
+        Mangrove "Mangrove" 0x00796b 0x7ba48a "Trees on stilts in the mud of a warm coast."
+        PeatSwamp "Tropical swamp forest" 0x1b5e4a 0x78a072 "A hot forest that stands in water. Its dead leaves turn to peat, and one day to coal."
+        SwampForest "Swamp forest" 0x3b6e63 0x86a57f "A temperate forest that stands in water for most of the year."
+        FloodedGrass "Flooded grassland" 0x7fb48f 0xadc592 "A hot plain that a river or the rains flood every year."
+        Marsh "Marsh" 0x6aa79f 0xa3bf9d "Reeds and open water."
+        SaltMarsh "Salt marsh" 0x86b5a8 0xb0c4a6 "Low grass and mud on a cool coast, where the tide comes and goes."
+        Bog "Bog" 0x6d7f77 0xa3aa92 "Cold, sour and wet: moss growing on its own peat."
     }
     "Deserts" {
-        DuneSea "Dune sea" 0xf2cf7a 0xbe9c73 0xf3dca4 "Sand in waves up to hundreds of metres high."
-        StonyDesert "Stony desert" 0xdcae72 0x967f5c 0xe9cba0 "Gravel and clay from which the wind has taken the sand."
-        RockyDesert "Rocky desert" 0xb9855a 0x8a7858 0xd6b08c "Bare rock and steep dry valleys."
-        FogDesert "Fog desert" 0xd8c3a5 0x847353 0xe0cfb4 "Beside a cool sea. It hardly ever rains, but fog drifts in."
-        ColdDesert "Cold desert" 0xc7b59a 0x8a7957 0xd9c9ae "Dry, with bitter winters."
-        SaltFlat "Salt flat" 0xf4efe2 0xd9d2c0 0xf2ead8 "The bottom of a basin without an outlet, where all water ends and dries."
-        Scorched "Scorched land" 0xa03c28 0x7d5a46 0xcf9474 "Too hot for any plant."
+        DuneSea "Dune sea" 0xf2cf7a 0xf3dca4 "Sand in waves up to hundreds of metres high."
+        StonyDesert "Stony desert" 0xdcae72 0xe9cba0 "Gravel and clay from which the wind has taken the sand."
+        RockyDesert "Rocky desert" 0xb9855a 0xd6b08c "Bare rock and steep dry valleys."
+        FogDesert "Fog desert" 0xd8c3a5 0xe0cfb4 "Beside a cool sea. It hardly ever rains, but fog drifts in."
+        ColdDesert "Cold desert" 0xc7b59a 0xd9c9ae "Dry, with bitter winters."
+        SaltFlat "Salt flat" 0xf4efe2 0xf2ead8 "The bottom of a basin without an outlet, where all water ends and dries."
+        Scorched "Scorched land" 0xa03c28 0xcf9474 "Too hot for any plant."
     }
     "Before plants" {
-        MossLand "Moss country" 0x86a05a 0x3e4620 0xb0b97e "The first plants, finger-high, wherever the ground stays wet."
-        MicrobeCrust "Microbe crust" 0x7d6a55 0x6a5f4c 0xbfa988 "Wet ground under a dark skin of microbes. Nothing taller lives on land yet."
-        BarePlain "Bare plain" 0xa89a86 0x857b6c 0xd0bda0 "Gravel and mud that no root holds. Rivers wander over it in a hundred channels."
-        BareRock "Bare hills" 0x86776a 0x706a62 0xb9a690 "Wet, washed clean and lifeless."
+        MossLand "Moss country" 0x86a05a 0xb0b97e "The first plants, finger-high, wherever the ground stays wet."
+        MicrobeCrust "Microbe crust" 0x7d6a55 0xbfa988 "Wet ground under a dark skin of microbes. Nothing taller lives on land yet."
+        BarePlain "Bare plain" 0xa89a86 0xd0bda0 "Gravel and mud that no root holds. Rivers wander over it in a hundred channels."
+        BareRock "Bare hills" 0x86776a 0xb9a690 "Wet, washed clean and lifeless."
     }
     "Fire and ice" {
-        LavaField "Lava field" 0x4a2f33 0x393130 0x9a7f76 "Young lava. Little has had time to grow."
-        ImpactScar "Impact scar" 0x7a3b52 0x4b4440 0xa58a82 "Shattered and melted by an asteroid."
-        Glacier "Mountain glaciers" 0xbfe0ee 0xdfe8ee 0xe4eef2 "Ice between peaks, flowing down their valleys."
-        IceSheet "Ice sheet" 0xeaf6fb 0xeef3f7 0xf0f5f6 "Ice that has buried the land."
+        LavaField "Lava field" 0x4a2f33 0x9a7f76 "Young lava. Little has had time to grow."
+        ImpactScar "Impact scar" 0x7a3b52 0xa58a82 "Shattered and melted by an asteroid."
+        Glacier "Mountain glaciers" 0xbfe0ee 0xe4eef2 "Ice between peaks, flowing down their valleys."
+        IceSheet "Ice sheet" 0xeaf6fb 0xf0f5f6 "Ice that has buried the land."
     }
     "Seas and lakes" {
-        Reef "Reef sea" 0x46d3d0 0x3a96a0 0x9fd0c4 "Warm, clear and shallow. Microbes built the first reefs, sponges and corals the later ones."
-        WarmShelf "Warm shallow sea" 0x36a9c4 0x2f7f92 0x9cc5c2 "Sunlit sea floor and seagrass over drowned land."
-        CoolShelf "Cool shallow sea" 0x3f86b0 0x26607a 0x98b8bc "Cool, stirred and rich. Kelp grows here since there is kelp."
-        PolarShelf "Icy shallow sea" 0x7fa8c4 0x244f66 0x9db6bf "Near freezing, under ice for part of the year."
-        MuddySea "River-mouth sea" 0x9a8f62 0x6f7258 0xb0b69c "Brown with the mud of a large river."
-        WarmOcean "Tropical ocean" 0x1f5fa8 0x0b2f5c 0x94b9bd "Warm all year, and the source of most rain."
-        GyreOcean "Blue desert" 0x1a3f8c 0x08234f 0x93b2ba "The middle of a warm gyre: the clearest and emptiest water there is."
-        CoolOcean "Cool ocean" 0x2f5f86 0x0b2b4a 0x92adb4 "Stirred by storms and full of plankton."
-        PolarOcean "Polar ocean" 0x4b6f86 0x10293f 0x97abb0 "Cold enough to sink."
-        HotOcean "Hot ocean" 0x7a3f8f 0x1f3558 0xa0b0b4 "Too warm for most life that needs oxygen."
-        SeaIce "Sea ice" 0xd6eaf4 0xe2eaf0 0xe6eeee "Frozen for most or all of the year."
-        Lake "Lake" 0x5fb0e8 0x1c4156 0x9ec2c6 "Fresh water with a river running out of it."
-        SaltLake "Salt lake" 0xa9d6cf 0x6f8f8a 0xb5cfc4 "No river leaves it, so salt stays behind."
-        FrozenLake "Frozen lake" 0xb8d4e6 0xd8e2ea 0xdfe9ec "Under ice for most of the year."
+        Reef "Reef sea" 0x46d3d0 0x9fd0c4 "Warm, clear and shallow. Microbes built the first reefs, sponges and corals the later ones."
+        WarmShelf "Warm shallow sea" 0x36a9c4 0x9cc5c2 "Sunlit sea floor and seagrass over drowned land."
+        CoolShelf "Cool shallow sea" 0x3f86b0 0x98b8bc "Cool, stirred and rich. Kelp grows here since there is kelp."
+        PolarShelf "Icy shallow sea" 0x7fa8c4 0x9db6bf "Near freezing, under ice for part of the year."
+        MuddySea "River-mouth sea" 0x9a8f62 0xb0b69c "Brown with the mud of a large river."
+        WarmOcean "Tropical ocean" 0x1f5fa8 0x94b9bd "Warm all year, and the source of most rain."
+        GyreOcean "Blue desert" 0x1a3f8c 0x93b2ba "The middle of a warm gyre: the clearest and emptiest water there is."
+        CoolOcean "Cool ocean" 0x2f5f86 0x92adb4 "Stirred by storms and full of plankton."
+        PolarOcean "Polar ocean" 0x4b6f86 0x97abb0 "Cold enough to sink."
+        HotOcean "Hot ocean" 0x7a3f8f 0xa0b0b4 "Too warm for most life that needs oxygen."
+        SeaIce "Sea ice" 0xd6eaf4 0xe6eeee "Frozen for most or all of the year."
+        Lake "Lake" 0x5fb0e8 0x9ec2c6 "Fresh water with a river running out of it."
+        SaltLake "Salt lake" 0xa9d6cf 0xb5cfc4 "No river leaves it, so salt stays behind."
+        FrozenLake "Frozen lake" 0xb8d4e6 0xdfe9ec "Under ice for most of the year."
     }
 }
 impl Biome {

@@ -231,6 +231,16 @@ mod tests {
         let began = std::time::Instant::now();
         let a = crate::atlas::Atlas::new(&f, 768, 1);
         eprintln!("drawn in {:.1} s", began.elapsed().as_secs_f32());
+        // The colours of the ground alone, without light and air, to compare with a real picture.
+        let (w, h) = (2400u32, 1200u32);
+        let px: Vec<u8> = (0..w * h).flat_map(|i| {
+            let q = V3::from_lat_lon(90.0 - ((i / w) as f32 + 0.5) * 180.0 / h as f32, ((i % w) as f32 + 0.5) * 360.0 / w as f32 - 180.0);
+            let c = a.color[a.cube.at(q)];
+            [c[0], c[1], c[2]]
+        }).collect();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(format!("{dir}/ground.png")).unwrap()), w, h);
+        e.set_color(png::ColorType::Rgb);
+        e.write_header().unwrap().write_image_data(&px).unwrap();
         let p = std::sync::Arc::new(Pictures::new(&a));
         // With `AGAIN` naming a file, draw again whenever that file changes, until it is gone.
         let again = std::env::var("AGAIN").ok();
@@ -257,38 +267,44 @@ mod tests {
             if last.is_none() { break; }
         }
     }
-    /// The colour of each biome on NASA's cloudless photograph of the Earth (Blue Marble Next Generation, Stockli et al. 2005). The biomes come from the real
-    /// climate of each place (Beck et al. 2023) by the rules of this program, so that errors of its climate leave no trace in the colours.
-    /// `places.f32` holds, for each degree of land: latitude, longitude, mean and swing in C, rain of the warm and the cold half in m, and colours in summer and winter.
+    /// The satellite view had one colour for each biome, with a sharp border around it and hardly any variety inside.
     #[test]
-    #[ignore]
-    fn colours_of_the_real_biomes() {
-        use crate::biome::Site;
-        use crate::history::F;
-        let raw = std::fs::read(std::env::var("PLACES").unwrap()).unwrap();
-        let rows: Vec<[f32; 12]> = raw.chunks_exact(48).map(|r| std::array::from_fn(|k| f32::from_le_bytes(r[k * 4..k * 4 + 4].try_into().unwrap()))).collect();
-        let (_, f) = settled(6);
-        let life = life::Biota::at(0.0, 0.0, 1.0);
-        let mut all: HashMap<crate::biome::Biome, Vec<[f32; 9]>> = HashMap::new();
-        for r in &rows {
-            let i = f.grid.nearest(V3::from_lat_lon(r[0], r[1])) as usize;
-            if !f.land(i) { continue; }
-            let wind = f.get(F::WindE, i).hypot(f.get(F::WindN, i));
-            let x = Site::of(&f, i);
-            let need = |sign: f32| water::demand(r[2] + sign * winds::HALF_YEAR * r[3], 14.0) * water::drying(x.damp, wind);
-            let c = life.grow(&life::Site { temp: r[2], swing: r[3], rain: [r[4] * 2.0, r[5] * 2.0], thirst: [need(1.0), need(-1.0)], banks: 0.0, sand: x.sand });
-            let x = Site { temp: r[2], swing: r[3], rain: r[4] + r[5], summer: r[4] / (r[4] + r[5]).max(1e-6), veg: c.green(), wood: c.wood, ..x };
-            all.entry(x.biome()).or_default().push([r[6], r[7], r[8], r[9], r[10], r[11], c.green(), c.wood, r[0].to_radians().cos()]);
+    fn ground_changes_colour_as_gradually_and_as_much_as_on_the_real_earth() {
+        use crate::atlas::{Atlas, Water};
+        let (_, f) = settled(5);
+        let a = Atlas::new(&f, 384, 1);
+        let n = a.cube.n;
+        // Brightness of land that is neither snow nor beside water.
+        let light = |i: usize| (a.water[i] == Water::Land && a.snow[i] < 25 && a.coast[i] > 40.0).then(|| a.color[i][..3].iter().map(|&x| x as f32).sum::<f32>() / 3.0);
+        // From one pixel to the next, where the biome changes and where it does not.
+        let mut step = [(0.0, 0.0); 2];
+        for i in (0..a.cube.len()).filter(|i| i % n + 1 < n) {
+            if let (Some(x), Some(y)) = (light(i), light(i + 1)) {
+                let k = &mut step[(a.biome[i] != a.biome[i + 1]) as usize];
+                (k.0, k.1) = (k.0 + (x - y).abs(), k.1 + 1.0);
+            }
         }
-        let mut all: Vec<_> = all.into_iter().collect();
-        all.sort_by_key(|(b, _)| *b as u8);
-        eprintln!("{:30} {:>5} {:>18} {:>18} {:>18}  green wood", "", "cells", "summer", "winter", "ours");
-        for (b, v) in all {
-            let mid = |k: usize| { let mut x: Vec<f32> = v.iter().map(|r| r[k]).collect(); x.sort_by(f32::total_cmp); x[x.len() / 2] };
-            let c = |k: usize| format!("{:4.0} {:4.0} {:4.0}", mid(k) * 255.0, mid(k + 1) * 255.0, mid(k + 2) * 255.0);
-            eprintln!("{:30} {:5} {:>18} {:>18} {:>18}  {:.2} {:.2}", b.info().name, v.len(), c(0), c(3), format!("{:?}", b.info().canopy), mid(6), mid(7));
+        let [inside, across] = step.map(|k| k.0 / k.1);
+        // Between squares of some 120 km, one, two and four apart.
+        const SIDE: usize = 5;
+        let m = n / SIDE;
+        let squares: Vec<Option<f32>> = (0..6 * m * m).map(|k| {
+            let (face, y, x) = (k / (m * m), k / m % m, k % m);
+            let all: Vec<f32> = (0..SIDE * SIDE).filter_map(|j| light(face * n * n + (y * SIDE + j / SIDE) * n + x * SIDE + j % SIDE)).collect();
+            (all.len() > SIDE * SIDE * 9 / 10).then(|| all.iter().sum::<f32>() / all.len() as f32)
+        }).collect();
+        let change = [1, 2, 4].map(|d| {
+            let all: Vec<f32> = (0..squares.len()).filter(|k| k % m + d < m).filter_map(|k| Some((squares[k]? - squares[k + d]?).abs())).collect();
+            all.iter().sum::<f32>() / all.len() as f32
+        });
+        eprintln!("a step changes brightness by {inside:.2} within a biome and {across:.2} between two; 120, 240 and 480 km change it by {change:.1?}");
+        assert!(across < 1.6 * inside, "biomes have borders: {across:.2} across them, {inside:.2} elsewhere");
+        // Measured in NASA's Blue Marble for July.
+        for (ours, real) in change.into_iter().zip([7.0, 10.4, 14.3]) {
+            assert!((0.75..1.3).contains(&(ours / real)), "over one of the distances brightness changes by {ours:.1}, on the real Earth by {real}");
         }
     }
+
     /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places
     /// need only fall in one of a few neighbouring kinds.
     #[test]

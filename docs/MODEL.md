@@ -742,7 +742,20 @@ Both can show any moment, in pixels of some 8 km, or 34 km while time passes (`s
 stay as they were. Shores are bent by up to a pixel of that picture, slopes get ridges and gullies as rough as the ground around them, and the water runs over them anew and wears them down, without changing the mean height.
 All of it is made up. The simulation knows nothing smaller than a cell.
 
-The biome of each pixel is worked out from these with the same rules as on the map of biomes. It sets the colour of the plants, the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
+**The colours of the satellite view know no biomes.** They follow quantities that change gradually, each in its own way, so there are no borders:
+
+- *Plants* hide a share 1 − exp(−m / 0.75) of the ground, where m is the rain next to what plants need where it is so warm (Köppen's border of the dry climates is at m = 0.5 to 1). This was fitted
+  to 22,000 places on the real Earth: their climates (Beck et al. 2023) and their colours in NASA's Blue Marble. A smooth law like this foretells the colour of a place a little better (22, 18 and 16 levels of red, green and blue off)
+  than the real mean colour of its Köppen zone does (24, 20 and 18). Cold thins the plants out, and trees are darker than grass.
+- *Bare ground* in warm country runs through the five shades of the real hot deserts, from dark weathered rock to pale sand. The simulation's sand, sediment, slopes and lava decide where on that scale a place lies. Ground that has weathered for
+  billions of years is red, as in Australia. In the cold, on steep slopes and before there was oxygen the shades of the rocks in the table show.
+- *Soils* differ in how well they hold water, in patches of all sizes up to 700 km. That matters most where rain is neither short nor plenty, as on the real Earth, where colours change most in the steppes and least in the rainforest.
+- *Patterns* each have a cause and fade in and out with it: layers of folded rock in deserts, streaks and dunes along the simulation's wind where there is sand, pale valleys in dark rock, green valleys in dry country, ponds on cold flat ground,
+  scars of fires in forests with a dry season, floors of salt in basins without an outlet.
+
+A test holds the result against the Blue Marble: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.
+
+The biome of each pixel is worked out with the same rules as on the map of biomes. It sets the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
 conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Grassland and ice are colour and texture only. What is hard to cross stands out: forest, jungle and mountains. Mountains stand where the ground is steep: where valleys are more than 0.75 km deep or a cell lies that much higher than the next.
 Each mountain stands for the highest summit within 27 km. The highest are drawn largest, next to those around them, and snow covers as much of a drawing as it does of the ground within 35 km of its summit in the satellite view, so the tallest mountains of a range are mostly the snowy ones. The lines around a shore reach about as far out as its island is large on the paper. Symbols are equally large and equally close at every zoom and in every projection, and lines are equally wide. A kind is only drawn where it covers enough of the land, or a few trees along a river would turn a desert into a forest. A mountain or hill moves a little or shrinks until all of it stands on land, and is left out where there is no room.
 The ships and sea serpents are not simulated.
