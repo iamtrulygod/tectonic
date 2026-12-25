@@ -25,6 +25,22 @@ million years lies within 1000 km of a continent on its own plate. The large pla
 3. **A steadiness test.** Turn the planet by half a cell, so that nothing changes but where the cells lie, and count how much of the coast changes
    from land to sea or back. World Orogen has such a test. It would show how much of the flicker in the replay comes from the grid alone.
 
+## Later: mountains far behind a collision
+
+Best done straight after the trenches, since both change the shape of continents. The idea is from [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation).
+
+- **The push goes far inland.** Here the crust that a collision squeezes up lands within 420 km of the contact. India's push also raised the Tian Shan, 1500 to
+  2500 km away by World Orogen's notes: stiff old blocks pass the push on, and the weak ground behind them crumples. The strength of each place and its old
+  weak lines are known here already. The rock that rises there has to come from somewhere, so the crust must still add up.
+- **Slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
+- To test: do continents get ranges inland, and does the mean height of the land, now about a quarter too low, come closer to the Earth's 800 m?
+
+## Later: a climate score for the whole Earth
+
+The climate is compared with the Earth at 41 places and by latitude. A score for all land would find faults that fall between those places: name the climate of
+every cell on the map of the Earth after Köppen, and count on how much of the land it is the real one. World Orogen does this, and gets 47 to 50% right by its own
+report. The real map has to be downloaded for the test, and its terms looked at first.
+
 ## Later: learn from GPlates and PLATO
 
 Both are research programs about the plates of the real Earth, under the GPL: their ideas and numbers may be used here, but not their code.
@@ -33,7 +49,8 @@ Both are research programs about the plates of the real Earth, under the GPL: th
   Its reconstructions could show how long trenches and quiet coasts last, how fast trenches move and how many plates there were at other times. The model is
   compared with the present Earth so far, which is only one moment and may be an unusual one.
 - [PLATO](https://github.com/thomas-schouten/plato) works out the forces behind those movements. Its slabs pull more or less hard depending on how much mud
-  goes down with them, which this model leaves out. Its forces can also be set beside the ones here, plate by plate.
+  goes down with them, which this model leaves out. How much mud goes down is known here, so it can be tried out. How much it
+  matters is uncertain. Its forces can also be set beside the ones here, plate by plate.
 
 ## Later: better rivers and coastlines, learned from others
 
@@ -50,6 +67,17 @@ their terms do not fit the Apache licence of this one.
 - [worldgen](https://github.com/vnovak404/worldgen) (MIT): rivers traced on a map eight times finer than the land under them.
 - [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
   and in goSPL for mud and sand at sea.
+
+## Later: a map of rocks and ores
+
+A new map for people who build worlds, also from World Orogen. It keeps a record of what happened to each piece of crust, and works out from that which rock lies at the
+surface and where copper, iron, coal and salt would be found. Much of what it needs is here already: the age of the crust, when mountains were last built, volcanoes,
+sand and the coal of swamps. Missing are a record of old shallow and salty seas, and how deep the rock at the surface once lay. The physics would stay as it is.
+
+## Later: a more lifelike sea floor
+
+For the look of the satellite view only, also from World Orogen. On Earth faults break the ridges into pieces that do not line up, and leave long scars that run across the ocean.
+Neither is drawn here. The age of the floor and the way it spread are known, so the scars can be drawn from them.
 
 ## Later: an optimization pass
 
