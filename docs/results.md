@@ -31,6 +31,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | A satellite view that gets finer as one zooms in | 185 pass | 4.3 | 3.7 | 0.53 / 0.58 | 0.67 / 0.51 | 0.87 / 0.59 | 0.81 / 0.58 | 6 | 0.39 |
 | Only storms carry vapour, and dry air keeps it | 188 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Trenches spread along quiet coasts, and only real sea floor has an age | 190 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
+| Hot ground behind trenches, and strips that tear off there | 192 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 
 ## Whole histories
 
@@ -55,6 +56,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | A satellite view that gets finer as one zooms in | – | – | – | – | – | – | – | – | – | – |
 | Only storms carry vapour, and dry air keeps it | 13.8 | 400 | 7 | 33 | 1.15 | 0.73 | 15 | 36 | 54 | 95 |
 | Trenches spread along quiet coasts, and only real sea floor has an age | 12.9 | 366 | 9 | 32 | 1.08 | 0.83 | 12 | 30 | 61 | 63, counted anew |
+| Hot ground behind trenches, and strips that tear off there | 13.6 | 381 | 7 | 31 | 1.07 | 0.77 | 12 | 30 | 67 | 64 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -112,6 +114,8 @@ The change costs 4% computing time (processor time for the same 40 million years
 **Trenches spread** leaves the rest much as it was. Crust fell from 1.15 to 1.08 times today's, and the mantle ended at 1343 °C instead of 1365 (1350 on Earth), probably because more plates carry more of its heat out. Rain on land rose from 0.73 to 0.83 m a year and land under 0.25 m went back from 15 to 12%,
 7 to 15% on single planets, which may be chance: the climate itself has not changed. The age of the sea floor is not comparable with the rows above, which counted the rims of continents too. Single planets have 47 to 93 million years.
 
+**Hot ground behind trenches** hardly moves these averages. Single planets now differ more: 0.91 to 1.16 times today's crust, 6 to 23% dry land, 25 to 38 plates. The land stands 530 m high on average, where it was 600 (800 on Earth), a small step back if it is not chance.
+
 ### Quiet coasts and trenches
 
 Three histories each from four planets (seeds 1–4 at −500 Myr, 240 km cells, without the finer finish), measured every 5 million years until today. ± is the error of the mean.
@@ -144,6 +148,45 @@ Four times as many trial cracks for plates that tear, tried on four planets, cha
 | Mean age of quiet coasts, Myr | 104 today, about 120 before | 125 ± 4 | 122 ± 2 | 120 ± 2 |
 | Land, % | 29 | 29.7 ± 0.6 | 25.8 ± 0.5 | **24.7 ± 0.5** |
 | Thickness of felsic crust in continents, km | – | 33.9 ± 0.2 | 33.4 ± 0.2 | 32.9 ± 0.2 |
+
+**Where that land goes.** No rock is lost: the volume of the crust stays the same. With the harder pull continents stand 75 m lower against the sea, partly because the sea stands 40 m higher and partly because they are 0.2 km thinner.
+So much land lies just above the water that this drowns 3% of the planet.
+
+**Trenches with a motion of their own** were tried next, and left out. The slab pulls its hinge back, and the mantle holds it: little near the ends of a trench, where it can flow around the slab, and firmly in the middle
+of a wide one ([Schellart and others 2007](https://www.nature.com/articles/nature05615); only the abstract was read). The ground behind trenches is thin and hot in all three trials, and strips tear off there. Four planets each, 500 million years:
+
+| | Earth | As built | Hinge pulled as hard as now | 3 times as hard | 5.5 times, as hard as the plate that sinks |
+|---|---|---|---|---|---|
+| How fast trenches fall back, mm a year | 11–15 | 3.9 ± 0.9 | 2.5 ± 0.1 | 4.7 ± 0.4 | 6.1 ± 0.3 |
+| Trenches that fall back, % of length | 62–78 | 58 ± 2 | 58 ± 0.5 | 67 ± 1 | 71 ± 1 |
+| How fast plates close there, mm a year | 55 | 35 ± 1 | 32 ± 0.6 | 32 ± 0.5 | 30 ± 0.5 |
+| Length of all trenches, thousand km | 62 | 88 ± 5 | 98 ± 2 | 95 ± 4 | 100 ± 7 |
+| Speed of plates, mm a year | 40 | 39 ± 1 | 37 ± 0.8 | 32 ± 0.6 | 30 ± 0.7 |
+| Plates under 1% of the surface | – | 9 ± 0.8 | 15 ± 0.5 | 19 ± 1 | 19 ± 0.5 |
+| Land, % | 29 | 29 ± 1.4 | 29 ± 1.1 | 24 ± 1.5 | 23 ± 1.3 |
+
+Small plates become more common, but trenches grow longer and plates slower, which is the wrong way, and a pull strong enough to matter again costs land. Time to compute was not the obstacle: it changed by about a tenth at most.
+
+**Hot ground behind trenches, and strips that tear off there**, came out of these trials and are built in, with the usual pull and no motion of the trench's own. The plate behind trenches was 90 km thick, where the Earth's is 50 to 60, and on ground
+that thick, letting strips tear changes little. Twelve histories as above:
+
+| | Earth | Trenches spread | and hot ground | and strips tear off, as built |
+|---|---|---|---|---|
+| Plates | 52, many too small for these cells | 28.6 ± 0.9 | 27.3 ± 1.3 | 32.1 ± 1.0 |
+| of them under 1% of the surface | – | 9.0 ± 0.4 | 8.5 ± 0.6 | 13.2 ± 0.6 |
+| Trenches with a small plate above them, % of length | – | – | 12 ± 1 | 27 ± 1 |
+| Trenches with a young sea behind them, % of length | – | – | 12.7 ± 0.4 | 13.7 ± 0.4 |
+| How fast trenches fall back, mm a year | 11–15 | 4.2 ± 0.4 | 3.5 ± 0.2 | 3.6 ± 0.2 |
+| Length of trenches, thousand km | 62 | 90 ± 2 | 88 ± 3 | 89 ± 3 |
+| Speed of plates, mm a year | 40 | 39.0 ± 0.7 | 40.2 ± 0.5 | 39.3 ± 0.7 |
+| Mean age of the sea floor, Myr | 64 | 66 ± 3 | 66 ± 2 | 67 ± 4 |
+| Mean age of quiet coasts, Myr | 104 today, about 120 before | 125 ± 4 | 125 ± 4 | 125 ± 5 |
+| Land, % | 29 | 29.7 ± 0.6 | 31.8 ± 0.8 | 30.2 ± 0.7 |
+| Thickness of felsic crust in continents, km | – | 33.9 ± 0.2 | 33.7 ± 0.2 | 33.1 ± 0.2 |
+| Times in 100 Myr that a strip tears off, and that plates weld | – | 0 and 7 | 0 and 8 | 11 and 15 |
+
+That gives half as many small plates again for 0.8 km of crust, and land and speeds stay the same within chance. Few seas open behind the strips, and trenches fall back no faster: most strips weld on to a plate again. The middle column was run with an earlier way
+to find the ground near a trench, which gives the same results within chance. A step takes less than 1% longer: 0.5 ms of 257 on 240 km cells and 4 of 3,700 on 60 km cells, single thread.
 
 ## Slow tests
 

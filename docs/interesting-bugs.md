@@ -550,6 +550,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** they start with the mantle of their time, 1400 °C, and get 300 million years to come alive before anything is counted. Now plates move at 26–35 mm a year.
 - **Test:** `quiet_coasts_seldom_sink_unless_a_trench_runs_on_along_them`
 
+### A trench test on planets without trenches
+- **Seen:** the new test for strips that tear off found 51 places to try on one planet, and none at all on the other three.
+- **Cause:** such made-up planets start with 14 plates and no slabs. Nothing pulls the plates yet, so they weld: within 20 million years one planet had 2 left and the other three had 1. The test had waited 80 million years to be sure that trenches were there.
+- **Why it was noticed:** the test counts its places and asks for at least 200. Without that, one lucky planet would have passed it for all four. Planets in the app start four billion years ago and are not affected.
+- **Fix:** it takes six planets after ten steps, while they still have all their plates and 492 places to try.
+- **Test:** `strips_tear_off_behind_trenches_where_the_ground_is_hot`
+
 ### A limit that chance alone could break
 - **Seen:** a test of how often quiet coasts sink failed after a change to the winds: 4.7 times in 100 Myr, where 4.5 was allowed.
 - **Cause:** none in the model. Single planets have between 2.4 and 5.8, so even the mean of four is only good to 0.5. Twelve other planets gave 3.6 with the change and 4.3 without it.
