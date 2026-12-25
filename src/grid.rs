@@ -254,24 +254,64 @@ impl Grid {
     pub fn disc(&self, p: V3, r_km: f32) -> Vec<(u32, f32)> {
         let c = self.nearest(p);
         let mut out = vec![(c, (self.pos[c as usize] - p).len() * R_EARTH)];
-        // Small discs dominate; a linear scan beats hashing for them.
-        let big = r_km > 14.0 * self.dx;
-        let mut seen = std::collections::HashSet::new();
-        if big {
-            seen.insert(c);
-        }
+        // A look through the list is quickest while it is short.
+        let big = r_km > 1.5 * self.dx;
+        let mut met = Met::new(if big { (4.0 * (r_km / self.dx).powi(2)).min(self.n as f32) as usize } else { 0 });
+        met.add(c);
         let mut i = 0;
         while i < out.len() {
             for &k in self.nb(out[i].0 as usize) {
                 let h = (self.pos[k as usize] - p).len() * 0.5;
+                // The way over the ground is no shorter than the straight one through it.
+                if 2.0 * h * R_EARTH > 1.001 * r_km || !big && out.iter().any(|o| o.0 == k) {
+                    continue;
+                }
+                if big && !met.add(k) {
+                    continue;
+                }
                 let d = 2.0 * h.min(1.0).asin() * R_EARTH;
-                if d <= r_km && if big { seen.insert(k) } else { !out.iter().any(|o| o.0 == k) } {
+                if d <= r_km {
                     out.push((k, d));
                 }
             }
             i += 1;
         }
         out
+    }
+}
+
+/// Cells met so far on a search around a place. Much quicker than the standard set, and than looking through a list.
+pub struct Met {
+    slots: Vec<u32>,
+    n: usize,
+}
+impl Met {
+    /// With room for about this many.
+    pub fn new(cells: usize) -> Met {
+        Met { slots: vec![u32::MAX; (3 * cells).next_power_of_two().max(16)], n: 0 }
+    }
+    pub fn clear(&mut self) {
+        self.slots.fill(u32::MAX);
+        self.n = 0;
+    }
+    /// Tells whether `cell` is new.
+    #[inline]
+    pub fn add(&mut self, cell: u32) -> bool {
+        let last = self.slots.len() - 1;
+        let mut k = (cell.wrapping_mul(0x9E37_79B1) >> 7) as usize & last;
+        while self.slots[k] != u32::MAX {
+            if self.slots[k] == cell {
+                return false;
+            }
+            k = (k + 1) & last;
+        }
+        self.slots[k] = cell;
+        self.n += 1;
+        if 2 * self.n > self.slots.len() {
+            let old = std::mem::replace(self, Met::new(2 * self.n));
+            old.slots.into_iter().filter(|&c| c != u32::MAX).for_each(|c| _ = self.add(c));
+        }
+        true
     }
 }
 
@@ -309,6 +349,30 @@ mod tests {
             let e = v3(1.0, 0.0, 0.0).tangent(g.pos[i]) * (1.0 / R_EARTH);
             let err = (g.grad(i, |j| g.pos[j].x) - e).len() * R_EARTH;
             assert!(err < 0.03, "gradient error {err} at {i}");
+        }
+    }
+    /// Small discs look through a list and large ones through a table of slots, which grows when it gets full. Both have to find every cell once.
+    #[test]
+    fn a_disc_holds_every_cell_within_reach_once() {
+        let g = Grid::new(4);
+        let mut r = Rng::new(2);
+        for km in [100.0, 600.0, 900.0, 2500.0, 9000.0, 25_000.0] {
+            for _ in 0..20 {
+                let p = r.dir();
+                let far = |i: usize| 2.0 * ((g.pos[i] - p).len() * 0.5).min(1.0).asin() * R_EARTH;
+                let mut found: Vec<u32> = g.disc(p, km).iter().map(|c| c.0).collect();
+                found.sort_unstable();
+                assert!(found.windows(2).all(|w| w[0] < w[1]), "a cell twice within {km} km");
+                // The nearest cell always counts, even where none lies within reach.
+                let near = g.nearest(p);
+                let all: Vec<u32> = (0..g.n as u32).filter(|&i| i == near || far(i as usize) <= km).collect();
+                assert_eq!(found, all, "{km} km around {p:?}");
+            }
+        }
+        let mut met = Met::new(1);
+        for turn in 0..2 {
+            assert!((0..500).all(|k| met.add(k * 37)) && (0..500).all(|k| !met.add(k * 37)), "turn {turn}");
+            met.clear();
         }
     }
     #[test]

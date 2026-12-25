@@ -44,6 +44,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Groundwater drains in weeks: rivers get 80% of their water in the wetter half of the year instead of 71%, really 78% (46 rivers) | 205 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | All of the above together | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Deserts without marbled bands, with dunes and dark rock where the simulation has sand and bare rock | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Twice as fast, and the same planets ([figures](#speed)) | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 Since ground colours follow climate, working out the pictures of a planet takes 13% more processor time (51.2 s against 45.2 s for the whole drawing test). The 28% in the message of that commit was measured while other programs ran.
 
@@ -314,6 +315,31 @@ and decides whether they last. What hangs on a number that nobody knows that wel
 
 The first version of the trial, which took the rock back from the ground behind the coast and lowered it by hundreds of metres at once, is on the branch `coasts-move-out`, the one measured here on `new-ground`. Neither is on GitHub. Together with squeezing it takes 7% longer a step.
 
+## Speed
+
+How long one step takes, in thousandths of a second, on a four-core processor from 2012 (i5-3570), from the planet of seed 1. The cells were halved for the finer grids.
+
+| Cells | One core, before | One core, now | Four cores, before | Four cores, now | Times as fast on four |
+|---|---|---|---|---|---|
+| 240 km | 93 | 68 | 74 | 48 | 1.5 |
+| 120 km, the default | 317 | 208 | 215 | 112 | 1.9 |
+| 60 km, the finish of the default | 1615 | 847 | 997 | 412 | 2.4 |
+
+A whole history on the default grid takes 12 minutes with its finish, which is two of them. The old program would have needed about 26, going by its time per step and the 6,231 steps.
+Built with `--profile fast`, as the downloads are, the program saves another 7%. The 12 minutes are with that, the table is without.
+
+**These are the same planets.** After every change, planets on 240 and 120 km cells were compared bit by bit with those of the old program, on one core and on three. On 60 km cells this was done for the last versions, on one core and on four.
+At the end four whole histories on 240 km cells were grown again. All that the program prints about them, 45 lines each, is the same as before, to the last printed digit.
+
+What it came from:
+
+- **More cores at once.** Before, 46% of the work on 120 km cells was left to a single core. Now it is 25%, and some of that runs beside other work.
+- **Less waiting for memory.** Windows takes each big list back when it is dropped, and wipes the pages before it hands them out again. That took 7% of the time. The program now keeps such lists, up to 256 MB.
+- **Only the cells that matter.** Waves, mud on shelves and seas that rise and fall were worked out for the whole planet, although most of it cannot change.
+- **Work that is done once.** Which cell lies nearest, how the ground drains and how the seasons run was worked out several times a step.
+
+**Tried and left out:** solving the heat of the air less exactly. That part would take less than half as long (4 to 5 instead of 12 thousandths of a second), but temperatures would be 0.16 to 0.27 °C off instead of 0.05.
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
@@ -333,6 +359,7 @@ Run by hand, because each takes from a minute to hours.
 | Hot ground behind trenches, and strips that tear off there | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Ocean currents, soil water, seasonal rivers and hot ground behind trenches together | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Twice as fast, and the same planets | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

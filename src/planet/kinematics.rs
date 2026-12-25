@@ -129,17 +129,21 @@ impl Sim {
                 self.consume(c, g.area[l as usize], i as usize);
             }
         }
-        self.refresh_view();
+        self.look(&seen_at);
     }
 
     /// Rebuild the interpolated world view of the plates' columns.
     pub(crate) fn refresh_view(&mut self) {
+        self.look(&[]);
+    }
+    /// The same, given the cells of their own plates that the cells of the world lie nearest to, as far as they are known.
+    fn look(&mut self, seen_at: &[u32]) {
         let g = &*self.g;
         let (plates, own) = (&self.plates, &self.own);
         self.col.par_iter_mut().zip(&mut self.blur).with_min_len(512).enumerate().for_each(|(i, (out, blur))| {
             let p = &plates[own[i] as usize];
             let q = p.m.tmul(g.pos[i]);
-            let (id, w) = g.bary(q);
+            let (id, w) = g.bary_from(q, seen_at.get(i).copied().filter(|&y| y != NONE).unwrap_or_else(|| g.nearest(q)));
             let mut cs: [(&Col, f32); 3] = [(&EMPTY, 0.0); 3];
             let mut n = 0;
             for k in 0..3 {
@@ -332,8 +336,15 @@ impl Sim {
         &mut self, i: usize, r_km: f32, vol: f32,
         w: impl Fn(&Sim, usize) -> f32, f: impl Fn(&mut Delta, f32),
     ) {
+        let cells = self.g.disc(self.g.pos[i], r_km.max(self.g.dx * 1.2));
+        self.spread_over(cells, i, r_km, vol, w, f);
+    }
+    /// The same, given the cells around with their distances.
+    pub(crate) fn spread_over(
+        &mut self, mut cells: Vec<(u32, f32)>, i: usize, r_km: f32, vol: f32,
+        w: impl Fn(&Sim, usize) -> f32, f: impl Fn(&mut Delta, f32),
+    ) {
         let g = self.g.clone();
-        let mut cells = g.disc(g.pos[i], r_km.max(g.dx * 1.2));
         let mut s = 0.0;
         for (j, d) in cells.iter_mut() {
             let k = w(self, *j as usize) * (1.0 - 0.8 * *d / r_km.max(g.dx * 1.2));
@@ -356,6 +367,7 @@ impl Sim {
         let g = self.g.clone();
         let (own, col, plates, over, np) = (&self.own, &self.col, &self.plates, &self.over, self.plates.len());
         let dt = self.dt;
+        let fades = (-dt / 12.0).exp() - 1.0;
         let r: Vec<(u8, f32, bool, f32)> = (0..g.n)
             .into_par_iter()
             .with_min_len(512)
@@ -383,7 +395,7 @@ impl Sim {
                         cc += l;
                     }
                 }
-                let decay = slab * ((-dt / 12.0).exp() - 1.0);
+                let decay = slab * fades;
                 if len == 0.0 {
                     return (B_NONE, 0.0, false, decay);
                 }
@@ -475,22 +487,30 @@ impl Sim {
         let (own, sea, plates, feet) = (&self.own, &self.sea, &self.plates, &self.feet);
         // Areas for which each cell is read, given the weight that a column with this home puts on it.
         let readings = |of: &(dyn Fn(usize, &dig::Foot, usize) -> [[f32; 3]; 2] + Sync)| -> Vec<[f64; 2]> {
-            let parts: Vec<Vec<[f64; 2]>> = plates.par_iter().zip(feet).enumerate().map(|(k, (p, f))| {
-                let mut sum = vec![[0f64; 2]; g.n];
+            // Each thread sums on a sheet as wide as the planet, and hands in and wipes only the cells it wrote on: most plates are small.
+            let parts: Vec<Vec<(u32, [f64; 2])>> = plates.par_iter().zip(feet).enumerate().map_init(|| vec![[0f64; 2]; g.n], |sum, (k, (p, f))| {
+                let mut read = Vec::with_capacity(p.loc.len() + p.loc.len() / 4);
                 for (&l, foot) in p.loc.iter().zip(f) {
                     let Some(home) = dig::home(own, k as u16, foot) else { continue };
                     let (w, a) = (of(k, foot, home), g.area[l as usize]);
                     for q in 0..3 {
                         let x = &mut sum[foot.0[q] as usize];
-                        (x[0], x[1]) = (x[0] + (w[0][q] * a) as f64, x[1] + (w[1][q] * a) as f64);
+                        let was = *x;
+                        *x = [was[0] + (w[0][q] * a) as f64, was[1] + (w[1][q] * a) as f64];
+                        if was == [0.0; 2] && *x != was {
+                            read.push((foot.0[q], [0.0; 2]));
+                        }
                     }
                 }
-                sum
+                read.iter_mut().for_each(|(i, x)| *x = std::mem::take(&mut sum[*i as usize]));
+                read
             }).collect();
-            parts.into_iter().reduce(|mut a, b| {
-                a.iter_mut().zip(&b).for_each(|(x, y)| (x[0], x[1]) = (x[0] + y[0], x[1] + y[1]));
-                a
-            }).unwrap_or_default()
+            let mut all = vec![[0f64; 2]; g.n];
+            for &(i, y) in parts.iter().flatten() {
+                let x = &mut all[i as usize];
+                *x = [x[0] + y[0], x[1] + y[1]];
+            }
+            all
         };
         // Weights of the cells of plate `k` that pass `may`, adding up to one.
         let part = |k: usize, foot: &dig::Foot, may: &dyn Fn(usize) -> bool| -> [f32; 3] {
@@ -544,16 +564,16 @@ impl Sim {
         let sand = self.sand_due();
         // Each column pays for the wear itself. Only what else comes and goes is shared out.
         let (dug, toll) = (std::mem::take(&mut self.dug), std::mem::take(&mut self.toll));
-        for ((d, c), x) in self.d.iter_mut().zip(&self.col).zip(&dug) {
+        self.d.par_iter_mut().with_min_len(1024).zip(&self.col).zip(&dug).for_each(|((d, c), x)| {
             (d.sed, d.hc, d.ho) = (d.sed + x.sed, d.hc + x.hc, d.ho + x.ho);
             d.grit += x.sed * (x.sand - c.sand);
-        }
+        });
         let open = self.share_out();
         // The sand in it, km. What leaves does so with the share that the ground has on the map, which need not be that of each column.
-        let grit: Vec<f32> = self.d.iter().zip(&self.col).map(|(d, c)| d.sed * c.sand + d.grit).collect();
+        let grit: Vec<f32> = self.d.par_iter().with_min_len(1024).zip(&self.col).map(|(d, c)| d.sed * c.sand + d.grit).collect();
         let (own, d, dt, t, tp) = (&self.own, &self.d, self.dt, self.t as f32, self.mantle.tp);
         let phi_new = crust::depletion(tp);
-        let lith_max = crust::ocean_lith_max(tp);
+        let (lith_max, fades) = (crust::ocean_lith_max(tp), crust::Fades::new(dt));
         // How long the ground remembers water, for the map: 1.5 times as long as a picture stands for, up to 15 Myr.
         let memory = 1.5 * self.snap_every().min(10.0);
         let (sea, lake, feet, keep) = (&self.sea, &self.lake, &self.feet, (-dt / memory).exp());
@@ -634,7 +654,7 @@ impl Sim {
                     c.under_lake = c.under_lake * keep + new * now[1];
                     c.lake_sum = c.lake_sum * keep + new * now[2];
                 }
-                crust::evolve(c, dt, lith_max);
+                crust::evolve(c, dt, lith_max, &fades);
                 (sums, l, owed)
             }).fold_chunks(PORTION, Default::default, |mut a: ([f64; 2], Vec<_>), (sums, l, owed)| {
                 a.0.iter_mut().zip(sums).for_each(|(a, b)| *a += b);
@@ -670,17 +690,17 @@ impl Sim {
         let have = self.sand();
         if have > due {
             let f = (due / have).max(0.5) as f32;
-            self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand *= f));
+            self.plates.par_iter_mut().for_each(|p| p.cols.par_iter_mut().with_min_len(2048).for_each(|c| c.sand *= f));
         } else {
             // More sand takes the place of mud, so ground that is all sand already gets none.
             let all: f64 = self.plates.par_iter().map(|p| p.loc.iter().zip(&p.cols).map(|(&l, c)| (c.sed * g.area[l as usize]) as f64).sum::<f64>()).collect::<Vec<_>>().iter().sum();
             let f = ((due - have) / (all - have).max(1.0)).min(0.5) as f32;
-            self.plates.par_iter_mut().for_each(|p| p.cols.iter_mut().for_each(|c| c.sand += (1.0 - c.sand) * f));
+            self.plates.par_iter_mut().for_each(|p| p.cols.par_iter_mut().with_min_len(2048).for_each(|c| c.sand += (1.0 - c.sand) * f));
         }
     }
     /// Sand that this step's changes add, km^3.
     pub(crate) fn sand_due(&self) -> f64 {
-        self.d.iter().zip(&self.col).zip(&self.g.area).map(|((d, c), &a)| (d.sed * c.sand + d.grit) as f64 * a as f64).sum()
+        self.d.par_iter().with_min_len(2048).zip(&self.col).zip(&self.g.area).map(|((d, c), &a)| (d.sed * c.sand + d.grit) as f64 * a as f64).collect::<Vec<_>>().iter().sum()
     }
     /// All sand, km^3.
     pub(crate) fn sand(&self) -> f64 {

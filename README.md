@@ -26,14 +26,15 @@ You need [Rust](https://rustup.rs). A program that you build yourself uses all t
 cargo run --release --bin tectonic
 ```
 
-The first build takes a few minutes. After that, `target\release\tectonic.exe` starts directly. It can be given a planet and a view to start with:
+The first build takes a few minutes. After that, `target\release\tectonic.exe` starts directly. `--profile fast` in place of `--release` builds for
+longer and gives a program that needs 7% less time, in `target\fast`. Downloads after v0.1.0 are built that way too. Either program can be given a planet and a view to start with:
 `tectonic.exe --level 7 --seed 1 --layer "Satellite view"` grows one on 60 km cells (level 5 is 240 km, 6 is 120 km).
 
 ## Use it
 
 The planet is computed from 4.0 Ga forward while you watch. The whole history takes about
-10 to 15 minutes at the default 120 km grid, or 3 minutes at 240 km, on a four-core desktop from 2012. You can look at any earlier
-moment while the rest is still being computed. The last 100 million years run on cells half as wide, which takes a few minutes more. To
+12 minutes at the default 120 km grid, or 3 at 240 km, on a four-core desktop from 2012. You can look at any earlier
+moment while the rest is still being computed. The last 100 million years run on cells half as wide, which takes two of those 12 minutes. To
 leave that out, clear **Finer finish** on the **Planet** tab. The size of the cells on screen stands beside the time.
 
 | To do this | Do that |
@@ -66,6 +67,8 @@ cargo run --release --bin headless -- --level 5 --seed 1 --every 250 --png out -
 
 prints a table of the planet's state and writes maps. `--set name=value` changes any input, for example
 `--set erosion=2`. `--save planet.planet` keeps the planet in a file that the app opens too, and tells how far it is and when it is done. `python tools/calibrate.py` runs four seeds side by side and compares them with Earth.
+`cargo run --release --example speed -- planet.planet 4 30` tells how long a step of a saved planet takes on 4 cores, and gives a fingerprint
+of the planet after 30 steps, so that whoever makes the program faster can see whether it still makes the same planets.
 `python tools/clips.py out/clips` records eight one-second clips spread over the history and measures how much
 the map flickers in each.
 

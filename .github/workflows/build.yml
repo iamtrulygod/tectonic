@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 env:
   CARGO_INCREMENTAL: 0
-  CARGO_PROFILE_RELEASE_STRIP: symbols
+  CARGO_PROFILE_FAST_STRIP: symbols
   MACOSX_DEPLOYMENT_TARGET: '11.0'
 
 jobs:
@@ -59,14 +59,14 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
       - name: Build
-        run: cargo build --locked --release --target "$TARGET"
+        run: cargo build --locked --profile fast --bins --target "$TARGET"
       - name: Test
         run: cargo test --locked --release --target "$TARGET"
       - name: Grow a small planet and take a picture of it
         run: |
           screen=$([ "$RUNNER_OS" = Linux ] && echo "xvfb-run -a" || true)
-          "target/$TARGET/release/headless" --level 4 --coarse --to -3950 --save try.planet
-          $screen "target/$TARGET/release/tectonic" --level 4 --coarse --to -3950 --size 1200x760 --shot "picture-$NAME.png"
+          "target/$TARGET/fast/headless" --level 4 --coarse --to -3950 --save try.planet
+          $screen "target/$TARGET/fast/tectonic" --level 4 --coarse --to -3950 --size 1200x760 --shot "picture-$NAME.png"
           test -s "picture-$NAME.png"
         timeout-minutes: 10
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -82,23 +82,23 @@ jobs:
           cp LICENSE "pack/$name/LICENSE.txt"
           case "$RUNNER_OS" in
             Windows)
-              cp "target/$TARGET/release/tectonic.exe" "target/$TARGET/release/headless.exe" "pack/$name/"
+              cp "target/$TARGET/fast/tectonic.exe" "target/$TARGET/fast/headless.exe" "pack/$name/"
               (cd pack && 7z a "../files/$name.zip" "$name") ;;
             macOS)
               # One program for Macs with Apple's processors and with Intel's.
               rustup target add x86_64-apple-darwin
-              RUSTFLAGS="-C target-cpu=x86-64-v2" cargo build --locked --release --target x86_64-apple-darwin
+              RUSTFLAGS="-C target-cpu=x86-64-v2" cargo build --locked --profile fast --bins --target x86_64-apple-darwin
               app="pack/$name/Tectonic.app/Contents"
               mkdir -p "$app/MacOS"
-              lipo -create -output "$app/MacOS/tectonic" "target/$TARGET/release/tectonic" target/x86_64-apple-darwin/release/tectonic
-              lipo -create -output "pack/$name/headless" "target/$TARGET/release/headless" target/x86_64-apple-darwin/release/headless
+              lipo -create -output "$app/MacOS/tectonic" "target/$TARGET/fast/tectonic" target/x86_64-apple-darwin/fast/tectonic
+              lipo -create -output "pack/$name/headless" "target/$TARGET/fast/headless" target/x86_64-apple-darwin/fast/headless
               sed "s/VERSION/$version/" .github/Info.plist > "$app/Info.plist"
               plutil -lint "$app/Info.plist"
               codesign --force --sign - "pack/$name/headless" "pack/$name/Tectonic.app"
               codesign --verify --strict "pack/$name/Tectonic.app"
               ditto -c -k --keepParent "pack/$name" "files/$name.zip" ;;
             Linux)
-              cp "target/$TARGET/release/tectonic" "target/$TARGET/release/headless" "pack/$name/"
+              cp "target/$TARGET/fast/tectonic" "target/$TARGET/fast/headless" "pack/$name/"
               tar -C pack -czf "files/$name.tar.gz" "$name" ;;
           esac
           ls -l files

@@ -4,7 +4,7 @@ use crate::math::*;
 use crate::params::*;
 use rayon::prelude::*;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 mod aftermath;
 pub mod books;
@@ -398,6 +398,7 @@ pub struct Sim {
     pub cg: Arc<Grid>,
     /// Interpolation stencil from the coarse to the fine grid.
     pub(crate) c2f: Arc<Vec<([u32; 3], [f32; 3])>>,
+    pub(crate) gather: Arc<shine::Gather>,
     /// The same for the climate, smooth enough that its slopes do not jump from one coarse triangle to the next.
     pub(crate) blend: Arc<Vec<Blend>>,
     pub p: Params,
@@ -559,7 +560,7 @@ crate::fields!(Sim {
     soft_sand, sand_flux, ice_wear, blur, lake_water, plant_water, soil_water, sea, shelter, summer_flow, runoff, sed_flux, sol_flux, inland, flow,
     erosion, heat, veg, craters, known_done, pending_impacts, impacts_total, events, stats, books, area_new, area_sub, volc_total, impact_energy,
     super_state, super_avg, last_reorg,
-} leave { g, cg, c2f, blend, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
+} leave { g, cg, c2f, gather, blend, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
 
 pub const PROF: [&str; 10] =
     ["forces", "remap", "boundary", "mantle", "magma", "isostasy", "climate", "surface", "apply", "reorg"];
@@ -579,7 +580,7 @@ impl Sim {
         let mantle = Mantle::new(&cg, &p, &mut rng);
         let clim = Climate::new(t);
         let mut s = Sim {
-            c2f, blend, t: t as f64, dt: 1.0, steps: 0,
+            gather: Arc::new(shine::Gather::new(cg.n, &c2f)), c2f, blend, t: t as f64, dt: 1.0, steps: 0,
             feet: vec![], dug: vec![], toll: vec![], soft_sand: 0.0, plates: vec![], next_id: 0, polarity: HashMap::new(), over: vec![],
             own: vec![0; n], col: vec![Col::default(); n], z: vec![0.0; n], btype: vec![0; n],
             conv: vec![0.0; n], overriding: vec![false; n], vel: vec![V3::ZERO; n],
@@ -710,9 +711,10 @@ impl Sim {
         lap(self, 4);
         self.isostasy();
         lap(self, 5);
-        self.climate_step();
+        let lie = self.lie();
+        let ((), ways) = rayon::join(|| self.climate_step(), || lie.ways());
         lap(self, 6);
-        let moved = self.surface();
+        let moved = self.wear(&lie, ways);
         self.enter(Some(moved));
         lap(self, 7);
         self.impacts();
@@ -827,6 +829,18 @@ impl Sim {
         self.stats.push(st);
     }
 
+}
+
+/// A whole number that sorts as `x` does by `f32::total_cmp`.
+#[inline(always)]
+pub(crate) fn rising(x: f32) -> u32 {
+    let b = x.to_bits() as i32;
+    (b ^ (((b >> 31) as u32) >> 1) as i32) as u32 ^ 1 << 31
+}
+
+/// Cosines for the middles of N equal parts of the half-year from the warmest time to the coldest.
+pub(crate) fn half_year<const N: usize>() -> [f32; N] {
+    std::array::from_fn(|k| ((k as f32 + 0.5) * std::f32::consts::PI / N as f32).cos())
 }
 
 /// Share of continental crust in the largest landmass. Masses joined only by

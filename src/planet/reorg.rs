@@ -8,7 +8,8 @@ struct Node(f32, u32, u8);
 impl Eq for Node {}
 impl Ord for Node {
     fn cmp(&self, o: &Self) -> Ordering {
-        o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+        let key = |n: &Node| (rising(n.0) as u64) << 32 | n.1 as u64;
+        key(o).cmp(&key(self))
     }
 }
 impl PartialOrd for Node {
@@ -16,6 +17,13 @@ impl PartialOrd for Node {
         Some(self.cmp(o))
     }
 }
+
+/// The shortest trench that begins, km.
+const SHORTEST: f32 = 900.0;
+/// The chance that old seafloor founders by itself in the open ocean where a trial finds that it could, at an age of 120 Myr, and how many times higher
+/// it is for the oldest.
+const QUIET_SEA: f32 = 0.08;
+const OLDEST: f32 = 6.0;
 
 /// What a trial crack is meant to be.
 #[derive(Clone, Copy, PartialEq)]
@@ -503,6 +511,12 @@ impl Sim {
     fn evaluate_split(&self, stren: &[f32], p: usize, a: u32, b: u32, kind: Crack) -> Option<Split> {
         let g = &*self.g;
         let subduction = kind.sinks();
+        // Most trials for a trench fail by chance alone, so draw first.
+        let luck = (a.wrapping_mul(0x9E3779B1) ^ (self.steps as u32).wrapping_mul(0x85EBCA6B)) >> 16;
+        let odds = if kind == Crack::Run { RUN_ON * REORG as f32 / SHORTEST } else { QUIET_SEA * OLDEST };
+        if subduction && luck as f32 / 65536.0 > odds {
+            return None;
+        }
         let ow = p as u16;
         let mut lab = vec![0u8; g.n];
         let mut order: Vec<(u32, u8)> = vec![];
@@ -536,7 +550,7 @@ impl Sim {
         if n1 < min || order.len() - n1 < min {
             return None;
         }
-        self.judge(stren, p, &lab, &order, kind, (a.wrapping_mul(0x9E3779B1) ^ (self.steps as u32).wrapping_mul(0x85EBCA6B)) >> 16)
+        self.judge(stren, p, &lab, &order, kind, luck)
     }
 
     /// Is cell `i` the rim of a plate above a working trench whose slab is longer than `slab` km?
@@ -641,7 +655,7 @@ impl Sim {
         let at = at.norm();
         if subduction {
             let len = margin.len() as f32 * g.dx;
-            if len < 900.0 || kind == Crack::Run && !margin.iter().any(|&c| self.beside_trench(c)) {
+            if len < SHORTEST || kind == Crack::Run && !margin.iter().any(|&c| self.beside_trench(c)) {
                 return None;
             }
             // Old seafloor wants to sink; compression across the margin helps start it.
@@ -656,7 +670,7 @@ impl Sim {
             let odds = if kind == Crack::Run {
                 RUN_ON * REORG as f32 / len
             } else {
-                lerp(0.08, 0.008, coast) * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, 6.0) as f32
+                lerp(QUIET_SEA, 0.008, coast) * (age / ages.max(1.0) / 120.0).powi(2).clamp(0.4, OLDEST as f64) as f32
             };
             let luck = luck as f32 / 65536.0;
             if score > 1.0 && luck < odds {

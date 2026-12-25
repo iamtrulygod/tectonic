@@ -487,37 +487,26 @@ impl Sim {
 
         // Local climate: temperature, the water cycle in each season, then what grows and freezes.
         let gmst = self.clim.gmst;
-        let (cg, c2f) = (&*self.cg, &self.c2f);
-        let (mut dry, mut all, mut icy) = (vec![0f32; cg.n], vec![0f32; cg.n], vec![0f32; cg.n]);
-        for i in 0..g.n {
-            let (id, w) = &c2f[i];
-            for k in 0..3 {
-                all[id[k] as usize] += w[k];
-                if !self.sea[i] {
-                    dry[id[k] as usize] += w[k];
-                    icy[id[k] as usize] += w[k] * sat(self.ice[i] / 0.5);
-                }
-            }
-        }
-        for x in [&mut dry, &mut icy] {
-            x.iter_mut().zip(&all).for_each(|(d, a)| *d /= a.max(1e-6));
-        }
+        let cg = &*self.cg;
+        let sums = self.gather.sum(|i, w| if self.sea[i] { [w, 0.0, 0.0] } else { [w, w, w * sat(self.ice[i] / 0.5)] });
+        let (dry, icy): (Vec<f32>, Vec<f32>) = sums.into_iter().map(|[all, dry, icy]| (dry / all.max(1e-6), icy / all.max(1e-6))).unzip();
         let (near, icy) = (winds::landness(cg, &dry), winds::landness(cg, &icy));
         let blend = self.blend.clone();
-        let to_fine = |v: &dyn Fn(usize) -> f32, i: usize| shine::blended(&blend[i], v);
-        let air = &self.air;
-        for i in 0..g.n {
-            let low = (to_fine(&|c| air.mean[c], i) + KELVIN) * (1.0 + self.warmth[i]);
-            let k = uphill(low, (z[i] - sl).max(0.0) + self.ice[i] * 0.7);
-            self.temp[i] = k - KELVIN;
-            self.shelter[i] = to_fine(&|c| near[c], i);
-            self.swing[i] = seasonal(k, to_fine(&|c| air.cycle[c][0], i).hypot(to_fine(&|c| air.cycle[c][1], i)));
-        }
-        self.clim.local = self.mean_warmth();
-        let top: Vec<f32> = (0..g.n).map(|i| (z[i] - sl).max(0.0) + self.ice[i] * 0.7).collect();
+        let to_fine = |v: &(dyn Fn(usize) -> f32 + Sync), i: usize| shine::blended(&blend[i], v);
+        let top: Vec<f32> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| (z[i] - sl).max(0.0) + self.ice[i] * 0.7).collect();
+        let coarse: Vec<[f32; 4]> = (0..cg.n).map(|c| [self.air.mean[c], near[c], self.air.cycle[c][0], self.air.cycle[c][1]]).collect();
+        let warmth = &self.warmth;
+        // How much warmer the ground makes each place, and how much warmer the northern summer half of the year is, see `lean`.
+        let (extra, lean): (Vec<f32>, Vec<f32>) = self.temp.par_iter_mut().zip(&mut self.shelter).zip(&mut self.swing).with_min_len(1024).enumerate().map(|(i, ((temp, shelter), swing))| {
+            let [mean, near, now, late] = shine::blended_all(&blend[i], &coarse);
+            let k = uphill((mean + KELVIN) * (1.0 + warmth[i]), top[i]);
+            let cycle = now.hypot(late);
+            (*temp, *shelter, *swing) = (k - KELVIN, near, seasonal(k, cycle));
+            ((mean + KELVIN) * warmth[i] * g.area[i], winds::HALF_YEAR * *swing * now / cycle.max(1e-6))
+        }).unzip();
+        self.clim.local = extra.iter().sum::<f32>() / g.area.iter().sum::<f32>();
         // One season per step; both settle within a few steps because they start from the last state.
         let first = self.steps == 0;
-        let lean: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| self.lean(i)).collect();
         for s in 0..2 {
             if !first && self.steps % 2 != s as u64 {
                 continue;
@@ -551,39 +540,36 @@ impl Sim {
                     currents::stress(wind, water::gust(wind, storms[i]))
                 })
                 .collect();
-            let storms: Vec<f32> = (0..g.n).map(|i| to_fine(&|c| storms[c], i)).collect();
+            let push: Vec<[f32; 6]> = push.iter().map(|(a, b)| [a.x, a.y, a.z, b.x, b.y, b.z]).collect();
+            let storms: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| to_fine(&|c| storms[c], i)).collect();
             e.air = water::Air::new(&g, &belts, &top, &storms, |i| {
-                blend[i].0.iter().zip(blend[i].1).fold((V3::ZERO, V3::ZERO), |v, (&c, w)| {
-                    let (a, b) = push[c as usize];
-                    (v.0 + a * w, v.1 + b * w)
-                })
+                let [a, b, c, d, e, f] = shine::blended_all(&blend[i], &push);
+                (v3(a, b, c), v3(d, e, f))
             });
             let w = water::cycle(&g, &e.air, &mut e.vapour, &ground, gmst, if first { 800 } else { 8 });
             self.rain_closure = w.closure;
             (e.rain, e.evap, e.need, e.damp) = (w.rain, w.evap, w.need, w.damp);
-            e.spare = ground.iter().enumerate().map(|(i, x)| if x.sea { 0.0 } else { e.rain[i] - e.evap[i] + x.lakes }).collect();
+            e.spare = ground.par_iter().with_min_len(2048).enumerate().map(|(i, x)| if x.sea { 0.0 } else { e.rain[i] - e.evap[i] + x.lakes }).collect();
         }
         let biota = life::Biota::at(t, self.clim.log_o2, self.p.life);
         let rate = 1.0 - (-dt / 0.4).exp();
         let [a, b] = &self.seasons;
-        (self.plant_water, self.soil_water) = (0.0, 0.0);
-        for i in 0..g.n {
-            let sea = self.sea[i];
-            self.precip[i] = 0.5 * (a.rain[i] + b.rain[i]);
-            self.evap[i] = 0.5 * (a.evap[i] + b.evap[i]);
-            // A coast that has just risen from the sea keeps no memory of the sea's evaporation.
-            self.spare[i] = (0.5 * (a.spare[i] + b.spare[i])).max(0.0);
-            self.wind[i] = (a.air.wind[i] + b.air.wind[i]) * 0.5;
-            let half = lean[i];
-            let snow = |s: &Season, sign: f32| s.rain[i] * glaciers::snow_share(self.temp[i] + sign * half);
-            self.snow[i] = 0.5 * (snow(a, 1.0) + snow(b, -1.0));
-            // Sea ice. Ice on land is worked out with the rivers.
-            if sea {
-                self.ice[i] += (if self.temp[i] < -7.0 { 0.06 } else { 0.0 } - self.ice[i]) * rate;
-            }
-            self.damp[i] = 0.5 * (a.damp[i] + b.damp[i]);
+        let each = |f: &(dyn Fn(usize) -> f32 + Sync)| (0..g.n).into_par_iter().with_min_len(2048).map(f).collect::<Vec<f32>>();
+        self.precip = each(&|i| 0.5 * (a.rain[i] + b.rain[i]));
+        self.evap = each(&|i| 0.5 * (a.evap[i] + b.evap[i]));
+        // A coast that has just risen from the sea keeps no memory of the sea's evaporation.
+        self.spare = each(&|i| (0.5 * (a.spare[i] + b.spare[i])).max(0.0));
+        self.damp = each(&|i| 0.5 * (a.damp[i] + b.damp[i]));
+        self.wind = a.air.wind.par_iter().zip(&b.air.wind).with_min_len(2048).map(|(a, b)| (*a + *b) * 0.5).collect();
+        let snow = |i: usize, s: &Season, sign: f32| s.rain[i] * glaciers::snow_share(self.temp[i] + sign * lean[i]);
+        self.snow = each(&|i| 0.5 * (snow(i, a, 1.0) + snow(i, b, -1.0)));
+        // Sea ice. Ice on land is worked out with the rivers.
+        let ice = each(&|i| self.ice[i] + if self.sea[i] { (if self.temp[i] < -7.0 { 0.06 } else { 0.0 } - self.ice[i]) * rate } else { 0.0 });
+        self.ice = ice;
+        let grown: Vec<(Cover, f32, f32)> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| {
+            let (sea, half) = (self.sea[i], lean[i]);
             // Nothing grows under the sea, ice or a lake.
-            self.cover[i] = if sea || self.ice[i] > 0.05 || self.lake[i] > 0.002 {
+            let mut cover = if sea || self.ice[i] > 0.05 || self.lake[i] > 0.002 {
                 Cover::default()
             } else {
                 let halves = if half >= 0.0 { [a, b] } else { [b, a] };
@@ -598,18 +584,20 @@ impl Sim {
             };
             #[cfg(test)]
             if let (Some(c), true) = (self.planted, !sea && self.ice[i] <= 0.05) {
-                self.cover[i] = c;
+                cover = c;
             }
             if let Some(&x) = lost.get(i) {
-                self.cover[i].fell(x);
+                cover.fell(x);
             }
-            if !sea && self.ice[i] <= 0.05 {
-                let wet = self.precip[i] / (0.5 * (a.need[i] + b.need[i])).max(0.02);
-                self.plant_water += (self.cover[i].sap() * 1e-3 * g.area[i]) as f64;
-                self.soil_water += (self.cover[i].soil(wet) * 1e-3 * g.area[i]) as f64;
+            if sea || self.ice[i] > 0.05 {
+                return (cover, 0.0, 0.0);
             }
-            self.veg[i] = self.cover[i].green();
-        }
+            let wet = self.precip[i] / (0.5 * (a.need[i] + b.need[i])).max(0.02);
+            (cover, cover.sap() * 1e-3 * g.area[i], cover.soil(wet) * 1e-3 * g.area[i])
+        }).collect();
+        (self.plant_water, self.soil_water) = grown.iter().fold((0.0, 0.0), |s, x| (s.0 + x.1 as f64, s.1 + x.2 as f64));
+        self.veg = grown.par_iter().with_min_len(2048).map(|x| x.0.green()).collect();
+        self.cover = grown.into_iter().map(|x| x.0).collect();
         while let Some(&(from, air, text)) = life::STAGES.get(self.life_stage) {
             if t < from || air && self.clim.log_o2 < -3.0 || self.p.life <= 0.0 {
                 break;

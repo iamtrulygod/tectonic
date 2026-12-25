@@ -133,7 +133,7 @@ impl Sim {
         // Storm waves keep shelves this deep open.
         let free = vec![0.18; g.n];
         let (mut left, mut left_sand): (f64, f64) = (load.iter().sum(), grit.iter().sum());
-        let offshore::Settled { drop, sand, .. } = offshore::sort(&g, &self.z, &self.sea, self.sea_level, &free, load, grit);
+        let offshore::Settled { drop, sand, .. } = offshore::sort(&g, &self.z, &self.sea, self.sea_level, &offshore::floor(&g, &self.z, &self.sea, self.sea_level), &free, load, grit);
         let mut lay = |s: &mut Sim, i: usize, gt: f64| {
             let km = g.area[i] as f64 * RHO[books::SEDIMENT];
             let was = s.d[i].sed;

@@ -64,7 +64,9 @@ impl PartialOrd for H {
 }
 impl Ord for H {
     fn cmp(&self, o: &Self) -> Ordering {
-        o.0.total_cmp(&self.0).then(o.1.cmp(&self.1))
+        // As one number, which takes a single comparison.
+        let key = |h: &H| (rising(h.0) as u64) << 32 | h.1 as u64;
+        key(o).cmp(&key(self))
     }
 }
 
@@ -125,6 +127,19 @@ pub struct Rivers {
     pub banks: Vec<f32>,
     /// Area whose rivers never reach the sea, km^2.
     pub inland: f64,
+}
+
+/// A land cell on the way of mud, see `links`.
+pub struct Link {
+    i: u32,
+    lake: bool,
+    to: [u32; 3],
+    share: [f32; 3],
+    all: f64,
+    /// A river that carries this much arrives with 1.
+    slows: f64,
+    /// Mud that a lake or a basin dug by ice can still take, Gt.
+    room: f64,
 }
 
 /// Where a load ended up, Gt.
@@ -285,35 +300,54 @@ fn cut_gorges(z: &[f32], pools: &[Pool], h: &Hollows, need: &[f64], fill: &[f32]
     cut
 }
 
+/// Height of the river beds, given the mean height of the ground and the main valley in it, km.
+fn beds(z: &[f32], valley: &[Valley], sea: &[bool]) -> Vec<f32> {
+    (0..z.len()).into_par_iter().with_min_len(2048).map(|i| if sea[i] { z[i] } else { z[i] - valley[i].cut }).collect()
+}
+/// The hollows that the ground alone gives, before any gorge is cut.
+pub fn hollows<'a>(g: &'a Grid, z: &[f32], valley: &[Valley], sea: &'a [bool], sl: f32) -> Hollows<'a> {
+    Hollows::new(g, z, &beds(z, valley, sea), sea, sl, None)
+}
+
 impl Rivers {
-    /// `z` is the mean height of the ground, `valley` the main valley in it, `soak` the share of a cell that is swamp,
-    /// `runoff` and `loss` (what open water evaporates beyond the land's own evaporation) are in m/yr.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn new(g: &Grid, z: &[f32], valley: &[Valley], sea: &[bool], sl: f32, runoff: &[f32], loss: &[f32], soak: &[f32]) -> Rivers {
+        Rivers::run(g, z, valley, hollows(g, z, valley, sea, sl), sea, sl, runoff, loss, soak)
+    }
+    /// `z` is the mean height of the ground, `valley` the main valley in it, `first` what `hollows` made of them, `soak` the share of a cell that is
+    /// swamp, `runoff` and `loss` (what open water evaporates beyond the land's own evaporation) are in m/yr.
+    #[allow(clippy::too_many_arguments)]
+    pub fn run(g: &Grid, z: &[f32], valley: &[Valley], first: Hollows, sea: &[bool], sl: f32, runoff: &[f32], loss: &[f32], soak: &[f32]) -> Rivers {
         let n = g.n;
-        let mut bed: Vec<f32> = (0..n).map(|i| if sea[i] { z[i] } else { z[i] - valley[i].cut }).collect();
+        let cells = || (0..n).into_par_iter().with_min_len(2048);
+        let mut bed = beds(z, valley, sea);
+        let mut first = Some(first);
         // From m/yr to km^3/yr.
         let flow = |i: usize, x: f32| x as f64 * 1e-3 * g.area[i] as f64;
-        let need: Vec<f64> = (0..n).map(|i| flow(i, loss[i])).collect();
-        let rain: Vec<f64> = (0..n).map(|i| if sea[i] { 0.0 } else { flow(i, runoff[i]) }).collect();
+        let need: Vec<f64> = cells().map(|i| flow(i, loss[i])).collect();
+        let rain: Vec<f64> = cells().map(|i| if sea[i] { 0.0 } else { flow(i, runoff[i]) }).collect();
         let mut seen: Option<Vec<f32>> = None;
         for pass in 1.. {
-            let mut h = Hollows::new(g, z, &bed, sea, sl, &need, seen.as_deref());
+            let mut h = first.take().unwrap_or_else(|| Hollows::new(g, z, &bed, sea, sl, seen.as_deref()));
+            h.dry(z, &need);
             // Floodplains take water from the river, so a river through a desert dwindles. Canyons have none, wide valleys do.
             // Swamps stay wet all year.
-            let wide: Vec<(f32, f32)> = (0..n)
+            let wide: Vec<(f32, f32)> = cells()
                 .map(|i| {
                     let walls = 2.0 * (z[i] - bed[i]) / (valley[i].gape * g.dx).max(2.0);
                     (PLAIN / (1.0 + h.slope[i] / 0.002) / g.area[i].sqrt(), 1.0 / (1.0 + walls / WALLED))
                 })
                 .collect();
             let plain = |i: usize, p: f64| (wide[i].0 * (p as f32).powf(0.4)).min(0.5) * wide[i].1;
-            let want = |i: usize, p: f64| (WET_TIME * plain(i, p) + soak[i]) as f64 * need[i];
-            let takes = |i: usize, p: f64| if p > 0.0 { p * (1.0 - (-want(i, p) / p).exp()) } else { 0.0 };
+            // What the plain and swamps of a cell could take from a flow p, and what they get.
+            let want = |i: usize, plain: f32| (WET_TIME * plain + soak[i]) as f64 * need[i];
+            let gets = |want: f64, p: f64| p * (1.0 - (-want / p).exp());
+            let takes = |i: usize, p: f64| if p > 0.0 { gets(want(i, plain(i, p)), p) } else { 0.0 };
             h.fill(&rain, &takes);
             let (pools, pool) = pools(g, z, &h, &need);
             let mut fill = h.bed.clone();
-            let mut out: Vec<[Out; 3]> = (0..n).map(|i| if sea[i] || pool[i] != NONE { [NO_WAY; 3] } else { h.out(i) }).collect();
+            let mut out: Vec<[Out; 3]> = cells().map(|i| if sea[i] || pool[i] != NONE { [NO_WAY; 3] } else { h.out(i) }).collect();
             for p in &pools {
                 p.cells.iter().for_each(|&c| fill[c as usize] = p.level);
             }
@@ -352,7 +386,7 @@ impl Rivers {
                 let cells = p.cells.iter().copied().filter(|&c| lake[c as usize] == lakes.len() as u32).collect();
                 lakes.push(Lake { cells, mouth: p.cells[0], closed: p.exit.is_none(), level: p.level, floor: if p.exit.is_none() { p.floor.clone() } else { vec![] } });
             }
-            let depth = (0..n).map(|i| if lake[i] == NONE { 0.0 } else { (fill[i] - z[i]).max(0.0) }).collect();
+            let depth = cells().map(|i| if lake[i] == NONE { 0.0 } else { (fill[i] - z[i]).max(0.0) }).collect();
 
             // Water, from the divides down. All of a lake's inflow has arrived by its first cell.
             let mut q = rain.clone();
@@ -362,10 +396,11 @@ impl Rivers {
                 let i = iu as usize;
                 let mut pass = q[i];
                 if pool[i] == NONE {
-                    let take = takes(i, pass);
+                    let mut take = 0.0;
                     if pass > 0.0 {
-                        let all = want(i, pass);
                         plains[i] = plain(i, pass);
+                        let all = want(i, plains[i]);
+                        take = gets(all, pass);
                         banks[i] = if all > 0.0 { plains[i] * (take / all) as f32 } else { plains[i] };
                     }
                     lake_evap[i] = (take * 1e3 / g.area[i] as f64) as f32;
@@ -399,8 +434,8 @@ impl Rivers {
                 lost[i] = if ends { 1.0 } else { out[i].iter().filter(|o| o.share > 0.0).map(|o| o.share * lost[o.to as usize]).sum() };
                 inland += (lost[i] * g.area[i]) as f64;
             }
-            let gorge = (0..n).map(|i| if sea[i] { 0.0 } else { (z[i] - fill[i]).max(0.0) }).collect();
-            let q = (0..n).map(|i| if sea[i] { 0.0 } else { q[i] as f32 }).collect();
+            let gorge = cells().map(|i| if sea[i] { 0.0 } else { (z[i] - fill[i]).max(0.0) }).collect();
+            let q = cells().map(|i| if sea[i] { 0.0 } else { q[i] as f32 }).collect();
             return Rivers { order, out, fill, gorge, q, pass: passes, sea: sea.to_vec(), depth, lake, lakes, to_sea, evaporated, hold: vec![0.7; n], basin: vec![], lake_evap, plain: plains, banks, inland };
         }
         unreachable!()
@@ -430,32 +465,53 @@ impl Rivers {
         out
     }
 
-    /// Carry each cell's eroded and dissolved mass (Gt) downstream. Nothing is made or lost.
-    pub fn carry(&self, g: &Grid, z: &[f32], solid: &[f64], dissolved: &[f64]) -> Carried {
-        self.sort(g, z, solid, dissolved, &[])
-    }
-    /// The same, and keep track of the part of `solid` that is `sand`. An empty list saves the work.
-    pub fn sort(&self, g: &Grid, z: &[f32], solid: &[f64], dissolved: &[f64], sand: &[f64]) -> Carried {
-        let (mut load, mut sol, mut grit) = (solid.to_vec(), dissolved.to_vec(), sand.to_vec());
-        let (mut drop, mut caught, mut laid) = (vec![0f64; g.n], vec![0f64; g.n], vec![0f64; sand.len()]);
-        let sorted = !sand.is_empty();
-        for &iu in self.order.iter().rev() {
+    /// What `sort` needs of every land cell, in the order in which it takes them. Rivers run through cells that lie far apart in memory, and mud
+    /// is carried down them many times a step.
+    pub fn links(&self, g: &Grid, z: &[f32]) -> Vec<Link> {
+        self.order.par_iter().with_min_len(1024).map(|&iu| {
             let i = iu as usize;
-            let a = g.area[i] as f64;
-            let mut pass = load[i];
-            load[i] = 0.0;
-            let mut salt = std::mem::take(&mut sol[i]);
+            let (a, lake) = (g.area[i] as f64, self.lake[i] != NONE);
+            let mut l = Link { i: iu, lake, to: [NONE; 3], share: [0.0; 3], all: 0.0, slows: 1.0, room: 0.0 };
+            for (k, o) in self.out[i].iter().enumerate() {
+                l.all += o.share as f64;
+                if o.share > 0.0 && o.to != NONE {
+                    (l.to[k], l.share[k]) = (o.to, o.share);
+                }
+            }
+            if lake {
+                l.room = ((self.fill[i] - z[i]) / REBOUND_SED).max(0.0) as f64 * a * RHO[SEDIMENT];
+            } else {
+                l.room = self.basin.get(i).copied().unwrap_or(0.0);
+                // Discharge as an area of average runoff.
+                let reach = (self.q[i] as f64 * 1e3 / R0).max(0.02 * a);
+                l.slows = 1.0 + self.hold[i] as f64 * a / reach;
+            }
+            l
+        }).collect()
+    }
+    /// Carry each cell's eroded and dissolved mass (Gt) downstream. Nothing is made or lost.
+    #[cfg(test)]
+    pub fn carry(&self, g: &Grid, z: &[f32], solid: &[f64], dissolved: &[f64]) -> Carried {
+        self.sort(g, z, &self.links(g, z), solid.to_vec(), dissolved.to_vec(), vec![])
+    }
+    /// The same, and keep track of the part of `load` that is sand, `grit`. An empty list saves the work, as it does for the dissolved mass, `sol`.
+    pub fn sort(&self, g: &Grid, z: &[f32], links: &[Link], mut load: Vec<f64>, mut sol: Vec<f64>, mut grit: Vec<f64>) -> Carried {
+        let (mut drop, mut caught, mut laid) = (vec![0f64; g.n], vec![0f64; if self.basin.is_empty() { 0 } else { g.n }], vec![0f64; grit.len()]);
+        let (salty, sorted) = (!sol.is_empty(), !grit.is_empty());
+        for l in links.iter().rev() {
+            let i = l.i as usize;
+            let mut pass = std::mem::take(&mut load[i]);
+            let mut salt = if salty { std::mem::take(&mut sol[i]) } else { 0.0 };
             let had = pass;
             let mut coarse = if sorted { std::mem::take(&mut grit[i]) } else { 0.0 };
-            if self.lake[i] != NONE {
-                let l = &self.lakes[self.lake[i] as usize];
-                let room = ((self.fill[i] - z[i]) / REBOUND_SED).max(0.0) as f64 * a * RHO[SEDIMENT];
-                let d = (pass * LAKE_TRAP).min(room);
+            if l.lake {
+                let lake = &self.lakes[self.lake[i] as usize];
+                let d = (pass * LAKE_TRAP).min(l.room);
                 drop[i] += d;
                 pass -= d;
-                if l.closed && l.mouth == iu {
+                if lake.closed && lake.mouth == l.i {
                     // Mud and salt that cannot leave level the lowest ground of the basin.
-                    let floor = if l.floor.is_empty() { &l.cells } else { &l.floor };
+                    let floor = if lake.floor.is_empty() { &lake.cells } else { &lake.floor };
                     if sorted {
                         let s = sand::sift_river(had - pass, had, coarse);
                         laid[i] += s;
@@ -469,14 +525,12 @@ impl Rivers {
                     (pass, salt) = (0.0, 0.0);
                 }
             } else {
-                if let Some(&room) = self.basin.get(i) {
-                    caught[i] = (pass * LAKE_TRAP).min(room);
+                if l.room > 0.0 {
+                    caught[i] = (pass * LAKE_TRAP).min(l.room);
                     drop[i] += caught[i];
                     pass -= caught[i];
                 }
-                // Discharge as an area of average runoff.
-                let reach = (self.q[i] as f64 * 1e3 / R0).max(0.02 * a);
-                let rest = pass / (1.0 + self.hold[i] as f64 * a / reach);
+                let rest = pass / l.slows;
                 drop[i] += pass - rest;
                 pass = rest;
             }
@@ -486,17 +540,17 @@ impl Rivers {
                 coarse -= s;
             }
             // Single-precision shares add up to one only to seven digits.
-            let all: f64 = self.out[i].iter().map(|o| o.share as f64).sum();
-            for o in &self.out[i] {
-                if o.share > 0.0 && o.to != NONE {
-                    load[o.to as usize] += pass * o.share as f64 / all;
-                    sol[o.to as usize] += salt * o.share as f64 / all;
-                    if sorted {
-                        grit[o.to as usize] += coarse * o.share as f64 / all;
-                    }
+            for (&to, &share) in l.to.iter().zip(&l.share).filter(|x| *x.0 != NONE) {
+                load[to as usize] += pass * share as f64 / l.all;
+                if salty {
+                    sol[to as usize] += salt * share as f64 / l.all;
+                }
+                if sorted {
+                    grit[to as usize] += coarse * share as f64 / l.all;
                 }
             }
         }
+        caught.resize(g.n, 0.0);
         // Only sea cells still hold anything.
         Carried { drop, caught, solution: sol.iter().sum(), sea: load, sand: laid, sea_sand: grit }
     }
@@ -504,33 +558,42 @@ impl Rivers {
     /// Thickness (km) each land cell loses, before anything settles there. `k` is erodibility times
     /// the time step, `rebound` and `rho` belong to the rock at the surface, and `other` is what
     /// hillslopes and glaciers remove.
-    pub fn incise(&self, g: &Grid, z: &[f32], sl: f32, k: &[f32], rebound: &[f32], rho: &[f32], other: &[f32]) -> Vec<f32> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn incise(&self, g: &Grid, z: &[f32], links: &[Link], sl: f32, k: &[f32], rebound: &[f32], rho: &[f32], other: &[f32]) -> Vec<f32> {
         let mut e = vec![0f32; g.n];
         let mut settled = vec![0f32; g.n];
         let mut zn: Vec<f32> = (0..g.n).map(|i| if self.sea[i] { sl } else { z[i] + self.depth[i] }).collect();
-        let none = vec![0f64; g.n];
+        // How hard each river cuts towards each place it runs to stays the same throughout.
+        struct Cut {
+            i: u32,
+            to: [u32; 3],
+            pull: [f32; 3],
+            all: f32,
+        }
+        let cuts: Vec<Cut> = self.order.par_iter().with_min_len(1024).filter(|&&i| self.lake[i as usize] == NONE).map(|&iu| {
+            let i = iu as usize;
+            let c = k[i] * self.q[i].sqrt() * rebound[i];
+            let mut cut = Cut { i: iu, to: [iu; 3], pull: [0.0; 3], all: 0.0 };
+            for (k, o) in self.out[i].iter().enumerate().filter(|(_, o)| o.share > 0.0) {
+                (cut.to[k], cut.pull[k]) = (o.to, c * o.share / o.dist);
+                cut.all += cut.pull[k];
+            }
+            cut
+        }).collect();
+        let cells = || (0..g.n).into_par_iter().with_min_len(2048);
         for _ in 0..ITERATIONS {
-            for &iu in &self.order {
-                let i = iu as usize;
-                if self.lake[i] != NONE {
-                    continue;
-                }
-                let c = k[i] * self.q[i].sqrt() * rebound[i];
-                let (mut a, mut b) = (0.0, 0.0);
-                for o in self.out[i].iter().filter(|o| o.share > 0.0) {
-                    let x = c * o.share / o.dist;
-                    a += x;
-                    b += x * zn[o.to as usize];
-                }
+            for &Cut { i, to, pull, all } in &cuts {
+                let i = i as usize;
+                let b = pull.iter().zip(to).fold(0.0, |s, (x, j)| s + x * zn[j as usize]);
                 // Count what settles as its weight in surface rock. Were it to raise the bed more
                 // than cutting the same mass lowers it, erosion would feed itself.
                 let top = z[i] + (settled[i] * RHO[SEDIMENT] as f32 / rho[i] - other[i]) * rebound[i];
-                zn[i] = ((top + b) / (1.0 + a)).min(top);
+                zn[i] = ((top + b) / (1.0 + all)).min(top);
                 e[i] = other[i] + (top - zn[i]) / rebound[i];
             }
-            let solid: Vec<f64> = (0..g.n).map(|i| (e[i] * g.area[i]) as f64 * rho[i] as f64 * (1.0 - DISSOLVED)).collect();
-            let c = self.carry(g, z, &solid, &none);
-            settled = (0..g.n).map(|i| (c.drop[i] / (g.area[i] as f64 * RHO[SEDIMENT])) as f32).collect();
+            let solid: Vec<f64> = cells().map(|i| (e[i] * g.area[i]) as f64 * rho[i] as f64 * (1.0 - DISSOLVED)).collect();
+            let drop = self.sort(g, z, links, solid, vec![], vec![]).drop;
+            settled = cells().map(|i| (drop[i] / (g.area[i] as f64 * RHO[SEDIMENT])) as f32).collect();
         }
         e
     }
@@ -588,7 +651,7 @@ mod tests {
         let mut left = (0.0, 0.0);
         for step in 0..4000 {
             let v = rivers(&g, &z, &below(&z), 0.0, &run, &loss);
-            let e = v.incise(&g, &z, 0.0, &k, &reb, &rho, &no);
+            let e = v.incise(&g, &z, &v.links(&g, &z), 0.0, &k, &reb, &rho, &no);
             let m: Vec<f64> = (0..n).map(|i| (e[i] * g.area[i]) as f64 * RHO[0]).collect();
             let c = v.carry(&g, &z, &m.iter().map(|m| m * (1.0 - DISSOLVED)).collect::<Vec<_>>(), &m.iter().map(|m| m * DISSOLVED).collect::<Vec<_>>());
             for &i in &v.order {
@@ -627,7 +690,7 @@ mod tests {
         let v = rivers(&g, &z, &below(&z), 0.0, &vec![0.3; n], &vec![0.0; n]);
         let net = |hard: f32| {
             let k: Vec<f32> = z.iter().map(|&z| if z > 1.0 { hard } else { 8.0 }).collect();
-            let e = v.incise(&g, &z, 0.0, &k, &vec![REBOUND_SED; n], &vec![RHO[SEDIMENT] as f32; n], &vec![0.0; n]);
+            let e = v.incise(&g, &z, &v.links(&g, &z), 0.0, &k, &vec![REBOUND_SED; n], &vec![RHO[SEDIMENT] as f32; n], &vec![0.0; n]);
             let m: Vec<f64> = (0..n).map(|i| (e[i] * g.area[i]) as f64 * RHO[SEDIMENT]).collect();
             let c = v.carry(&g, &z, &m, &vec![0.0; n]);
             (0..n).filter(|&i| z[i] > 0.0 && z[i] < 1.0).map(|i| c.drop[i] - m[i]).sum::<f64>()
@@ -663,7 +726,7 @@ mod tests {
             // The same with basins dug by ice, which catch mud on its way, and with sand counted.
             v.basin = mass.iter().map(|m| m * 0.5).collect();
             let sand: Vec<f64> = (0..n).map(|i| mass[i] * (i % 3) as f64 * 0.2).collect();
-            let c = v.sort(&g, &z, &mass, &salt, &sand);
+            let c = v.sort(&g, &z, &v.links(&g, &z), mass.clone(), salt.clone(), sand.clone());
             let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>() + c.solution;
             assert!(c.caught.iter().sum::<f64>() > 0.01 * supply, "basins should catch mud");
             assert!((end / supply - 1.0).abs() < 1e-9, "basins make or lose mud: {end} of {supply}");

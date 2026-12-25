@@ -132,15 +132,18 @@ To test: a picture of the whole planet and one from close by, each beside a real
 For the look of the satellite view only, also from World Orogen. On Earth faults break the ridges into pieces that do not line up, and leave long scars that run across the ocean.
 Neither is drawn here. The age of the floor and the way it spread are known, so the scars can be drawn from them.
 
-## Later: an optimization pass
+## Later: still faster
 
-A whole history takes 10 to 15 minutes on the default 120 km grid, on a four-core desktop from 2012.
+The program was measured and sped up on the processor: a step takes about half as long on the default grid, and [the planets are the same](results.md#speed) to the last bit.
+Two things are left.
 
-1. **Measure first.** Find out which parts take the time on each grid, and speed those up on the processor.
-2. **Use the graphics card where there is a suitable one.** The program must still run on the processor alone. Work that does the same for every
-   cell suits a graphics card best. Rivers, where each cell waits for the ones above it, suit it least.
-3. **To settle before starting:** graphics cards round numbers differently, and small differences grow into another history. So the same seed
-   could give another planet on another computer. The tests against the Earth have to pass both ways.
+1. **The graphics card: not worth it for now.** A quarter of the work in a step on 120 km cells has to be done in order: water comes down from the divides before the river
+   below can be reckoned, hollows fill from the lowest up, and the global winds, currents and temperatures live on only 2,562 cells. A graphics card is slow at all of these. On one core they
+   take 53 of the 112 thousandths of a second of a step. So even a card that did everything else in no time would make a step about twice as fast at best, and on 60 km cells it is the same.
+   The price is high: all physics would exist twice, once for the processor and once for the card, and the card's language has no double precision, which the books of rock and water need.
+   Cards also round differently, so the same seed would give another planet on another computer.
+2. **Climate and ground side by side.** Rivers wait for the rain of the same step. If each took what the other gave one step earlier, they could run at the same time.
+   An estimated quarter of the time would go. It gives other planets, so it needs the whole set of checks against the Earth.
 
 ## Later: the Moon
 

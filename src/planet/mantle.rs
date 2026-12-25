@@ -176,17 +176,9 @@ impl Sim {
         let crustal = |i: usize| if col[i].cont() { 0.9 * col[i].hc * rad } else { 0.0 };
 
         // Mean surface heat loss and lithosphere cover on the coarse grid.
-        let mut qsum = vec![0f32; cg.n];
-        let mut wsum = vec![0f32; cg.n];
-        for i in 0..g.n {
-            let (id, w) = &self.c2f[i];
-            for k in 0..3 {
-                let a = w[k] * g.area[i];
-                let q = self.heat[i] - crustal(i);
-                qsum[id[k] as usize] += q.min(250.0) * a;
-                wsum[id[k] as usize] += a;
-            }
-        }
+        let q: Vec<f32> = self.heat.par_iter().with_min_len(1024).enumerate().map(|(i, q)| (q - crustal(i)).min(250.0)).collect();
+        let sums = self.gather.sum(|i, w| [q[i] * (w * g.area[i]), w * g.area[i]]);
+        let (qsum, wsum): (Vec<f32>, Vec<f32>) = sums.into_iter().map(|[q, w]| (q, w)).unzip();
         self.heat.par_iter_mut().with_min_len(1024).enumerate().for_each(|(i, q)| *q += more * (*q - crustal(i)));
         let qbar: f32 = qsum.iter().sum::<f32>() / wsum.iter().sum::<f32>();
 

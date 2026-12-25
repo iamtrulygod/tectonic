@@ -45,6 +45,7 @@ impl Biota {
     }
     /// What grows in a place.
     pub fn grow(&self, p: &Site) -> Cover {
+        let season = p.growing();
         let wet = (p.rain[0] + p.rain[1]) / (p.thirst[0] + p.thirst[1]).max(0.02);
         // Winter's snow waters the ground when it melts.
         let snow = glaciers::snow_share(p.half(1)) * p.rain[1];
@@ -53,21 +54,20 @@ impl Biota {
         // the wetter one and sleeps through the other.
         let growing = (0..2).filter(|&h| p.half(h) > 5.0).map(|h| given[h] / p.thirst[h].max(0.02));
         let (least, most) = growing.fold((wet, wet), |s, x| (s.0.min(x), s.1.max(x)));
-        let away = self.cover(wet, least, most, p);
+        let away = self.cover(wet, least, most, season, p);
         if p.banks <= 0.0 {
             return away;
         }
         // Beside a river roots reach its water all year.
-        away.mix(&self.cover(wet.max(1.3), least.max(1.1), most.max(1.3), p), p.banks)
+        away.mix(&self.cover(wet.max(1.3), least.max(1.1), most.max(1.3), season, p), p.banks)
     }
     /// `wet` is a year's rain over what the air could take up, `least` and `most` the same for the drier and wetter
     /// half of the growing season. Soil and deep roots carry about two thirds of a tree's needs across a
     /// dry season (assumed), less in sandy ground. The limits for `wet` are tuned to the climates of real places in the tests.
-    fn cover(&self, wet: f32, least: f32, most: f32, p: &Site) -> Cover {
+    fn cover(&self, wet: f32, least: f32, most: f32, (length, mean): (f32, f32), p: &Site) -> Cover {
         let summer = p.temp + p.swing;
         let warm = 1.0 - smooth(42.0, 55.0, summer);
         // Trees need 94 days above 0.9 C, and a mean of 6.4 C while they last (Paulsen & Korner 2014).
-        let (length, mean) = p.growing();
         let trees = smooth(0.2, 0.32, length) * smooth(5.0, 7.8, mean);
         // Seeds and better plumbing let trees leave the riverbanks; grasses then take the drylands.
         let dry = 0.35 - 0.2 * self.grass;
@@ -104,7 +104,8 @@ impl Site {
     /// Share of the year above 0.9 C and the mean temperature of that time.
     fn growing(&self) -> (f32, f32) {
         const N: usize = 24;
-        let days = (0..N).map(|k| self.temp + self.swing * ((k as f32 + 0.5) * std::f32::consts::PI / N as f32).cos());
+        static SUN: LazyLock<[f32; N]> = LazyLock::new(half_year);
+        let days = SUN.iter().map(|c| self.temp + self.swing * c);
         let (n, sum) = days.filter(|&t| t > 0.9).fold((0.0, 0.0), |s, t| (s.0 + 1.0, s.1 + t));
         (n / N as f32, sum / f32::max(n, 1.0))
     }
