@@ -36,11 +36,10 @@ Best done straight after the trenches, since both change the shape of continents
 - **Slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
 - To test: do continents get ranges inland, and does the mean height of the land, now about a quarter too low, come closer to the Earth's 800 m?
 
-## Later: a climate score for the whole Earth
+## Later: summer rain in cold countries
 
-The climate is compared with the Earth at 41 places and by latitude. A score for all land would find faults that fall between those places: name the climate of
-every cell on the map of the Earth after Köppen, and count on how much of the land it is the real one. World Orogen does this, and gets 47 to 50% right by its own
-report. The real map has to be downloaded for the test, and its terms looked at first.
+The climate of all land is now held against Köppen's zones, and 60% of it falls into the right one of seven kinds. The largest fault it found: 14% of the land is cold with dry summers, and
+really hardly any is. Siberia, Canada and Manchuria get most of their rain in summer. Find out why it comes in winter here, before tuning anything.
 
 ## Later: learn from other projects, field by field
 

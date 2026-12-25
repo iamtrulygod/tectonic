@@ -605,3 +605,10 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** a mountain was drawn large when many others stood around it, whether it was high or not. And its snow was measured at its foot, which could lie in a valley next to the white crest.
 - **Fix:** each drawing stands for the highest summit near it, for its size and its snow.
 - **Test:** `the_highest_mountains_are_the_largest`. It failed at first: summits farther off than a fixed limit did not count at all, so the foothills just beyond it rose again.
+
+### The rains of the Sahel, cut in half
+- **Seen:** the first score of all climates said that 5% of the Earth's land is tropical with dry summers. There is next to none.
+- **Cause:** the fault was in the measurements, not in the model. They counted the six warmest months as summer. In the Sahel it is hottest in spring, just before the rains, so half of the rainy season landed in "winter":
+  48% of the rain in summer instead of 93%.
+- **Fix:** April to September is summer in the north, October to March in the south, as in the model and in Köppen's own rule.
+- **Lesson:** when a model and the data disagree, check that both mean the same thing.

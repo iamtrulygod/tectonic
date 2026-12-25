@@ -305,6 +305,77 @@ mod tests {
         }
     }
 
+    /// The measured climate of all land, 1991-2020, in 2,509 squares of 3 degrees: row from the north, column from the date line, twice the yearly mean in C,
+    /// five times how much the warmest month is warmer, and the rain of the summer and the winter half of the year in mm (April to September is summer in the
+    /// north, as in the model; the six warmest months would split the rains of the Sahel, which come after the heat). Averaged from the data of
+    /// Beck et al. 2023 (CC BY 4.0), doi:10.1038/s41597-023-02549-6.
+    const CLIMATES: &[u8] = include_bytes!("real_climate.bin");
+    /// Koeppen's zones as far as means, swings and half-years of rain can tell them apart: ice, tundra, desert, steppe, then tropical, mild and cold
+    /// lands, each with dry winters, dry summers or neither.
+    fn zone(temp: f32, swing: f32, warm: f32, cold: f32) -> usize {
+        let (rain, share) = (warm + cold, warm / (warm + cold).max(1e-6));
+        let need = 0.02 * temp + if share > 0.7 { 0.28 } else if share < 0.3 { 0.0 } else { 0.14 };
+        let season = if share > 0.75 { 0 } else if share < 0.35 { 1 } else { 2 };
+        match (temp + swing, temp - swing) {
+            (w, _) if w < 0.0 => 0,
+            (w, _) if w < 10.0 => 1,
+            _ if rain < 0.5 * need => 2,
+            _ if rain < need => 3,
+            (_, c) if c > 18.0 => 4 + season,
+            (_, c) if c > 0.0 => 7 + season,
+            _ => 10 + season,
+        }
+    }
+    /// The 41 places and the squares of rain say how far off the climate is. This says how much of the land has the climate it should have.
+    #[test]
+    fn most_land_has_about_its_real_climate() {
+        const NAMES: [&str; 13] = ["ice", "tundra", "desert", "steppe", "tropical, dry winters", "tropical, dry summers", "tropical, wet", "mild, dry winters", "mild, dry summers", "mild, wet", "cold, dry winters", "cold, dry summers", "cold, wet"];
+        // Kinds that differ only in their dry season.
+        let kind = |z: usize| if z < 4 { z } else { 4 + (z - 4) / 3 };
+        let (s, f) = settled(5);
+        let mut table = [[0f32; 13]; 13];
+        let mut off = [0f32; 5];
+        for r in CLIMATES.chunks_exact(8) {
+            let (lat, lon) = (88.5 - 3.0 * r[0] as f32, 3.0 * r[1] as f32 - 178.5);
+            let i = s.g.nearest(V3::from_lat_lon(lat, lon)) as usize;
+            // The drawn coasts are rough.
+            if s.sea[i] {
+                continue;
+            }
+            let short = |k: usize| u16::from_le_bytes([r[k], r[k + 1]]) as f32 / 1000.0;
+            let real = (r[2] as i8 as f32 / 2.0, r[3] as f32 / 5.0, short(4), short(6));
+            let x = crate::biome::Site::of(&f, i);
+            let ours = (x.temp, x.swing, x.rain * x.summer, x.rain * (1.0 - x.summer));
+            let a = lat.to_radians().cos();
+            table[zone(real.0, real.1, real.2, real.3)][zone(ours.0, ours.1, ours.2, ours.3)] += a;
+            let wet = ((ours.2 + ours.3 + 0.05) / (real.2 + real.3 + 0.05)).ln();
+            for (sum, v) in off.iter_mut().zip([a, a * (ours.0 - real.0), a * (ours.0 - real.0).powi(2), a * (ours.1 - real.1).powi(2), a * wet.powi(2)]) {
+                *sum += v;
+            }
+        }
+        let all = off[0];
+        let [_, bias, temp, swing, rain] = off.map(|x| x / all);
+        let mut kinds = [[0f32; 7]; 7];
+        for (r, row) in table.iter().enumerate() {
+            row.iter().enumerate().for_each(|(o, x)| kinds[kind(r)][kind(o)] += x / all);
+            let here: f32 = table.iter().map(|q| q[r]).sum();
+            let real: f32 = row.iter().sum();
+            let mut most: Vec<usize> = (0..13).filter(|&o| o != r && row[o] > 0.1 * real).collect();
+            most.sort_by(|a, b| row[*b].total_cmp(&row[*a]));
+            eprintln!("{:22} {:4.1}% of the land, here {:4.1}%; {:3.0}% of it right{}", NAMES[r], 100.0 * real / all, 100.0 * here / all, 100.0 * row[r] / real.max(1e-6),
+                most.iter().map(|&o| format!(", {:.0}% {}", 100.0 * row[o] / real, NAMES[o])).collect::<String>());
+        }
+        let exact = (0..13).map(|k| table[k][k]).sum::<f32>() / all;
+        let right: f32 = (0..7).map(|k| kinds[k][k]).sum();
+        // What zones of the same sizes thrown down at random would get right (Cohen's kappa).
+        let luck: f32 = (0..7).map(|k| kinds[k].iter().sum::<f32>() * kinds.iter().map(|q| q[k]).sum::<f32>()).sum();
+        let kappa = (right - luck) / (1.0 - luck);
+        eprintln!("{:.0}% of the land in the right one of 7 kinds (kappa {kappa:.2}), {:.0}% in the right one of 13 zones", 100.0 * right, 100.0 * exact);
+        eprintln!("mean {bias:+.1} C, RMS error {:.1} C; swing {:.1} C; rain a factor of {:.2}", temp.sqrt(), swing.sqrt(), rain.sqrt().exp());
+        // Where it stands now, with a little room.
+        assert!(kappa > 0.47 && exact > 0.39, "{:.0}% of the land has the right climate, kappa {kappa:.2}", 100.0 * exact);
+        assert!(temp.sqrt() < 5.9 && swing.sqrt() < 3.8 && rain.sqrt().exp() < 2.2, "off by {:.1} C, {:.1} C and a factor of {:.2}", temp.sqrt(), swing.sqrt(), rain.sqrt().exp());
+    }
     /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places
     /// need only fall in one of a few neighbouring kinds.
     #[test]
