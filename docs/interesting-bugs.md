@@ -558,3 +558,10 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** the small whirls in the wind came from noise on a square lattice, so along a front they stood in line. An older picture without whirls had no teeth.
 - **Fix:** each layer of whirls lies on two lattices, turned at random.
 - **Lesson:** a fitting size is not proof. Look for the last version without the fault first, then ask what has changed since.
+
+### A correction that overcorrected
+- **Seen:** one belt of the planet had clouds over 46% of its sky, where its climate has 51%. More rounds of the step that corrects this made it worse: another belt got 74% for 66%.
+- **Cause:** the step took it that the share of sky under clouds always answers a nudge equally strongly. Once small shapes were part of the picture, clouds had sharper edges, and some
+  regions answered up to five times as strongly. Each nudge went too far, and the next one too far back.
+- **Fix:** the answer is measured, and the nudge is as large as that asks for. The worst of 48 belts is now off by 0.9% of the sky, after four rounds as well as after 24.
+- **Test:** `every_region_is_as_cloudy_as_its_climate`, over four days of weather

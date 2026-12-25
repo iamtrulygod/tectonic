@@ -45,6 +45,8 @@ pub struct Sky {
     pub cube: Cube,
     /// Margins of fronts and layers, of towers, of low sheets, and of the cells in cold air over warmer sea, see `pack`.
     pub kinds: Vec<[u8; 4]>,
+    /// How far the margins must sink on a day with half the clouds, compared with what `sinks` says.
+    pub ease: f32,
     /// Where the air came from.
     #[cfg(test)]
     from: Vec<V3>,
@@ -92,6 +94,14 @@ fn covers(margin: [f32; 4]) -> (f32, f32) {
         grows += sharp * share;
     }
     (1.0 - clear, clear * grows)
+}
+/// How far margins must sink so that clouds cover only this share of the sky that they usually cover, if they are spread like a bell curve with a spread of
+/// 1. Kinds of clouds overlap; two of them, equally common, stand for all four. The same as in `fewer` in views.wgsl.
+fn sinks(usual: f32, share: f32) -> f32 {
+    let usual = usual.clamp(0.02, 0.98);
+    // Where the edges of clouds lie on the curve (Tukey's lambda).
+    let at = |c: f32| { let clear = (1.0 - c).sqrt(); (clear.powf(0.135) - (1.0 - clear).powf(0.135)) / 0.1975 };
+    at(usual * share) - at(usual)
 }
 /// Vapour that air can hold, relative to 0 C.
 fn holds(temp: f32) -> f32 {
@@ -369,7 +379,7 @@ impl Sky {
     /// An empty sky.
     pub fn clear() -> Sky {
         let cube = Cube::new(1);
-        Sky { cube, kinds: vec![[0; 4]; 6], #[cfg(test)] from: vec![V3::ZERO; 6] }
+        Sky { cube, kinds: vec![[0; 4]; 6], ease: 1.0, #[cfg(test)] from: vec![V3::ZERO; 6] }
     }
     pub fn new(f: &Frame, n: usize, seed: u64) -> Sky {
         let mut clock = Clock::new();
@@ -447,7 +457,7 @@ impl Sky {
         // Where clouds have sharp edges a small step changes a lot. Steps that did not allow for that swung back and forth, further each time.
         let step = |goal: f32, (cover, grows): (f32, f32)| (goal - cover) / grows.max(1.702 * goal * (1.0 - goal)).max(0.05);
         let now = |shift: &[f32], lift: &[f32; BELTS]| -> Vec<(f32, f32)> { (0..cube.len()).into_par_iter().map(|i| covers(moved(shift, lift, i))).collect() };
-        for _ in 0..8 {
+        for _ in 0..4 {
             let on = now(&shift, &lift);
             let (got, grows) = (around(4, &|i| on[i].0), around(4, &|i| on[i].1));
             (0..small.len()).for_each(|k| shift[k] += step(goal[k], (got[k], grows[k])));
@@ -456,8 +466,20 @@ impl Sky {
             (0..BELTS).for_each(|k| lift[k] += step(level[k], (got[k], grows[k])));
         }
         clock.tick("setting the cover right");
+        // Days are not spread by exactly 1, and less so in coarse pictures, which lack the smallest shapes. So it is measured how far margins must sink until
+        // half the clouds are gone.
+        let under = |ease: f32| -> f32 {
+            (0..cube.len() / 7).into_par_iter().map(|i| 7 * i).map(|i| cube.area(i) * covers(moved(&shift, &lift, i).map(|m| m - ease * sinks(all[i], 0.5))).0).sum()
+        };
+        let half = 0.5 * under(0.0);
+        let (mut a, mut b) = (0.1, 2.0);
+        for _ in 0..10 {
+            let mid = 0.5 * (a + b);
+            if under(mid) > half { a = mid } else { b = mid }
+        }
+        clock.tick("half the clouds");
         let kinds = (0..cube.len()).into_par_iter().map(|i| moved(&shift, &lift, i).map(pack)).collect();
-        Sky { cube, kinds, #[cfg(test)] from: ways.iter().map(|w| w.from).collect() }
+        Sky { cube, kinds, ease: 0.5 * (a + b), #[cfg(test)] from: ways.iter().map(|w| w.from).collect() }
     }
 }
 

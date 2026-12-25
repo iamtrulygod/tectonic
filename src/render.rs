@@ -348,6 +348,7 @@ pub struct Pictures {
     cover: Vec<Vec<[u8; 4]>>,
     /// Clouds of the day, see sky.rs.
     day: Vec<Vec<[u8; 4]>>,
+    ease: f32,
 }
 /// A window's height, distance to the shore and colours, see `Atlas::closer`.
 pub struct Close {
@@ -401,7 +402,7 @@ fn half(x: f32) -> u16 {
 impl Pictures {
     pub fn new(a: &Atlas) -> Pictures {
         let n = a.cube.n;
-        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover), day: colors(a.sky.cube.n, &a.sky.kinds) }
+        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover), day: colors(a.sky.cube.n, &a.sky.kinds), ease: a.sky.ease }
     }
 }
 
@@ -494,8 +495,8 @@ pub struct Overlays {
     pub coast: bool,
     pub detail: bool,
     pub relief: f32,
-    /// In the satellite view.
-    pub clouds: bool,
+    /// In the satellite view: how much of the usual share of the sky is under clouds, 0 to 1.
+    pub clouds: f32,
 }
 
 struct Draw {
@@ -559,7 +560,7 @@ impl Draw {
             show: [on(self.show.boundaries), on(self.show.rivers), on(self.show.graticule), on(self.show.coast)],
             pick: self.pick.and_then(|p| self.view.project(self.rect, p)).map_or([0.0; 4], |p| [p.x * ppp, p.y * ppp, 0.0, 1.0]),
             size: [g.tab_n as u32, (self.panel.x * ppp) as u32, (self.panel.y * ppp) as u32, 0],
-            back: [0.0, 0.0, ppp, on(self.show.clouds)],
+            back: [self.finished.as_ref().map_or(1.0, |f| f.1.ease), 0.0, ppp, self.show.clouds],
         };
         queue.write_buffer(&gpu.uniform, 0, bytemuck::bytes_of(&u));
     }
@@ -612,6 +613,7 @@ pub mod offscreen {
     }
 
     /// Milliseconds for one of `n` frames that are drawn but never fetched.
+    #[cfg(test)]
     pub(super) fn pace(gpu: &Gpu, dev: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, w: u32, h: u32, n: u32) -> f32 {
         let tex = dev.create_texture(&wgpu::TextureDescriptor {
             label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
@@ -721,7 +723,7 @@ mod tests {
         let format = wgpu::TextureFormat::Rgba8Unorm;
         let (w, h) = (1920, 1080);
         let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
-        for (name, zoom, clouds) in [("globe", 1.0, false), ("globe with clouds", 1.0, true), ("close up", 6.0, false), ("close up with clouds", 6.0, true)] {
+        for (name, zoom, clouds) in [("globe", 1.0, 0.0), ("globe with clouds", 1.0, 1.0), ("globe with half the clouds", 1.0, 0.5), ("close up", 6.0, 0.0), ("close up with clouds", 6.0, 1.0), ("close up with half the clouds", 6.0, 0.5)] {
             let mut gpu = Gpu::new(dev, format);
             let scene = Arc::new(Scene { grid: Arc::new(Grid::new(1)), cells: vec![], plates: vec![], lut: vec![], kind: Kind::Satellite, o2: 0.0, id: 1 });
             let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
@@ -752,7 +754,7 @@ mod tests {
             let view = View { kind, lon: 70.0, lat, zoom: 1.1 };
             for (get, want) in gets {
                 let layer = Layer { name: "", group: "", unit: "", about: "", lo: -1.0, hi: 1.0, log: false, ramp: &[[0; 3], [255; 3]], kind: Kind::Scalar, get };
-                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0, clouds: false };
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 0.0, clouds: 0.0 };
                 let d = Draw { scene: Arc::new(painter.scene(&frame, &layer)), view, rect: r, show, pick: None, finished: None, close: None, panel: r.size() };
                 d.upload(&mut gpu, dev, queue, 1.0);
                 let px = render(&gpu, dev, queue, format, w, h);
@@ -775,6 +777,58 @@ mod tests {
         }
     }
 
+    /// Half on the slider means clouds over half as much of the sky, each as thick as ever, and not a veil over all of them.
+    #[test]
+    fn a_clearer_day_has_fewer_clouds_but_no_thinner_ones() {
+        if card().is_none() {
+            return;
+        }
+        let mut sim = crate::planet::Sim::new(crate::params::Params { level: 5, seed: 3, t_start: -100.0, ..Default::default() });
+        (0..3).for_each(|_| sim.step());
+        let mut a = Atlas::new(&Frame::of(&sim), crate::atlas::QUICK, 1);
+        // Above black ground that does not shine, all light comes from clouds.
+        a.color.fill([0; 4]);
+        let p = Arc::new(Pictures::new(&a));
+        let (w, h) = (1024u32, 512u32);
+        let (r, view) = (Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32)), View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 });
+        // Share of the sky under clouds, for all and for each of six belts, and how much light those clouds throw back: all of them, and away from their rims.
+        // Small clouds have more rim for their size, and rims are thin.
+        let look = |clouds: f32| {
+            let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds };
+            let px = super::offscreen::view(p.clone(), Kind::Satellite, view, show, w, h).unwrap();
+            let light: Vec<f32> = px.chunks(4).map(|c| (c[0] as f32 / 255.0).powf(2.2)).collect();
+            let (mut area, mut under, mut whole, mut inner) = ([0.0f32; 7], [0.0f32; 7], 0.0, (0.0, 1e-9));
+            for (x, y) in (1..h - 1).flat_map(|y| (1..w - 1).map(move |x| (x, y))) {
+                let Some(q) = view.unproject(r, Pos2::new(x as f32 + 0.5, y as f32 + 0.5)) else { continue };
+                let at = |dx: u32, dy: u32| light[((y + dy - 1) * w + x + dx - 1) as usize];
+                let (b, a) = (at(1, 1), (1.0 - q.y * q.y).max(0.0).sqrt());
+                let cloudy = b > 0.15;
+                for k in [6, ((q.y * 0.5 + 0.5) * 5.999) as usize] {
+                    area[k] += a;
+                    under[k] += if cloudy { a } else { 0.0 };
+                }
+                if cloudy {
+                    whole += a * b;
+                    if (0..9).all(|k| at(k % 3, k / 3) > 0.15) {
+                        inner = (inner.0 + a * b, inner.1 + a);
+                    }
+                }
+            }
+            (std::array::from_fn::<f32, 7, _>(|k| under[k] / area[k]), whole / under[6].max(1e-9), inner.0 / inner.1)
+        };
+        let (all, bright, inside) = look(1.0);
+        eprintln!("clouds over {:.2} of the sky, throwing back {bright:.2} of the light, {inside:.2} away from their rims", all[6]);
+        assert!(all[6] > 0.3 && look(0.0).0[6] == 0.0);
+        let mut wrong = 0;
+        for share in [0.75, 0.5, 0.25, 0.1] {
+            let (some, now, within) = look(share);
+            let of: Vec<f32> = (0..7).map(|k| some[k] / all[k]).collect();
+            eprintln!("at {share}: {:.2} of them left, by belt {:.2?}, throwing back {:.2} as much, {:.2} away from their rims", of[6], &of[..6], now / bright, within / inside);
+            wrong += ((of[6] - share).abs() > 0.05 || (within / inside - 1.0).abs() > 0.10) as u32;
+        }
+        assert_eq!(wrong, 0, "too many or too few clouds, or too thick or thin ones");
+    }
+
     /// The satellite view and the fantasy map read cubes, whose faces are easily turned the wrong way. Give one half of the planet
     /// land and the other sea, for each axis, and look at every pixel.
     #[test]
@@ -784,7 +838,7 @@ mod tests {
         }
         let n = 64;
         let cube = crate::atlas::Cube::new(n);
-        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
         for along in [|q: V3| q.x, |q: V3| q.y, |q: V3| q.z] {
             let side: Vec<f32> = (0..cube.len()).map(|i| along(cube.dir(i))).collect();
             let small = crate::atlas::Cube::new(n / 4);
@@ -838,7 +892,7 @@ mod tests {
             }
         };
         let wide = Arc::new(Pictures::new(&picture(crate::atlas::Cube::new(64), &|_| false)));
-        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
         for (lat, lon, turned) in [(0.0, 10.0, 0.0f32), (52.0, -120.0, 0.6), (-86.0, 75.0, 2.5)] {
             let mid = V3::from_lat_lon(lat, lon);
             let (e, n) = mid.east_north();
@@ -920,7 +974,7 @@ mod tests {
             wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], coast, sky: crate::sky::Sky::clear(),
         };
         let p = Arc::new(Pictures::new(&a));
-        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: false };
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, clouds: 0.0 };
         let mut all = vec![];
         for view in views {
             let px = offscreen::view(p.clone(), Kind::Fantasy, view, show, w, h).unwrap();
@@ -1032,7 +1086,7 @@ mod tests {
         let (w, h) = (640u32, 400u32);
         let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
         let view = View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 };
-        let show = Overlays { boundaries: false, rivers, graticule: false, coast, detail: true, relief: 1.0, clouds: false };
+        let show = Overlays { boundaries: false, rivers, graticule: false, coast, detail: true, relief: 1.0, clouds: 0.0 };
         let px = layer_picture(frame, layer, view, show, w, h)?;
         let at = |k: u32| view.unproject(r, Pos2::new((k % w) as f32 + 0.5, (k / w) as f32 + 0.5));
         Some((0..w * h).filter_map(|k| at(k).map(|q| (q, px[k as usize * 4..][..3].try_into().unwrap()))).collect())

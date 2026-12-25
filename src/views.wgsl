@@ -84,22 +84,36 @@ fn heads(q: vec3f, wide: f32, px: f32) -> f32 {
     }
     return (0.52 - sqrt(near)) * 5.5 * seen;
 }
+// A clearer day, with clouds over only a share of the sky that they usually cover here. First how much more it takes for a cloud (x), see `sinks` in sky.rs.
+// Those that are left are the thickest, but by less than before, so they are drawn out until the middling one is as thick as the
+// middling one usually is here (y). Kinds of clouds overlap; two of them, equally common, stand for all four.
+fn fewer(q: vec3f) -> vec2f {
+    let share = u.back.w;
+    if share >= 1.0 { return vec2f(0.0, 1.0); }
+    let usual = clamp(textureSampleLevel(wash, smp, q, 0.0).a, 0.02, 0.98);
+    let under = 1.0 - sqrt(1.0 - usual * vec2f(1.0, share));
+    // Where the edges of clouds lie on a bell curve (Tukey's lambda), and beyond them the thicker half of the clouds.
+    let share_of = vec4f(under, 0.5 * under);
+    let at = (pow(1.0 - share_of, vec4f(0.135)) - pow(share_of, vec4f(0.135))) / 0.1975;
+    return vec2f(u.back.x * (at.y - at.x), (at.z - at.x) / (at.w - at.y));
+}
 // Clouds of the day: the share of sunlight that they throw back (x), and how high they tower (y).
 // The texture holds how much more than needed for a cloud there is, in units of the spread, with all shapes that it is fine enough for. Noise adds the
 // smaller ones. They are younger than a few hours, so they stand where they formed. Their spread must be what `SMALL` says in sky.rs.
 fn clouds(q: vec3f, thin: f32) -> vec2f {
     let m = textureSampleLevel(day, smp, q, 0.0) * 6.0 - 3.0;
+    let some = fewer(q);
     // Far from any cloud there is nothing to add.
-    let near = m > vec4f(-1.4, -2.0, -2.0, -2.8);
+    let near = m > vec4f(-1.4, -2.0, -2.0, -2.8) + some.x;
     if !any(near) { return vec2f(0.0); }
     let ragged = fluff(q + 11.0, 0.05, thin, 8, 2);
     var puffs = 0.0; var round = 0.0;
     if near.y || near.z { puffs = fluff(q + 19.0, 0.014, thin, 6, 0); }
     if near.w { round = heads(q + 5.0, 0.0058, thin); }
-    let fronts = m.x + 0.40 * 0.48 * ragged;
-    let towers = m.y + 0.80 * (0.33 * ragged + 0.28 * puffs);
-    let sheets = m.z + 0.75 * (0.45 * ragged + 0.48 * puffs);
-    let cells = m.w + 0.90 * (0.36 * round + 0.70 * ragged);
+    let fronts = (m.x - some.x + 0.40 * 0.48 * ragged) * some.y;
+    let towers = (m.y - some.x + 0.80 * (0.33 * ragged + 0.28 * puffs)) * some.y;
+    let sheets = (m.z - some.x + 0.75 * (0.45 * ragged + 0.48 * puffs)) * some.y;
+    let cells = (m.w - some.x + 0.90 * (0.36 * round + 0.70 * ragged)) * some.y;
     // Optical depth. That of real clouds is spread over a factor of a hundred, from veils to storms (Rossow & Schiffer 1999).
     let depth = 5.0 * exp(2.2 * fronts) * smoothstep(-0.7, 0.3, fronts) + 7.0 * exp(1.6 * towers) * smoothstep(-0.4, 0.4, towers)
         + 5.0 * exp(0.7 * sheets) * smoothstep(-0.3, 0.3, sheets) + 5.0 * exp(1.0 * cells) * smoothstep(-0.2, 0.5, cells);
@@ -191,7 +205,7 @@ fn satellite(p: Place) -> vec3f {
         col += vec3f(1.0, 0.93, 0.80) * spark * base.a * day_light;
     }
     col = col * above.through + above.glow;
-    if u.back.w > 0.5 {
+    if u.back.w > 0.0 {
         let c = clouds(q, p.thin);
         let behind = clouds(normalize(q + (sun - q * dot(sun, q)) * 0.006), p.thin);
         col *= 1.0 - 0.45 * behind.x * (1.0 - c.x);
