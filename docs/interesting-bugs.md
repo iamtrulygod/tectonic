@@ -623,3 +623,10 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** `a_planet_without_a_sun_stays_above_absolute_zero` failed after the fix above.
 - **Cause:** the soil saved as much of the wet season's water as in the season before. As the planet froze, its rain faded so fast that this was more than fell, and evaporation came out below zero.
 - **Fix:** it saves a share of what would evaporate now, which can never be more than there is.
+
+### All coasts alike
+- **Seen:** by counting pixels of shore in 249 squares on the real Earth and 1,021 on a planet of ours. Half of the real coasts had 153 pixels or more, ours 102. The most ragged tenth of the real ones had 321, ours 135.
+- **Cause:** how ragged a coast is had been guessed. Ice and mountains made it more so, by too little, and nothing else did anything. Real mountain coasts are no more ragged than others.
+- **Fix:** the numbers were fitted to the real land, given in cells.
+- **Two wrong turns:** the first fit was made on a planet of ours, whose own faults it would have hidden. The second used the test map of the Earth, which consists of rectangles 500 km wide.
+- **Test:** `coasts_are_as_ragged_as_on_the_real_earth`, on cells of 240 and of 60 km.

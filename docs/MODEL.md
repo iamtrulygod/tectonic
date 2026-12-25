@@ -57,6 +57,25 @@ Real coasts bend at every scale, down to a pebble, and a grid holds only bends w
 to form, so these come from noise too: each column of crust lies off from where the grid has it, as a rule by some 50 km each way (`src/planet/coasts.rs`). These bends are 600 km wide at most and four cells at least, and maps draw the narrower ones. So a coast
 is as ragged on 240 km cells as on 30 km ones, only blurrier. The displacement belongs to the ground and travels with its plate. It is for the eye alone: maps, cross-sections and clicks use it, and nothing in the physics does.
 
+The satellite view and the fantasy map add the bends within a cell (`crinkle` in `src/atlas.rs`). How ragged they are was measured in NASA's Blue Marble, in pixels of 7.5 km and squares of 500 km around random points on the coasts.
+A straight coast fills 67 pixels:
+
+| Pixels of shore in a square | Smoothest tenth | Quarter | Half | Three quarters | Most ragged tenth | Pieces of land |
+|---|---|---|---|---|---|---|
+| 197 real coasts that never lay under ice sheets | 83 | 102 | 137 | 212 | 293 | 6.8 |
+| The real land in cells of 240 km, drawn by the model | 106 | 119 | 137 | 194 | 267 | 3.6 |
+| The same in cells of 60 km | 109 | 123 | 148 | 214 | 275 | 3.4 |
+| 52 real coasts that did | 115 | 145 | 210 | 288 | 367 | 7.4 |
+| In cells of 240 km | 126 | 157 | 197 | 310 | 401 | 7.9 |
+| In cells of 60 km | 125 | 149 | 213 | 285 | 407 | 6.8 |
+
+- **Ice** made coasts half as long again.
+- **Waves** smooth sand, but only where they come in from the open sea: 15 such coasts, from Senegal to Texas, have 92 pixels. Around seas that land closes in, real coasts are 1.4 times as long. Waves that come in at more than
+  about 45° do the opposite and build [capes and spits](https://doi.org/10.1029/2005JF000422) (Ashton & Murray 2006). Those are too small for these maps.
+- **Mountains** make no difference: real coasts below high land are no longer than others.
+- **The rest** differs from one region to the next for no reason that the simulation knows, so noise 1,500 km wide decides.
+- **Not reached:** coasts as smooth as the smoothest real ones, because the outline of the cells still shows a little, and half of the small islands.
+
 ## What moves the plates
 
 Plates have no inertia, so the torques on each must cancel. All forces are linear in the unknown
@@ -761,7 +780,7 @@ Both can show any moment, in pixels of some 8 km, or 34 km while time passes (`s
 
 | From the simulation | Made up |
 |---|---|
-| Which cells are land, sea or lake, and how high | The exact line of each coast. Coasts are fractal, and more ragged where ice or mountains made them so |
+| Which cells are land, sea or lake, and how high | The exact line of each coast, [as ragged as real ones](#coasts) |
 | Depth and width of the main valley or canyon of each cell | Its course, which follows the water running over the made-up hills |
 | How far ice has dug below the sea | Which streams' valleys became fjords: those that drain more than about 1,100 km², since the simulation has a trough every 40 km |
 | The area of each river delta | Its outline and the river's branches |

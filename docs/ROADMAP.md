@@ -50,7 +50,8 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
    help: mountains explain hardly any of how the real winds differ along a parallel, and walls of mountains made both winds and rain worse. The heat of rain explains most of it, but in this
    model it made wet places wetter and dry ones drier ([MODEL.md](MODEL.md#winds-and-the-water-cycle)). India and the warm eastern coasts stay too dry. What could still help is a coarse atmosphere that works out winds and rain together,
    run now and then for the continents of the moment. That is a large piece of work, and it is not known yet whether it would be fast enough.
-3. **Coastlines: [CEM](https://github.com/csdms-contrib/cem)** (MIT). Waves carry sand along the shore and build spits and capes. Here the finer bends of a coast are noise.
+3. **Coastlines: [CEM](https://github.com/csdms-contrib/cem)** (MIT). Done, as far as the size of the cells allows. CEM moves sand along the shore in cells of some 100 m and builds spits and capes, far below what a
+   planet can hold. What it teaches for the maps: open sandy coasts are smooth. How ragged coasts are is now [measured on the real Earth](MODEL.md#coasts). Spits and lagoons could still be drawn when zoomed in.
 
 **Then the rest:**
 

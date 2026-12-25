@@ -2,7 +2,7 @@
 //! that wrap the globe, and the satellite view and the fantasy map are drawn from them.
 //!
 //! What the simulation knows stays as it is: how high each cell lies, whether it is land, its climate, plants and rivers. What lies between is
-//! made up to fit. Coasts are fractal, and more ragged where ice and mountains made them so. Then water runs over the land, gathers into
+//! made up to fit. Coasts are fractal, more ragged where ice shaped them and smooth where waves reach loose sand. Then water runs over the land, gathers into
 //! rivers and digs valleys, while each cell keeps its mean height. Canyons get the depth and width that the simulation has for them, the sea comes
 //! into the troughs that ice dug below it, deltas grow at river mouths, and swamps fill the wettest ground, each as large as the simulation says.
 use crate::biome::{Biome, Site};
@@ -299,6 +299,85 @@ impl Spot {
     }
 }
 
+/// Coasts, measured as the real ones were: squares of 67 x 67 pixels of 7.5 km, apart from each other, with 30 to 70% sea and a shore in
+/// the middle. For each the middle, how many sides of pixels part land from sea, and how many pieces the land has. Water of up to 300 pixels is
+/// not the sea.
+#[cfg(test)]
+pub(crate) fn coasts(f: &Frame, seed: u32) -> Vec<(V3, usize, usize)> {
+    const N: usize = 67;
+    const TRIES: usize = 60_000;
+    let ground = Ground::new(f, seed);
+    let sea = |q: V3| {
+        let r = ground.rock(f.under(q));
+        ground.lie(&r, &ground.spot(q, &r)).1 == Water::Sea
+    };
+    // The pieces of one kind, each as the pixels it holds.
+    let pieces = |m: &[bool], kind: bool| {
+        let (mut seen, mut all) = (vec![false; N * N], vec![]);
+        for s in 0..N * N {
+            if m[s] != kind || seen[s] {
+                continue;
+            }
+            seen[s] = true;
+            let (mut piece, mut k) = (vec![s], 0);
+            while k < piece.len() {
+                let i = piece[k];
+                k += 1;
+                for (on, j) in [(i % N > 0, i.wrapping_sub(1)), (i % N + 1 < N, i + 1), (i >= N, i.wrapping_sub(N)), (i + N < N * N, i + N)] {
+                    if on && m[j] == kind && !seen[j] {
+                        seen[j] = true;
+                        piece.push(j);
+                    }
+                }
+            }
+            all.push(piece);
+        }
+        all
+    };
+    let off = |q: V3, x: f32, y: f32| {
+        let (e, n) = q.east_north();
+        (q + (e * x + n * y) * (1.0 / R_EARTH)).norm()
+    };
+    let near: Vec<V3> = (0..TRIES).into_par_iter().map(|k| {
+        let k = (k * 7919 % TRIES) as f32;
+        let z = 1.0 - 2.0 * (k + 0.5) / TRIES as f32;
+        let (r, t) = ((1.0 - z * z).sqrt(), k * 2.399_963);
+        v3(r * t.cos(), z, r * t.sin())
+    }).filter(|&q| {
+        let here = sea(q);
+        [(22.0, 0.0), (-22.0, 0.0), (0.0, 22.0), (0.0, -22.0)].iter().any(|&(x, y)| sea(off(q, x, y)) != here)
+    }).collect();
+    let mut all: Vec<(V3, usize, usize)> = vec![];
+    for q in near {
+        if all.iter().any(|x| x.0.dot(q) > (400.0 / R_EARTH).cos()) {
+            continue;
+        }
+        let at = |i: usize| (i as f32 - (N / 2) as f32) * 7.5;
+        let mut m: Vec<bool> = (0..N * N).into_par_iter().map(|i| sea(off(q, at(i % N), at(i / N)))).collect();
+        pieces(&m, true).iter().filter(|p| p.len() <= 300).flatten().for_each(|&i| m[i] = false);
+        let wet = m.iter().filter(|x| **x).count() as f32 / (N * N) as f32;
+        if (0.3..=0.7).contains(&wet) {
+            let shore = (0..N * N).map(|i| (i % N + 1 < N && m[i] != m[i + 1]) as usize + (i + N < N * N && m[i] != m[i + N]) as usize).sum();
+            all.push((q, shore, pieces(&m, false).len()));
+        }
+    }
+    all
+}
+
+/// How open the sea is off each cell: the share of sea around the openest place within 700 km. Waves need room to grow.
+fn openness(g: &Grid, land: &[bool]) -> Vec<f32> {
+    let mut open: Vec<f32> = land.iter().map(|&l| !l as u8 as f32).collect();
+    let mut each = |rounds: f32, f: &(dyn Fn(&[f32], usize) -> f32 + Sync)| {
+        for _ in 0..rounds.round().max(1.0) as usize {
+            open = (0..g.n).into_par_iter().map(|i| f(&open, i)).collect();
+        }
+    };
+    // Blurred by 233 km, as over a disc as large as a quarter of the ring from 360 to 1000 km around.
+    each(2.0 * (233.0 / g.dx).powi(2), &|v, i| 0.5 * (v[i] + g.nb(i).iter().map(|&j| v[j as usize]).sum::<f32>() / g.nn[i] as f32));
+    each(700.0 / g.dx, &|v, i| g.nb(i).iter().fold(v[i], |a, &j| a.max(v[j as usize])));
+    open
+}
+
 impl<'a> Ground<'a> {
     fn new(f: &'a Frame, seed: u32) -> Ground<'a> {
         let g = &*f.grid;
@@ -308,13 +387,6 @@ impl<'a> Ground<'a> {
         let shore = (0..g.n).map(|i| sign(i) * (0.55 + 0.45 * sign(i) * around(i, &sign)).max(0.2)).collect();
         let z = |i: usize| f.get(F::Z, i).max(-0.3);
         let rugged: Vec<f32> = (0..g.n).map(|i| around(i, &|j| (z(j) - z(i)).abs()) * 0.55 + f.get(F::Valley, i) * 0.45 + 0.02).collect();
-        let ragged = (0..g.n)
-            .map(|i| {
-                let iced = sat(f.get(F::Fjord, i) * 4.0 + f.get(F::Dug, i) * 3.0);
-                let soft = sat(f.get(F::Delta, i) * 2.0 + (f.get(F::Sand, i) - 0.3).max(0.0));
-                0.35 + 0.65 * iced + 0.5 * sat(rugged[i]) - 0.2 * soft
-            })
-            .collect();
         let mut across = vec![NONE; g.n];
         let mut edge: Vec<u32> = vec![];
         for i in 0..g.n {
@@ -335,7 +407,23 @@ impl<'a> Ground<'a> {
             }
             edge = next;
         }
-        Ground { f, g, shore, land, ragged, rugged, across, seed }
+        let open = openness(g, &land);
+        let mut ground = Ground { f, g, shore, land, ragged: vec![], rugged, across, seed };
+        ground.ragged = (0..g.n).into_par_iter().map(|i| ground.crinkle(i, open[i])).collect();
+        ground
+    }
+    /// How far the coast of a cell strays, as a share of the cell, about. The numbers are fitted so that the land of the real Earth, given in cells,
+    /// gets coasts as crinkly as they really are, see `coasts_are_as_ragged_as_on_the_real_earth`. In 249 real squares of 500 km, seen in pixels
+    /// of 7.5 km, the shore is 1.5 times as long where ice sheets lay, 1.4 times as long around seas closed in by land as on open ones, and no
+    /// longer below mountains than below plains. Where waves come in from the open sea, sandy coasts are the smoothest: 92 pixels in 15 squares.
+    fn crinkle(&self, i: usize, open: f32) -> f32 {
+        let f = self.f;
+        let iced = sat(f.get(F::Fjord, i) * 4.0 + f.get(F::Dug, i) * 3.0);
+        let sand = sat(f.get(F::Delta, i) * 2.0 + (f.get(F::Sand, i) - 0.25) * 2.5) * sat(f.get(F::Sed, i) / 0.3);
+        let waves = smooth(0.7, 0.95, open);
+        // Most of the spread goes with nothing that the simulation knows, only from one region to the next.
+        let region = self.rock(self.g.pos[i]).country(1500.0, self.seed + 57, 2, 0.5);
+        (0.6 * (1.0 + iced) * (0.9 * region).exp() * lerp(1.4, 1.0, waves) * (1.0 - 0.6 * waves * sand * (1.0 - iced))).min(4.0)
     }
     /// The rock at a place on the grid.
     fn rock(&self, p: V3) -> Rock {
@@ -368,8 +456,8 @@ impl<'a> Ground<'a> {
         let f = self.f;
         let octaves = 6;
         let edge = s.mix(|i| self.shore[i]);
-        let rough = r.noise(0.9 / cell, seed + 11, octaves);
-        let edge = edge + rough * 1.5 * s.mix(|i| self.ragged[i]) * (1.0 - edge * edge).max(0.0).sqrt();
+        let rough = if edge.abs() < 1.0 { 0.32 * r.country(self.g.dx / 0.9, seed + 11, octaves, 0.75) } else { 0.0 };
+        let edge = edge + rough * s.mix(|i| self.ragged[i]) * (1.0 - edge * edge).max(0.0).sqrt();
         let z = |i: usize| f.get(F::Z, i);
         if edge <= 0.0 {
             let deep = s.mix_of(|i| !self.land[i], z).min(-0.004);

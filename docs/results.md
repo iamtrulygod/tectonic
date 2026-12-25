@@ -39,6 +39,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | The climate of all land is held against the real one: 60% in the right one of 7 kinds, 43% of 13 zones | 201 pass | 4.4 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.98 / 0.62 | 0.84 / 0.61 | 16 | 0.37 |
 | Cold water sinks in both hemispheres; salt tried and left out | 202 pass | 4.1 | 3.2 | 0.54 / 0.59 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Soil keeps winter's water for summer: the share of rain that falls in summer is 18% off instead of 26%, and 47% of the land is in the right one of 13 zones | 203 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Coasts on the satellite and fantasy maps as ragged as 249 real ones, and as different from place to place | 204 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 ## Whole histories
 
@@ -186,6 +187,9 @@ The most in a single frame was 0.21%, some 2.1 billion years ago. That was sea i
 
 In the satellite view and the fantasy map, 0.034% of the planet changed back from one moment to the next around 600 million years ago, nearly all of it single pixels along the shores, which glide with their plates.
 Patches of three pixels or more made up 0.001%, all of them sea and land. No lake jumped.
+
+With coasts as ragged as real ones (seed 1, 50 pictures 5 million years apart, which is far more than a replay shows from one frame to the next) 0.75% of the map changes back, before that 0.66%. All of the difference is single pixels
+along shores that are now longer. Patches made up 0.49% both times.
 
 **How much comes from the grid alone.** A test turns planets by half a cell, which changes nothing but where the cells lie
 (`a_planet_looks_the_same_wherever_its_cells_lie`, four made-up planets with 240 km cells). A cruder way of reading the plates is there to show that the test can tell.

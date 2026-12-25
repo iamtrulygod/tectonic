@@ -305,6 +305,65 @@ mod tests {
         }
     }
 
+    /// Which squares of 0.6 degrees are land, one bit each, from the north and the date line on: the dark pixels of NASA's Blue Marble are water, and
+    /// water of less than 17,000 km2 counts as land.
+    const REAL_LAND: &[u8] = include_bytes!("real_land.bin");
+    /// The real land in cells, without a climate, and the ordinary ground of a made-up planet.
+    fn real_land(level: u32) -> crate::history::Frame {
+        use crate::history::{Frame, F};
+        let mut s = earth(level);
+        let g = s.g.clone();
+        for i in 0..g.n {
+            let (p, (e, n)) = (g.pos[i], g.pos[i].east_north());
+            // Half of the cell or more.
+            let on = (0..61).filter(|&k| {
+                let (r, t) = ((k as f32 / 61.0).sqrt() * 0.52 * g.dx / R_EARTH, k as f32 * 2.399_963);
+                let (lat, lon) = (p + e * (r * t.cos()) + n * (r * t.sin())).norm().lat_lon();
+                let (y, x) = ((((90.0 - lat) / 0.6) as usize).min(299), (((lon + 180.0) / 0.6) as usize).min(599));
+                REAL_LAND[y * 75 + x / 8] >> (x % 8) & 1 == 1
+            }).count();
+            s.sea[i] = on < 31;
+            s.z[i] = if s.sea[i] { -3.0 } else { 0.4 };
+        }
+        let mut f = Frame::of(&s);
+        for (x, v) in [(F::Sed, 1.0), (F::Sand, 0.33), (F::Delta, 0.0), (F::Lake, 0.0), (F::Valley, 0.0), (F::Fjord, 0.0)] {
+            f.f[x as usize].fill(v);
+        }
+        f.marks.fill(0);
+        // The troughs that ice sheets left.
+        (0..g.n).for_each(|i| f.f[F::Dug as usize][i] = if icy(g.pos[i]) { 0.3 } else { 0.0 });
+        f
+    }
+    /// Where ice sheets lay in the ice ages, roughly.
+    fn icy(q: V3) -> bool {
+        let (lat, lon) = q.lat_lon();
+        lat > 43.0 && (-170.0..-50.0).contains(&lon) || lat > 52.0 && (-50.0..60.0).contains(&lon) || lat > 70.0 || lat < -42.0
+    }
+    /// Coasts between the cells are made up. They must be about as crinkly as real ones, and as different from each other, whatever the size of the cells.
+    #[test]
+    fn coasts_are_as_ragged_as_on_the_real_earth() {
+        // Pixels of shore in squares of 500 km at random coasts, in the smoothest tenth, quarter, half and so on, and how many pieces of land there
+        // are. Counted in NASA's Blue Marble with the rules of `coasts`: 197 squares that never lay under ice sheets and 52 that did.
+        const REAL: [([f32; 5], f32); 2] = [([83.0, 102.0, 137.0, 212.0, 293.0], 6.8), ([115.0, 145.0, 210.0, 288.0, 367.0], 7.4)];
+        for level in [5, 7] {
+            let f = real_land(level);
+            let all = crate::atlas::coasts(&f, 1);
+            for (ice, (real, pieces)) in [false, true].into_iter().zip(REAL) {
+                let on: Vec<_> = all.iter().filter(|x| icy(x.0) == ice).collect();
+                let mut shore: Vec<f32> = on.iter().map(|x| x.1 as f32).collect();
+                shore.sort_by(f32::total_cmp);
+                let ours = [0.1, 0.25, 0.5, 0.75, 0.9].map(|s| shore[(shore.len() as f32 * s) as usize]);
+                let land = on.iter().map(|x| x.2 as f32).sum::<f32>() / on.len() as f32;
+                eprintln!("cells of {:.0} km, {} coasts, once under ice: {ice}. {ours:.0?} pixels of shore, really {real:.0?}; {land:.1} pieces of land, really {pieces}", f.grid.dx, on.len());
+                assert!((ours[2] / real[2]).ln().abs() < 0.2, "half of the coasts are longer than {:.0} pixels, really {:.0}", ours[2], real[2]);
+                for (a, b) in ours.into_iter().zip(real) {
+                    assert!((a / b).ln().abs() < 0.32, "coasts are {ours:.0?} pixels long, really {real:.0?}");
+                }
+                assert!(land > 0.4 * pieces && land < 1.5 * pieces, "{land:.1} pieces of land lie in a square, really {pieces}");
+            }
+        }
+    }
+
     /// The measured climate of all land, 1991-2020, in 2,509 squares of 3 degrees: row from the north, column from the date line, twice the yearly mean in C,
     /// five times how much the warmest month is warmer, and the rain of the summer and the winter half of the year in mm (April to September is summer in the
     /// north, as in the model; the six warmest months would split the rains of the Sahel, which come after the heat). Averaged from the data of
