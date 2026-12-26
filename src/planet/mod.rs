@@ -38,6 +38,7 @@ mod satellite;
 mod sand;
 mod wetlands;
 mod water;
+mod waves;
 mod winds;
 #[cfg(test)]
 mod tests;

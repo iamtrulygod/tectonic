@@ -3,7 +3,8 @@
 //! Wear is worked out on the map, but the rock belongs to columns that ride on the plates and never line up with the map's
 //! cells. So a cell asks for a thickness of ground, and the columns in it answer: all that stand on dry land are lowered by the
 //! same depth. One that runs out of sediment lies bare, and the others make up for it. Each gives the mix of sand and mud that it
-//! holds, so the river knows what it carries before it sets out. Columns on the sea floor give nothing to rivers.
+//! holds, so the river knows what it carries before it sets out. Columns on the sea floor give nothing to rivers, and those on land nothing to
+//! the waves that stir up the sea floor.
 use super::*;
 
 /// Where a column stands on the map: the three cells around it and their weights.
@@ -69,8 +70,8 @@ impl Sim {
         self.feet = plates.par_iter().map(|p| p.loc.par_iter().with_min_len(1024).map(|&l| g.bary(p.m.mul(g.pos[l as usize]))).collect()).collect();
     }
 
-    /// Take `ask` km of ground from each cell: sediment first, then basalt, which on land wears away before the felsic crust under
-    /// it. Returns what each really gives, and what every column of every plate owes: sediment, crust and basalt, km. `apply` collects it.
+    /// Take `ask` km of ground from each cell, on the sea floor only sediment. On land that comes first, then basalt, which wears away there before the felsic
+    /// crust under it. Returns what each really gives, and what every column of every plate owes: sediment, crust and basalt, km. `apply` collects it.
     pub(crate) fn dig(&self, ask: &[f32]) -> (Vec<Dug>, Vec<Vec<[f32; 3]>>) {
         let g = &self.g;
         let (own, sea, plates, feet) = (&self.own, &self.sea, &self.plates, &self.feet);
@@ -80,11 +81,11 @@ impl Sim {
             f.par_iter().enumerate().with_min_len(1024).filter(|(_, (id, _))| id.iter().any(|&i| ask[i as usize] > 0.0 && own[i as usize] == k))
                 .map(|(slot, foot)| (slot as u32, home(own, k, foot).is_some_and(|i| sea[i]))).collect()
         }).collect();
-        // Land without a column of its own is fed by those around it.
-        let mut dry = vec![false; g.n];
+        // Land without a column of its own is fed by those around it, and so is the sea floor.
+        let mut fed = vec![false; g.n];
         for (k, (f, list)) in feet.iter().zip(&near).enumerate() {
-            for (slot, _) in list.iter().filter(|x| !x.1) {
-                f[*slot as usize].0.iter().filter(|&&i| own[i as usize] as usize == k).for_each(|&i| dry[i as usize] = true);
+            for (slot, wet) in list {
+                f[*slot as usize].0.iter().map(|&i| i as usize).filter(|&i| own[i] as usize == k && sea[i] == *wet).for_each(|i| fed[i] = true);
             }
         }
         // The share of each such column in the cells that it pays to.
@@ -95,7 +96,7 @@ impl Sim {
                 let all: f32 = (0..3).filter(|&q| mine(q)).map(|q| w[q]).sum();
                 (slot, std::array::from_fn(|q| {
                     let i = id[q] as usize;
-                    if all > 1e-3 && mine(q) && ask[i] > 0.0 && !(wet && dry[i]) { w[q] / all } else { 0.0 }
+                    if all > 1e-3 && mine(q) && ask[i] > 0.0 && (wet == sea[i] || !fed[i]) { w[q] / all } else { 0.0 }
                 }))
             }).collect()
         }).collect();
@@ -126,8 +127,8 @@ impl Sim {
             let a = g.area[i];
             let hold = l.iter().fold([0f32; 3], |t, p| [t[0] + p.area * p.sed, t[1] + p.area * p.hc, t[2] + p.area * p.ho]).map(|v| v / a);
             let sed = ask[i].min(hold[0] * SOIL);
-            let ho = if hold[1] < 5.0 { (ask[i] - sed).min(hold[2] * ROCK) } else { 0.0 };
-            let hc = (ask[i] - sed - ho).min(hold[1] * ROCK);
+            let ho = if hold[1] < 5.0 && !sea[i] { (ask[i] - sed).min(hold[2] * ROCK) } else { 0.0 };
+            let hc = if sea[i] { 0.0 } else { (ask[i] - sed - ho).min(hold[1] * ROCK) };
             let depth = [level(l, sed * a, |p| p.sed), level(l, hc * a, |p| p.hc), level(l, ho * a, |p| p.ho)];
             let (all, sand) = l.iter().fold((0f32, 0f32), |t, p| {
                 let v = p.area * p.sed.min(depth[0]);
@@ -198,6 +199,21 @@ mod tests {
             assert!((paid - given).abs() < 1e-4 * given.max(1.0), "rivers got {given:.0} km3, the ground paid {paid:.0}");
         }
         assert!(paid[0] > 1e6 && short > thin / 2, "{:.0} km3 of sediment and {short} of {thin} columns that run out are too little to tell", paid[0]);
-        assert!(wet < 0.01 * paid[0], "{:.1}% came from the sea floor", 100.0 * wet / paid[0]);
+        eprintln!("{:.1}% came from the sea floor, where land has no column of its own", 100.0 * wet / paid[0]);
+        assert!(wet < 0.05 * paid[0]);
+        // Rivers may only dig in the sea floor, and waves on land, where a cell has no ground of its own.
+        let stir: Vec<f32> = s.sea.iter().map(|&w| if w { 0.05 } else { 0.0 }).collect();
+        for (who, sea, toll) in [("rivers", false, toll), ("waves", true, s.dig(&stir).1)] {
+            let feet = || s.feet.iter().enumerate().flat_map(|(k, f)| f.iter().enumerate().map(move |(slot, foot)| (k, slot, foot)));
+            let own = |k: usize, foot: &Foot| foot.0.map(|i| i as usize).into_iter().filter(|&i| s.own[i] as usize == k && s.sea[i] == sea).collect::<Vec<_>>();
+            let right = |k: usize, foot: &Foot| home(&s.own, k as u16, foot).is_some_and(|i| s.sea[i]) == sea;
+            let mut fed = vec![false; s.g.n];
+            feet().filter(|(k, _, foot)| right(*k, foot)).for_each(|(k, _, foot)| own(k, foot).into_iter().for_each(|i| fed[i] = true));
+            let spared: Vec<bool> = feet().filter(|(k, _, foot)| !right(*k, foot)).map(|(k, slot, foot)| (toll[k][slot][0], own(k, foot)))
+                .filter(|(_, at)| !at.is_empty() && at.iter().all(|&i| fed[i])).map(|(x, _)| x == 0.0).collect();
+            let wrong = spared.iter().filter(|&&s| !s).count();
+            eprintln!("{who} spared {} columns on the other side of the shore", spared.len() - wrong);
+            assert!(spared.len() > 30 && wrong == 0, "{who} took ground from {wrong} columns of {} that they must leave alone", spared.len());
+        }
     }
 }

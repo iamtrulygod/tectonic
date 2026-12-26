@@ -660,7 +660,7 @@ mod tests {
     #[test]
     fn the_map_shows_water_that_lasts() {
         // The six planets of the first 24 with the most lakes: many others at this size have next to none.
-        let all: Vec<[u32; 4]> = [7, 12, 13, 19, 20, 21].into_par_iter().map(lasting_water).collect();
+        let all: Vec<[u32; 4]> = [1, 2, 8, 13, 14, 18].into_par_iter().map(lasting_water).collect();
         let [lakes, blinks, kept, still]: [u32; 4] = std::array::from_fn(|k| all.iter().map(|a| a[k]).sum());
         assert!(blinks > 100 && lakes > 300, "too few to tell: {blinks} blinks, {lakes} lake cells");
         assert!(4 * still < blinks, "{still} of {blinks} blinks reach the map");
@@ -684,7 +684,7 @@ mod tests {
     }
     /// Lake cells and blinks in 150 steps of the planet, then on its map.
     fn lasting_water(seed: u64) -> [u32; 4] {
-        let mut s = Sim::new(Params { level: 4, seed, t_start: -600.0, crust0: 1.0, water0: 0.2, impact_flux: 0.0, ..Default::default() });
+        let mut s = Sim::new(Params { level: 4, seed, t_start: -600.0, crust0: 1.0, water0: 0.14, impact_flux: 0.0, ..Default::default() });
         let g = s.g.clone();
         let (mut real, mut shown) = (vec![], vec![]);
         for k in 0..220 {

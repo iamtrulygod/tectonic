@@ -469,6 +469,8 @@ fn ends_near_earth(level: u32) {
     };
     let forest = Cover { wood: 1.0, herb: 0.0, moss: 0.0, mats: 0.0, ..s.cover[0] };
     let cleared = under(Cover { wood: 0.0, herb: 1.0, ..forest }) - under(forest);
+    let sea_where = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
+    let shoal = sea_where(&|i| s.sea_level - s.z[i] < 0.01) / sea_where(&|_| true);
     let checks = [
         ("steepest climb of a river, m (0)", rise, 0.0, 3.0),
         // Mountains cover a quarter of the land (from memory).
@@ -509,6 +511,8 @@ fn ends_near_earth(level: u32) {
         ("water in soil, km3 (16,500)", s.soil_water as f32, 6000.0, 35000.0),
         ("continent under lakes (0.02)", mean(|k| k.lakes), 0.0, 0.05),
         ("continent under sea (0.3)", mean(|k| k.flooded), 0.08, 0.45),
+        // Land that the sea had flooded once stayed as shallow for good: 0.039 and 0.056 at the end of two planets.
+        ("sea less than 10 m deep, share of the sea (roughly 0.01)", shoal, 0.0, 0.02),
         ("continent under inland sea (< 0.01)", part(&|i| s.sea[i] && s.shelter[i] > 0.65), 0.0, 0.03),
     ];
     checks.iter().for_each(|c| println!("{:>8.3}  {} [{} to {}]", c.1, c.0, c.2, c.3));

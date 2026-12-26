@@ -686,7 +686,30 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** a law for how deep light gets, fitted to real lakes of known depth. Turquoise only over warm shallows beside the deep ocean.
 - **Second look:** the user asked whether that was the sharpest copy of NASA's picture. It was not: 7 km a pixel, and the original has 500 m. The small one had blurred olive, blue and milky lakes into the same dull green, so the law was fitted again, to 40 lakes instead of 5.
 - **Not done:** white rims around salt lakes. They catch the eye around the Aral Sea, but measured around whole lakes there are none.
-- **Found on the way:** 5.6% of the simulated sea is less than 10 m deep, most of it filled to the brim by rivers. That is far too much, and not solved yet, see the [roadmap](ROADMAP.md).
+- **Found on the way:** 5.6% of the simulated sea is less than 10 m deep, most of it filled to the brim by rivers. That is far too much, see the next entry.
 - **Caught before it was drawn:** a rule that coral grows where the water is shallow and deep. Both were asked of the same spot, so there would have been no coral at all.
 - **Third look:** the open ocean had the same blue nearly everywhere and ended in a straight dark green line where the shelf began. The Blue Marble could not show that: its deep ocean is painted in one flat colour. Daily pictures and maps of algae could.
 - **Test:** `lakes_have_the_colours_of_real_ones`, `seas_are_green_where_the_real_ones_are`
+
+### Bays as large as continents, and green all over
+- **Seen:** by the user: pale green shallows look right in a bay, but here they filled seas between two continents.
+- **First explanation, wrong:** rivers fill the seas to the brim. A rule did say that waves keep shelves 180 m deep near the open ocean and not at all far from it. So waves were worked out from the simulated wind and the open water it crosses, and
+  from them how deep they stir up mud. It was the better rule, and changed nothing: on two planets, over 500 Myr, 1.4 and 1.9% of the sea was less than 10 m deep, before it 1.3 and 1.8%.
+- **What gave it away:** by the new rule no mud settles in less than 40 m of water, away from large rivers. Yet 8 to 10% of the sea was shallower than 50 m. That ground had not settled there. It was land that the sea had flooded.
+- **Cause:** storms kept new mud from settling on such ground, but left the ground itself alone. So it stayed a few metres deep for good.
+- **Fix:** storms also stir up loose ground that lies too shallow for them. It joins the mud of the rivers and settles where the water is deeper.
+- **The fix drowned a planet:** two planets came out well, and the third lost its land: 65% of its continents were flooded, 23% before. Three things were wrong. Waves only met the mud at the mouths of rivers, though it drifts along the shelf. A slip
+  in the formula let a river build land only once it brought eleven times as much mud as the waves carry off. And the strength of waves against coasts had been tuned while flooded land silted up again at once.
+- **Now:** on five planets 29% of the continents are flooded at the end (Earth: 30%), and 0.4% of the sea is less than 10 m deep, before that 4%.
+- **Test:** `storms_deepen_land_that_the_sea_has_flooded`, `real_seas_are_as_deep_as_their_storms_stir`, `enclosed_seas_stay_open_except_where_much_mud_comes`
+- **Lesson:** compare whole histories, and several of them, before writing down a cause or a success. The first explanation was plausible, its tests all passed, and two planets out of three agreed with the first fix. A number that was tuned
+  has to be tuned again when the rule beside it changes.
+
+### Oxygen without end
+- **Seen:** by the test that compares a whole history with the Earth, after seas had stopped silting up: 3.5 times today's oxygen. The 32 other quantities were fine.
+- **Cause:** older than the new seas, which only uncovered it. Oxygen is used up when erosion brings old remains of life to light and they burn, and it is left over when new remains are buried. Rivers now
+  brought half the mud, so half as much burnt. But burial at sea did not ask for mud at all and went on as before. Fires on land hold oxygen back only up to a point.
+- **Fix:** remains last at sea as a coat on grains of mud, so half the mud buries half as much.
+- **First fix, too weak:** burial went with the square root of the mud, as measured in rivers. Over 1.5 billion years all looked well. Over 3 billion, oxygen still ran away when life in the sea was a little richer.
+- **Test:** `less_mud_does_not_let_oxygen_run_away`
+- **Lesson:** when two flows balance, whatever drives one has to drive the other, unless there is a reason why not. And wait until a balance has settled before calling it stable.

@@ -307,6 +307,40 @@ pub(super) mod tests {
         eprintln!("{n} seas: likeness {:.2}, off by {off:.2}", ab / (aa * bb).sqrt());
         assert!(n > 24.0 && ab / (aa * bb).sqrt() > 0.75 && off < 0.3, "likeness {:.2}, off by {off:.2}, {n} seas", ab / (aa * bb).sqrt());
     }
+    /// Shallow seas are about as deep as storms stir up their mud: south, north, west and east, and the mean depth in m (Wikipedia, and the Statistical Yearbook
+    /// of China for the seas beside it). Carpentaria and Arafura have the middle of the range that is given for most of them.
+    #[test]
+    fn real_seas_are_as_deep_as_their_storms_stir() {
+        let (s, _) = settled(5);
+        let [a, b] = &s.seasons;
+        let f = real_land(7);
+        let g = &f.grid;
+        let seas = [
+            ("North Sea", 52, 60, -2, 8, 95.0), ("Baltic", 54, 66, 13, 30, 55.0), ("Hudson Bay", 52, 63, -95, -78, 100.0), ("Persian Gulf", 24, 30, 48, 56, 50.0),
+            ("Yellow Sea", 33, 39, 120, 126, 44.0), ("Gulf of Thailand", 7, 13, 100, 105, 58.0), ("Java Sea", -7, -3, 107, 116, 46.0), ("Carpentaria", -17, -11, 136, 141, 60.0),
+            ("Arafura", -11, -8, 132, 140, 65.0), ("Bohai", 37, 41, 117, 121, 18.0),
+        ];
+        let inside: Vec<Option<usize>> = (0..g.n).map(|i| {
+            let (lat, lon) = g.pos[i].lat_lon();
+            seas.iter().position(|x| lat >= x.1 as f32 && lat <= x.2 as f32 && lon >= x.3 as f32 && lon <= x.4 as f32).filter(|_| !f.land(i))
+        }).collect();
+        let sea: Vec<bool> = (0..g.n).map(|i| !f.land(i)).collect();
+        let wind = |i: usize| { let j = s.g.nearest(g.pos[i]) as usize; a.air.gust(j).hypot(b.air.gust(j)) * 0.5f32.sqrt() };
+        let w = waves::storms(g, &sea, |i| if inside[i].is_some() { 0.06 } else { 3.0 }, wind, |i| inside[i].is_some());
+        let mut off = vec![];
+        for (k, x) in seas.iter().enumerate() {
+            let on: Vec<usize> = (0..g.n).filter(|&i| inside[i] == Some(k)).collect();
+            let mean = |f: &dyn Fn(usize) -> f32| on.iter().map(|&i| f(i)).sum::<f32>() / on.len() as f32;
+            let deep = 1000.0 * mean(&|i| w[i].reach());
+            eprintln!("{:17} {:3} cells, wind {:4.1} m/s, power {:.2}: {deep:3.0} m, really {:3.0}", x.0, on.len(), mean(&wind), mean(&|i| w[i].power()), x.5);
+            // The Yellow River fills the Bohai.
+            if x.0 != "Bohai" { off.push((deep / x.5).ln()); }
+        }
+        let n = off.len() as f32;
+        let (bias, rms) = (off.iter().sum::<f32>() / n, (off.iter().map(|x| x * x).sum::<f32>() / n).sqrt());
+        eprintln!("{:.2} times as deep as they are, off by a factor of {:.2}", bias.exp(), rms.exp());
+        assert!(rms.exp() < 1.45, "off by a factor of {:.2}", rms.exp());
+    }
     /// The satellite view had one colour for each biome, with a sharp border around it and hardly any variety inside.
     #[test]
     fn ground_changes_colour_as_gradually_and_as_much_as_on_the_real_earth() {

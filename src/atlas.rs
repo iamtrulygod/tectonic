@@ -1659,24 +1659,30 @@ mod tests {
     /// Of all that is painted, nothing may follow the grid.
     #[test]
     fn borders_of_cells_do_not_show() {
-        let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
-        while s.t < -50.0 {
-            s.step();
-        }
-        let f = Frame::of(&s);
-        let a = Atlas::new(&f, 512, 3);
-        let (c, cell) = (a.cube, |i: usize| f.grid.nearest(f.under(a.cube.dir(i))));
-        let light = |i: usize| (a.water[i] == Water::Land && a.snow[i] < 25 && a.coast[i] > 60.0).then(|| a.color[i][..3].iter().map(|&x| x as f32).sum::<f32>() / 3.0);
         let mut step = [(0.0, 0.0); 2];
-        for i in 0..c.len() {
-            if let (Some(x), Some(y)) = (light(i), light(c.step(i, 1, 0))) {
-                let k = &mut step[(cell(i) != cell(c.step(i, 1, 0))) as usize];
-                (k.0, k.1) = (k.0 + (x - y).powi(2), k.1 + 1.0);
+        for seed in 1..=6 {
+            let mut s = Sim::new(Params { level: 4, seed, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
+            while s.t < -50.0 {
+                s.step();
             }
+            let f = Frame::of(&s);
+            let a = Atlas::new(&f, 512, 3);
+            let (c, cell) = (a.cube, |i: usize| f.grid.nearest(f.under(a.cube.dir(i))));
+            let light = |i: usize| (a.water[i] == Water::Land && a.snow[i] < 25 && a.coast[i] > 60.0).then(|| a.color[i][..3].iter().map(|&x| x as f32).sum::<f32>() / 3.0);
+            let mut one = [(0.0, 0.0); 2];
+            for (i, j) in (0..c.len()).flat_map(|i| [(i, c.step(i, 1, 0)), (i, c.step(i, 0, 1))]) {
+                if let (Some(x), Some(y)) = (light(i), light(j)) {
+                    let k = &mut one[(cell(i) != cell(j)) as usize];
+                    (k.0, k.1) = (k.0 + (x - y).powi(2), k.1 + 1.0);
+                }
+            }
+            (0..2).for_each(|k| step[k] = (step[k].0 + one[k].0, step[k].1 + one[k].1));
+            let [inside, across] = one.map(|k: (f32, f32)| (k.0 / k.1).sqrt());
+            eprintln!("planet {seed}: from pixel to pixel the brightness changes by {inside:.2} inside cells and {across:.2} from one cell to the next, {} pairs", one[1].1);
         }
         let [inside, across] = step.map(|k: (f32, f32)| (k.0 / k.1).sqrt());
-        eprintln!("from pixel to pixel the brightness changes by {inside:.2} inside cells and {across:.2} from one cell to the next");
-        assert!(step[1].1 > 300.0 && across < 1.08 * inside, "{inside:.2} inside, {across:.2} across, {} pairs", step[1].1);
+        eprintln!("all: {inside:.2} inside, {across:.2} across, {} pairs", step[1].1);
+        assert!(step[1].1 > 2000.0 && across < 1.08 * inside, "{inside:.2} inside, {across:.2} across, {} pairs", step[1].1);
     }
 
     #[test]

@@ -47,6 +47,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Lakes and coasts coloured by how deep and how clear the water is, fitted to 40 real lakes | 208 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Oceans green where algae really grow (28 seas), rivers as flooded ground instead of dark cracks, and no borders between cells | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | A slider from a photograph of the sea to a chart of its floor, with lakes as blue as the sea | 213 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Seas as deep as their waves keep them, and oxygen that follows the mud | 218 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -284,6 +285,35 @@ By the law of creep, and together with squeezing, it changed nothing beyond chan
 **The Earth's height.** Land here was compared with 800 m so far. That is measured on top of the ice sheets, while the model gives the ground below. Without Antarctica the Earth has 660 m, and a little less without Greenland. This is worked out from
 [areas by height](https://stevedutch.net/usefuldata/earthhypso5min.htm), [Antarctica's 2,194 m](https://www.guinnessworldrecords.com/world-records/78613-highest-continent) and 800 m for all land †.
 
+### Seas, old and new
+
+Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
+drifts along the shelf until it finds calmer water. Five planets (seeds 1–5, 240 km cells, the last 100 million years on 120 km cells):
+
+| | Earth | Old seas | New seas, waves as strong as before | New seas, waves half as strong against coasts |
+|---|---|---|---|---|
+| Land over the last 500 million years, % | 29 today | 31 | 25 | 29 |
+| Continents under the sea over the last 500 million years, % | 30 today | 28 | 43 | 37 |
+| Land at the end, % | 29 | – | 26 | 32 |
+| Continents under the sea at the end, % (single planets) | 30 | – | 41 | 29 (22–35) |
+| Sea less than 10 m deep at the end, % | – | 4.3 | 0.7 | 0.4 |
+| Sea less than 200 m deep at the end, % | 7 | 16.7 | 24.7 | 15.9 |
+
+Waves against coasts had been tuned while flooded land silted up again at once, so they had to be tuned again: 4.7 instead of 9.4. Loose ground now retreats by 9 cm a year and hard rock by 2 cm (real cliffs: 23 and 3).
+Seas shallower than 200 m still cover twice as much as on Earth. Rivers bring 15 Gt of mud a year (really 17.8), where they brought 18–21 before, partly because less of it is washed back and forth on coasts.
+
+Less mud showed that oxygen had no hold when erosion was weak. On planet 1 it reached 4.5 times today's. Now burial at sea takes mud as well. The table was counted before that.
+The same drivers of oxygen, recorded on the default planet, through both versions of the account:
+
+| | Earth | Burial at sea without mud | With mud |
+|---|---|---|---|
+| Oxygen first shows up, billion years ago | 2.4–2.9 | 2.22 | 2.18 |
+| It stays for good, billion years ago | over 2 | 1.86 | 1.43 |
+| Mean of the last 250 million years, today's = 1 | 1 | 1.33 | 1.25 |
+| Half of today's mud and a fifth more food for 3 billion years, today's = 1 | – | 20, the most the account allows | 1.26 |
+
+The later rise is a small step back. Less gas from the mantle would bring it forward, but leaves 2 to 4.6 times today's oxygen at the end.
+
 ## Slow tests
 
 Run by hand, because each takes from a minute to hours.
@@ -303,6 +333,7 @@ Run by hand, because each takes from a minute to hours.
 | Hot ground behind trenches, and strips that tear off there | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Ocean currents, soil water, seasonal rivers and hot ground behind trenches together | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Seas as deep as their waves keep them, and oxygen that follows the mud | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range, now with the share of the sea less than 10 m deep |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

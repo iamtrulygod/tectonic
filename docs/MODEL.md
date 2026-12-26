@@ -194,7 +194,9 @@ little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpa
 - **Oxygen and buried carbon** are one account (`carbon.rs`). Each mole of carbon that is buried before it rots leaves a mole of oxygen
   behind. Erosion brings old remains to light and burns them, and volcanic gases, which fade as the mantle cools, use up more. Flows of
   carbon follow [Daines, Mills & Lenton 2017](https://www.nature.com/articles/ncomms14379): 5 Tmol/yr buried today, half of it from land plants,
-  and 3.75 burnt, in proportion to the square root of oxygen. What is buried comes out of the CO₂. No level of oxygen is set. The share of gases
+  and 3.75 burnt, in proportion to the square root of oxygen. Remains last where mud covers them: [nine tenths of all burial at sea](https://www.whoi.edu/cms/files/090312_lecture_11_Organic_C_preservation_DM_47944.pdf)
+  is on deltas, shelves and the slopes below, as a coat on grains of mud, much the same on all of them where life is equally rich (Mayer 1994; Hedges & Keil 1995). So burial at sea goes with the
+  food that rivers bring and with their mud. What is buried comes out of the CO₂. No level of oxygen is set. The share of gases
   that comes from the mantle (0.3 Tmol/yr today) is **tuned**, within their limits, so that oxygen takes hold about when it did.
   Fires keep oxygen from climbing much past today's: they [spread far more readily between 19 and 22%](https://gsa.confex.com/gsa/2011AM/webprogram/Paper194183.html)
   (Belcher et al. 2011) and leave less to bury. How much less is assumed.
@@ -592,15 +594,26 @@ fails for deep-sea deposits, because mud crosses steep slopes and runs far over 
 
 A test sends the same mud over the same margin on grids of 480, 240 and 120 km. A wide shelf keeps 66%, 66% and 68%.
 
-Near the open ocean, waves and falls in sea level keep shelves about 180 m deep, and waves cut back
-coasts that rivers do not feed; their strength is **tuned**. No grid shows all of the shore, because bays have bays of their own. A coast gets
+**Waves keep the sea open** (`waves.rs`). Mud settles for good only below the depth that storms still stir. Off California it is stirred by water that moves at
+[0.10–0.14 m/s](https://tos.org/oceanography/assets/docs/13-3_wiberg.pdf) at the floor (Wiberg 2000). Loose ground that lies higher, such as land that the sea has flooded, is stirred up as well and settles in deeper water. Hard rock
+stays. So for each cell the model works out, one after the other:
+
+- *The way that waves have come over open water,* looking 12 ways and taking the 6 longest. It counts at most 850 km, the size of a storm, and shelves take two thirds of it for every 500 km.
+- *Their height and length* from that way and the simulated wind, by the [formulas engineers use for harbours](https://coastalengineeringmanual.tpub.com/Part-II-Chap2/Part-II-Chap20050.htm) (Coastal Engineering Manual, II-2-36 and 37).
+- *How deep they stir,* from the theory of small waves. An ocean's storms of 15 m/s reach 110 m, those of a sea 500 km across about 50 m.
+
+On the map of the Earth, with its simulated winds, nine shallow seas come out as deep as they are within a factor of 1.33, from the Baltic to the Java Sea. One number is fitted for that: storms blow 1.3 times as fast as the wind that
+makes water evaporate. The Bohai is shallower than its waves would keep it, because the Yellow River fills it. That is in the model, too: where a river brings much more mud than the waves carry off, 50 Mt a year on an ocean's coast (assumed) and
+less in a small sea, it builds land. Mud counts where it ends up after drifting along the shelf, not only at the river's mouth. Shells need as much water above them as mud does, so the model has no reefs that grow up to the surface. Left out, too: tides, and the falls of the sea in ice ages, when rivers cut into the dry shelf.
+
+Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 30% of the Earth's continents that lie under the sea (29% on five planets). No grid shows all of the shore, because bays have bays of their own. A coast gets
 longer by the power D − 1 of how much finer one looks, with D from 1.02 for South Africa to 1.25 for the west of Britain
 ([Mandelbrot 1967](https://gsp.humboldt.edu/olm_2021/Courses/GSP_510/Articles/Mandelbrot1967.pdf)). So every grid looks at the open sea from the same 240 km away, and the shore hidden below that is added
 with D = 1.25, down to bends of 100 m (assumed: about the length of an ocean wave). That makes 7 km of real shore for every km found. If the rock face is 50 m high (assumed), loose ground
-retreats by 19 cm a year and hard rock by 4. Real cliffs retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
+retreats by 9 cm a year and hard rock by 2, about half as fast as real cliffs, which retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
 that is 1.4 and 1.9 times as long on the 120 and 60 km grids as on the 240 km grid, waves take 0.98 and 0.96 times as much. Waves lose two thirds of their force for every 500 km of
 shelf they cross (**tuned** so that about a quarter of the continents lies under the sea), so a coast behind a wide shelf stops retreating. For the same reason shelves get shallower
-towards the coast, and rivers can fill seas deep inside a continent. Eroded mountains rebound.
+towards the coast. Eroded mountains rebound.
 
 ## Canyons, fjords, deltas and swamps
 
@@ -634,7 +647,7 @@ stand, 3 °C colder at the equator and 12 °C at the poles; the last one was [6 
 where there is no ice now, as in Norway.
 
 **Deltas.** Each river builds a half-disc on the sloping sea floor at its mouth during 7,000 years of still sea (†), the time since the last ice age ended. Its area
-grows with (mud ÷ slope)^⅔, and waves carry part of the mud off, two of the [controls found by Caldwell et al. 2019](https://esurf.copernicus.org/articles/7/773/2019/).
+grows with (mud ÷ slope)^⅔, and waves carry part of the mud off in proportion to their power, two of the [controls found by Caldwell et al. 2019](https://esurf.copernicus.org/articles/7/773/2019/).
 How much mud stays is **tuned** to the [0.85 million km²](https://www.nature.com/articles/s41467-020-18531-4) that all deltas cover today. Single deltas come out within a factor of four to seven.
 
 **Swamps** form where flat ground gets more rain than it can drain, a one-cell version of TOPMODEL, which

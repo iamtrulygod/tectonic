@@ -101,9 +101,7 @@ their terms do not fit the Apache licence of this one.
 - [worldgen](https://github.com/vnovak404/worldgen) (MIT): rivers traced on a map eight times finer than the land under them.
 - [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
   and in goSPL for mud and sand at sea.
-- **Seas that rivers fill to the brim.** Of the simulated sea, 20% is shallower than 200 m, 5.6% shallower than 10 m, and most of that is filled right up to the surface (one planet, on 240 km cells). On Earth
-  all shelves together are about 7% of the sea (†) and [60 m deep on average](https://education.nationalgeographic.org/resource/continental-shelf/). Far from the open ocean the model lets mud settle up to the
-  surface, because no waves reach there (`free` in `surface.rs`). Real shelf seas have tides, and in each ice age the sea falls and rivers carry the mud across to the shelf's edge. To find out: which of these matters, and what it does to the area of land.
+- **Seas and ice ages.** In each ice age the sea falls by some 120 m, and rivers carry their mud across the dry shelf to its edge. The model only knows today's stand (`waves.rs`), and no tides. To find out: how much deeper shelves would be, and what it does to the area of land.
 
 ## Later: a better satellite view
 

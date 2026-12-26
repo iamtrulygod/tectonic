@@ -22,7 +22,7 @@ pub(super) const SHELF: f32 = 0.4;
 pub(super) const SHOAL: f32 = 0.44;
 
 /// Pass each shelf cell's load to its shelf neighbours until it has spread `ALONG` km, on any grid.
-fn along_shelf(g: &Grid, shelf: &[bool], load: &mut Vec<f64>) {
+pub(super) fn along_shelf(g: &Grid, shelf: &[bool], load: &mut Vec<f64>) {
     let rounds = (ALONG * ALONG / (0.45 * g.dx * g.dx)).ceil();
     // Six neighbours taking a share c each spread a load by sqrt(3 c) cells.
     let c = (ALONG * ALONG / (3.0 * rounds * g.dx * g.dx)) as f64;
