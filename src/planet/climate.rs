@@ -379,8 +379,9 @@ impl Sim {
         let land: Vec<f32> = under.iter().map(|u| u.land).collect();
         let [a, b] = &self.seasons;
         let push: Vec<V3> = (0..self.cg.n).map(|i| if self.steps == 0 { currents::stress(year.wind(self.cg.pos[i]), 10.0) } else { (a.push[i] + b.push[i]) * 0.5 }).collect();
+        let wall = currents::walls(&g, |i| z[i] - sl);
         let heat::Warmth { mean, sea, .. } = &mut self.air;
-        sea.follow(&self.cg, &self.edges, &push, mean, &land, year.spin);
+        sea.follow(&self.cg, &self.edges, &push, mean, &land, &wall, year.spin);
         self.air.settle(&self.cg, &self.edges, &year, &under, c.solar, c.forcing, c.inner, if self.steps == 0 { 80 } else { 10 });
         let (mean, band) = self.air.bands::<NB>(&self.cg);
         (c.gmst, c.band) = (mean, band.to_vec());

@@ -11,7 +11,7 @@ use super::*;
 /// 1 m/s in km/yr.
 const MS: f32 = 31557.0;
 /// How far storms carry air before it mixes, km: about their own size. Fitted with `MIX` (heat.rs) to the Earth's temperatures by latitude.
-const STIR: f32 = 850.0;
+pub(super) const STIR: f32 = 850.0;
 /// Mixing by storms, m^2/s, where warmth changes by `slope` C/km. Storms feed on that contrast: they grow at 0.31 g / (N T) times the slope
 /// (Eady 1949), about once a day and a half at 50 degrees, and mix as far as they reach. They are N H / f wide, some 1000 km halfway to the poles and more
 /// where the spin is felt less, and cannot feed on contrasts that are no wider than themselves. `y` is the sine of latitude.
@@ -110,6 +110,10 @@ pub struct Air {
 }
 crate::fields!(Air { wind, into, out, wring, gust });
 impl Air {
+    /// Speed of the wind with its gusts, m/s.
+    pub(super) fn gust(&self, i: usize) -> f32 {
+        self.gust.get(i).copied().unwrap_or(GUSTS)
+    }
     /// `storms` is how strongly they mix, m^2/s. `extra` is added to the wind of the belts, m/s, with the part of it that air returning above undoes. `top` is the height of ground
     /// and ice above the sea, km.
     pub fn new(g: &Grid, belts: &Belts, top: &[f32], storms: &[f32], extra: impl Fn(usize) -> (V3, V3) + Sync) -> Air {

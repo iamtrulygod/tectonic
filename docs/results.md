@@ -44,8 +44,18 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Groundwater drains in weeks: rivers get 80% of their water in the wetter half of the year instead of 71%, really 78% (46 rivers) | 205 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | All of the above together | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Deserts without marbled bands, with dunes and dark rock where the simulation has sand and bare rock | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Lakes and coasts coloured by how deep and how clear the water is, fitted to 40 real lakes | 208 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Oceans green where algae really grow (28 seas), rivers as flooded ground instead of dark cracks, and no borders between cells | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| A slider from a photograph of the sea to a chart of its floor, with lakes as blue as the sea | 213 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Seas as deep as their waves keep them, and oxygen that follows the mud | 218 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Polar ice that no longer jumps: open rings of sea cut off a pole little by little, and all water that sinks wells up again | 219 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Twice as fast, and the same planets ([figures](#speed)) | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| All of the above together: the faster program with the new seas and the calmer ice | 223 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Faults hold with a force, not a drag ([figures](#plates-through-time)) | 214 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| All of the above together, with the waves tuned once more, and two tests of drawing that look at many planets instead of one | 227 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+
+The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
+1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
 
 Since ground colours follow climate, working out the pictures of a planet takes 13% more processor time (51.2 s against 45.2 s for the whole drawing test). The 28% in the message of that commit was measured while other programs ran.
 
@@ -76,6 +86,8 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Hot ground behind trenches, and strips that tear off there | 13.6 | 381 | 7 | 31 | 1.07 | 0.77 | 12 | 30 | 67 | 64 |
 | Twice as fast, and the same planets (with all changes to climate, soil and rivers since) | 13.6 | 421 | 8 | 31 | 1.00 | 0.80 | 16 | 32 | 71 | 55 |
 | Faults hold with a force, not a drag | 13.9 | 446 | 8 | 30 | 0.97 | 0.78 | 13 | 32 | 73 | 56 |
+| The faster program with the new seas and the calmer ice, faults as before | 13.9 | 494 | 8 | 33 | 1.12 | 0.74 | 15 | 28 | 48 | 51 |
+| All together: faults that hold with a force, new seas, calmer ice, and waves tuned again | 12.9 | 427 | 10 | 33 | 0.98 | 0.84 | 19 | 28 | 53 | 56 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -253,8 +265,23 @@ also shortens trenches, but Africa and Eurasia pass each other hardly faster tha
   Now the crust ends at 0.96 to 0.99 of the Earth's, 32% of the continents are flooded, and volcanoes above trenches make 4.5 km³ a year, as measured.
 
 **What it costs in time.** A step takes as long as before (70 ms on 240 km cells, single thread, and 96 on 120 km cells with four). Faster plates take shorter steps, 15% more of them over a whole history.
+Together with the new seas a whole history takes no longer than with the new seas alone (882 s against 919 on 240 km cells, side by side on a busy computer).
 
 **Still off:** trenches are too long by a third, and plates with few trenches are too slow. Slabs pull through a stiff plate here without stretching it, and all trenches hold alike, though mud may [grease some](https://earthref.org/ERR/95028).
+
+**Together with the [new seas](#seas-old-and-new).** Both changes had been tuned against flooded continents, each without the other: waves had been halved, and volcanoes made less crust. Together that was too much, and too little ground was flooded. So the waves were tuned once more.
+Four whole planets each, the last 250 million years:
+
+| | Earth | New seas alone | With the new faults, waves 4.7 | Waves 7.0, as built | Waves 9.4 |
+|---|---|---|---|---|---|
+| Continents under the sea, % (single planets) | 31 | 30 (15–40) | 19 (14–26) | 24 (14–36) | 51 (34–67) |
+| Land, % | 29 | 33 | 36 | 33 | 23 |
+| Continental crust, the Earth's = 1 | 1 | 1.12 | 1.02 | 0.98 | 1.04 |
+| Ground worn off, m per million years | 50 | 48 | 44 | 53 | 81 |
+| Mud to the sea, Gt a year | 17.8 | 15.5 | 15.8 | 17.0 | 17.1 |
+| Loose cliffs retreat by, cm a year | 23 | 9 | 9 | 14 | 19 |
+
+Stronger waves than 7.0 are nearer to real cliffs, but at 9.4 two planets lost most of their land.
 
 **[PLATO](https://github.com/thomas-schouten/plato)**, which works out the forces behind the real plates, was read as well (its [paper](https://par.nsf.gov/servlets/purl/10438988), no code). It finds that a fifth to a quarter of a slab's weight reaches its plate
 (here 6 of 33 TN/m, 18%), and that bending changes the sum of forces by less than a tenth, which fits leaving it out.
@@ -370,6 +397,35 @@ and decides whether they last. What hangs on a number that nobody knows that wel
 
 The first version of the trial, which took the rock back from the ground behind the coast and lowered it by hundreds of metres at once, is on the branch `coasts-move-out`, the one measured here on `new-ground`. Neither is on GitHub. Together with squeezing it takes 7% longer a step.
 
+### Seas, old and new
+
+Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
+drifts along the shelf until it finds calmer water. Five planets (seeds 1–5, 240 km cells, the last 100 million years on 120 km cells):
+
+| | Earth | Old seas | New seas, waves as strong as before | New seas, waves half as strong against coasts |
+|---|---|---|---|---|
+| Land over the last 500 million years, % | 29 today | 31 | 25 | 29 |
+| Continents under the sea over the last 500 million years, % | 30 today | 28 | 43 | 37 |
+| Land at the end, % | 29 | – | 26 | 32 |
+| Continents under the sea at the end, % (single planets) | 30 | – | 41 | 29 (22–35) |
+| Sea less than 10 m deep at the end, % | – | 4.3 | 0.7 | 0.4 |
+| Sea less than 200 m deep at the end, % | 7 | 16.7 | 24.7 | 15.9 |
+
+Waves against coasts had been tuned while flooded land silted up again at once, so they had to be tuned again: 4.7 instead of 9.4. Loose ground now retreats by 9 cm a year and hard rock by 2 cm (real cliffs: 23 and 3).
+Seas shallower than 200 m still cover twice as much as on Earth. Rivers bring 15 Gt of mud a year (really 17.8), where they brought 18–21 before, partly because less of it is washed back and forth on coasts.
+
+Less mud showed that oxygen had no hold when erosion was weak. On planet 1 it reached 4.5 times today's. Now burial at sea takes mud as well. The table was counted before that.
+The same drivers of oxygen, recorded on the default planet, through both versions of the account:
+
+| | Earth | Burial at sea without mud | With mud |
+|---|---|---|---|
+| Oxygen first shows up, billion years ago | 2.4–2.9 | 2.22 | 2.18 |
+| It stays for good, billion years ago | over 2 | 1.86 | 1.43 |
+| Mean of the last 250 million years, today's = 1 | 1 | 1.33 | 1.25 |
+| Half of today's mud and a fifth more food for 3 billion years, today's = 1 | – | 20, the most the account allows | 1.26 |
+
+The later rise is a small step back. Less gas from the mantle would bring it forward, but leaves 2 to 4.6 times today's oxygen at the end.
+
 ## Speed
 
 How long one step takes, in thousandths of a second, on a four-core processor from 2012 (i5-3570), from the planet of seed 1. The cells were halved for the finer grids.
@@ -382,6 +438,9 @@ How long one step takes, in thousandths of a second, on a four-core processor fr
 
 A whole history on the default grid takes 12 minutes with its finish, which is two of them. The old program would have needed about 26, going by its time per step and the 6,231 steps.
 Built with `--profile fast`, as the downloads are, the program saves another 7%. The 12 minutes are with that, the table is without.
+
+The table is from before the [seas took the depth their waves keep](#seas-old-and-new). Finding out how much open water lies before every shelf cell costs a third more time per step on
+120 km cells: 747 instead of 559 thousandths of a second on one core, side by side on a busy computer. This can still be made faster.
 
 **These are the same planets.** After every change, planets on 240 and 120 km cells were compared bit by bit with those of the old program, on one core and on three. On 60 km cells this was done for the last versions, on one core and on four.
 At the end four whole histories on 240 km cells were grown again. All that the program prints about them, 45 lines each, is the same as before, to the last printed digit.
@@ -414,9 +473,13 @@ Run by hand, because each takes from a minute to hours.
 | Hot ground behind trenches, and strips that tear off there | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Ocean currents, soil water, seasonal rivers and hot ground behind trenches together | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Seas as deep as their waves keep them, and oxygen that follows the mud | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range, now with the share of the sea less than 10 m deep |
+| Polar ice that no longer jumps | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range |
 | Twice as fast, and the same planets | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Faults hold with a force, not a drag | Whole history on 240 km cells ends near the Earth | Pass: all 36 quantities in range, now with the length of trenches and how fast plates close there |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 36 quantities in range |
+| All of the above together, waves tuned once more | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, once the share of land with deep valleys was a mean over 250 million years, with the real 21% inside its limits. It had been 29% at the last moment, with a limit of 25% |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
@@ -433,8 +496,12 @@ The share of the map that turns from land to water, or the other way, and is bac
 |---|---|---|
 | Earlier checks, seeds 1 and 2 | 0.007 to 0.013 | – |
 | A satellite view that gets finer as one zooms in, seed 2 | 0.006 | 0.001 to 0.018 |
+| Faults hold with a force, not a drag, seed 1 | 0.020 | 0.001 to 0.101 |
+| The same with the new seas and the calmer polar ice, seed 1 | 0.021 | 0.001 to 0.067 |
 
-The most in a single frame was 0.21%, some 2.1 billion years ago. That was sea ice: thin ice looks like water to the measurement. Lakes and islands held still there.
+For seed 2 the most in a single frame was 0.21%, some 2.1 billion years ago. That was sea ice: thin ice looks like water to the measurement. Lakes and islands held still there.
+For seed 1 it was 0.80% with the new faults, when the ice around the south pole jumped, and is 0.48% since polar ice no longer does. What is left are edges of the ice at sea that move by a pixel or two, and once a northern cap that shrinks for a moment.
+Lakes and islands hold still in the two worst frames.
 
 In the satellite view and the fantasy map, 0.034% of the planet changed back from one moment to the next around 600 million years ago, nearly all of it single pixels along the shores, which glide with their plates.
 Patches of three pixels or more made up 0.001%, all of them sea and land. No lake jumped.
@@ -458,3 +525,13 @@ the coast lies within 100 m of sea level, and from half a cell to the next the h
 | Planets with a history | Land that changes | How far the coast moves, in cells | Islands that go |
 |---|---|---|---|
 | As it is | 16.7% | 0.18 | 216 of 883 |
+
+## Polar ice between stored moments
+
+Planet 1 from 4 billion years ago until today, 802 stored moments 5 million years apart. Changes of the ice at sea around one pole from each moment to the next. Which volcanoes erupt when differs between the runs.
+
+| Version | Mean change, million km² | Over 4 | Over 8 | Over 20 | One pole freezes as the other thaws (over 4 each) | Both freeze or both thaw |
+|---|---|---|---|---|---|---|
+| Old seas | 2.6 | 342 | 172 | 17 | 59 | 24 |
+| Seas as deep as their waves keep them | 1.8 | 236 | 97 | 5 | 36 | 16 |
+| Open rings of sea cut off a pole little by little | 1.05 | 112 | 29 | 0 | 1 | 22 |

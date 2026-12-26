@@ -157,6 +157,21 @@ fn beyond(frag: vec2f, r: f32) -> vec3f {
     return to_screen(rim(up, dot(normalize(vec3f(s, 0.0)), normalize(vec3f(-0.48, 0.38, 0.80)))));
 }
 
+// The sea floor by its depth in km, in the colours of NASA's Blue Marble with bathymetry (measured in ten places).
+fn charted(deep: f32) -> vec3f {
+    var at = array<f32, 6>(0.2, 1.5, 2.0, 2.6, 4.2, 5.5);
+    var shade = array<vec3f, 6>(vec3f(28.0, 70.0, 128.0), vec3f(24.0, 63.0, 119.0), vec3f(18.0, 48.0, 98.0), vec3f(10.0, 28.0, 65.0), vec3f(5.0, 14.0, 37.0), vec3f(2.0, 5.0, 20.0));
+    var c = shade[0];
+    for (var k = 1; k < 6; k++) { c = mix(c, shade[k], clamp((deep - at[k - 1]) / (at[k] - at[k - 1]), 0.0, 1.0)); }
+    return c / 255.0;
+}
+// Share of that chart in the picture. No satellite sees the floor of the deep sea: a slider goes from a photograph, 0, to a chart, 1. Where light from the
+// real floor and mud colour the water of a coast, they stay down to 10 m and fade out by 90 m, until the last tenth of the way.
+fn chart_share(deep: f32) -> f32 {
+    let hidden = smoothstep(0.01, 0.09, deep);
+    return u.back.y * mix(hidden, 1.0, smoothstep(0.9, 1.0, u.back.y));
+}
+
 fn satellite(p: Place) -> vec3f {
     let globe = u32(u.right.w) == 0u;
     let q = p.q;
@@ -173,8 +188,14 @@ fn satellite(p: Place) -> vec3f {
     let step = max(p.thin, texel) * 0.9;
     var gx = (height(normalize(q + p.lx * step), lod, p.thin) - height(normalize(q - p.lx * step), lod, p.thin)) / (2.0 * step * R);
     var gy = (height(normalize(q + p.ly * step), lod, p.thin) - height(normalize(q - p.ly * step), lod, p.thin)) / (2.0 * step * R);
-    var col = to_light(base.rgb);
     let wet = smoothstep(0.75, 0.95, base.a);
+    // Lakes shine a little less than the sea (atlas.rs), and some lie below its level.
+    let salt = smoothstep(0.985, 0.998, base.a);
+    let sea = salt * f32(h < 0.0);
+    let chart = chart_share(-h) * sea;
+    // They turn as blue as a sea of middling depth, or they would look like dark holes beside a blue ocean.
+    let lake = 0.85 * u.back.y * wet * (1.0 - salt);
+    var col = to_light(mix(mix(base.rgb, charted(-h), chart), charted(2.0), lake));
     if h > 0.0 && u.map.w > 0.0 {
         // Finer ground than the picture holds, once one is close enough to see it.
         let n = fractal(q, texel * 3.0, p.thin, 6);
@@ -183,8 +204,9 @@ fn satellite(p: Place) -> vec3f {
         gy += dot(n.xyz, p.ly) / R * rough;
         col *= 1.0 + n.w * 0.35 * (1.0 - wet);
     }
-    // Slopes are steeper than they are, as on any relief map, and those of the sea floor only shimmer through.
-    let steep = select(3.0, 13.0 * sqrt(texel / wide), h > 0.0) * u.map.z * mix(1.0, 0.15, wet * f32(h > 0.0));
+    // Slopes are steeper than they are, as on any relief map. Those of the sea floor show as far as its chart does.
+    let fine = sqrt(texel / wide);
+    let steep = u.map.z * mix(select(3.0, 13.0 * fine * mix(1.0, 0.15, wet), h > 0.0), 26.0 * fine * chart, sea);
     let nrm = normalize(q - (p.lx * gx + p.ly * gy) * steep);
     let look = select(q, u.fwd.xyz, globe);
     let sun = normalize(select(q * 0.72 + p.ly * 0.45 - p.lx * 0.55, u.fwd.xyz * 0.80 + u.up.xyz * 0.38 - u.right.xyz * 0.48, globe));

@@ -104,6 +104,7 @@ their terms do not fit the Apache licence of this one.
 - [worldgen](https://github.com/vnovak404/worldgen) (MIT): rivers traced on a map eight times finer than the land under them.
 - [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
   and in goSPL for mud and sand at sea.
+- **Seas and ice ages.** In each ice age the sea falls by some 120 m, and rivers carry their mud across the dry shelf to its edge. The model only knows today's stand (`waves.rs`), and no tides. To find out: how much deeper shelves would be, and what it does to the area of land.
 
 ## Later: a better satellite view
 
@@ -139,7 +140,7 @@ Neither is drawn here. The age of the floor and the way it spread are known, so 
 ## Later: still faster
 
 The program was measured and sped up on the processor: a step takes about half as long on the default grid, and [the planets are the same](results.md#speed) to the last bit.
-Two things are left.
+Three things are left.
 
 1. **The graphics card: not worth it for now.** A quarter of the work in a step on 120 km cells has to be done in order: water comes down from the divides before the river
    below can be reckoned, hollows fill from the lowest up, and the global winds, currents and temperatures live on only 2,562 cells. A graphics card is slow at all of these. On one core they
@@ -148,6 +149,9 @@ Two things are left.
    Cards also round differently, so the same seed would give another planet on another computer.
 2. **Climate and ground side by side.** Rivers wait for the rain of the same step. If each took what the other gave one step earlier, they could run at the same time.
    An estimated quarter of the time would go. It gives other planets, so it needs the whole set of checks against the Earth.
+3. **Do not calculate what is not used.** The satellite view and the fantasy map are always worked out together, with clouds even if they are switched off. In a timelapse of the satellite view without clouds, the clouds and the paint of
+   the fantasy map took a quarter to a half of the time for each picture (384 pixels to a side, `finish` in `atlas.rs`). Work them out when someone first looks at them. Then look for the same in the simulation: quantities that only
+   a map or a chart shows need no value at every step, only when a moment is kept.
 
 ## Later: the Moon
 

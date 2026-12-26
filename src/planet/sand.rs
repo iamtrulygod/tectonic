@@ -138,7 +138,7 @@ mod tests {
         assert!(soft > 0.02 && soft < 1.0 - QUARTZ / FRESH, "{soft:.2} of the sand is not quartz");
         s.surface();
         let rock: f64 = s.dug.iter().zip(&s.g.area).map(|(d, a)| (d.hc * a) as f64).sum::<f64>() * RHO[books::FELSIC] / RHO[books::SEDIMENT] * (1.0 - rivers::DISSOLVED);
-        let due: f64 = (0..s.g.n).map(|i| (s.dug[i].sed * s.dug[i].sand * soft * rots(s.temp[i], s.spare[i]) * s.g.area[i]) as f64).sum();
+        let due: f64 = (0..s.g.n).filter(|&i| !s.sea[i]).map(|i| (s.dug[i].sed * s.dug[i].sand * soft * rots(s.temp[i], s.spare[i]) * s.g.area[i]) as f64).sum();
         s.apply();
         let gain = (1.0 - s.soft_sand as f64) * s.sand() - quartz;
         assert!((gain / (rock * QUARTZ as f64) - 1.0).abs() < 0.05, "{:.0} km3 of quartz came from rock, there is {gain:.0} more", rock * QUARTZ as f64);

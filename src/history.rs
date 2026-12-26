@@ -677,9 +677,18 @@ mod tests {
     /// stored moment.
     #[test]
     fn the_map_shows_water_that_lasts() {
-        // The six planets of the first 24 with the most lakes: many others at this size have next to none.
-        let all: Vec<[u32; 4]> = [7, 12, 13, 19, 20, 21].into_par_iter().map(lasting_water).collect();
-        let [lakes, blinks, kept, still]: [u32; 4] = std::array::from_fn(|k| all.iter().map(|a| a[k]).sum());
+        // Many planets of this size have next to no lakes, and which ones do changes with the climate. So go on until there are enough.
+        let mut all: Vec<[u32; 4]> = vec![];
+        let sum = |all: &[[u32; 4]]| -> [u32; 4] { std::array::from_fn(|k| all.iter().map(|a| a[k]).sum()) };
+        for some in [1, 2, 8, 13, 14, 18, 3, 4, 5, 6, 7, 9, 10, 11, 12, 15, 16, 17].chunks(6) {
+            all.extend(some.par_iter().map(|&seed| lasting_water(seed)).collect::<Vec<_>>());
+            let [lakes, blinks, ..] = sum(&all);
+            if blinks > 100 && lakes > 300 {
+                break;
+            }
+        }
+        let [lakes, blinks, kept, still] = sum(&all);
+        eprintln!("{} planets: {lakes} lake cells, {kept} on the map; {blinks} blinks, {still} on the map", all.len());
         assert!(blinks > 100 && lakes > 300, "too few to tell: {blinks} blinks, {lakes} lake cells");
         assert!(4 * still < blinks, "{still} of {blinks} blinks reach the map");
         assert!((0.5..1.6).contains(&(kept as f32 / lakes as f32)), "the map shows {kept} lake cells of {lakes}");
@@ -702,7 +711,7 @@ mod tests {
     }
     /// Lake cells and blinks in 150 steps of the planet, then on its map.
     fn lasting_water(seed: u64) -> [u32; 4] {
-        let mut s = Sim::new(Params { level: 4, seed, t_start: -600.0, crust0: 1.0, water0: 0.2, impact_flux: 0.0, ..Default::default() });
+        let mut s = Sim::new(Params { level: 4, seed, t_start: -600.0, crust0: 1.0, water0: 0.14, impact_flux: 0.0, ..Default::default() });
         let g = s.g.clone();
         let (mut real, mut shown) = (vec![], vec![]);
         for k in 0..220 {

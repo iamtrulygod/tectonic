@@ -33,9 +33,12 @@ mod tsunami;
 pub mod valleys;
 #[cfg(test)]
 mod earth;
+#[cfg(test)]
+mod satellite;
 mod sand;
 mod wetlands;
 mod water;
+mod waves;
 mod winds;
 #[cfg(test)]
 mod tests;
@@ -44,6 +47,7 @@ pub use aftermath::Aftermath;
 pub use books::{Books, RHO};
 pub use climate::Climate;
 pub use shine::cloud;
+pub(crate) use currents::wells_up;
 pub use water::storms;
 pub use life::Cover;
 pub use winds::{day_length, Belts};

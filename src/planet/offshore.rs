@@ -21,8 +21,8 @@ pub(super) const SHELF: f32 = 0.4;
 /// Rise of the sea floor when 1 km of mud settles; the rest is sinking under its weight.
 pub(super) const SHOAL: f32 = 0.44;
 
-/// Pass each shelf cell's loads, of mud and of the sand in it, to its shelf neighbours until they have spread `ALONG` km, on any grid.
-fn along_shelf(g: &Grid, shelf: &[bool], loads: [&mut [f64]; 2]) {
+/// Pass each shelf cell's loads, such as mud and the sand in it, to its shelf neighbours until they have spread `ALONG` km, on any grid.
+pub(super) fn along_shelf<const N: usize>(g: &Grid, shelf: &[bool], loads: [&mut [f64]; N]) {
     let rounds = (ALONG * ALONG / (0.45 * g.dx * g.dx)).ceil();
     // Six neighbours taking a share c each spread a load by sqrt(3 c) cells.
     let c = (ALONG * ALONG / (3.0 * rounds * g.dx * g.dx)) as f64;
@@ -38,21 +38,21 @@ fn along_shelf(g: &Grid, shelf: &[bool], loads: [&mut [f64]; 2]) {
         }
         (t, n)
     }).collect();
-    let mut now: Vec<[f64; 2]> = cells.iter().map(|&i| [loads[0][i as usize], loads[1][i as usize]]).collect();
+    let mut now: Vec<[f64; N]> = cells.iter().map(|&i| std::array::from_fn(|n| loads[n][i as usize])).collect();
     let mut deep = now.clone();
     for _ in 0..rounds as usize {
         // Load per area.
         deep.par_iter_mut().with_min_len(4096).zip(&now).zip(&cells).for_each(|((d, x), &i)| *d = x.map(|x| x / g.area[i as usize] as f64));
         now.par_iter_mut().with_min_len(1024).zip(&deep).zip(&ties).for_each(|((x, here), (t, n))| {
-            let gain = t[..*n].iter().fold([0.0; 2], |s, &(j, a)| {
+            let gain = t[..*n].iter().fold([0.0; N], |s, &(j, a)| {
                 let there = &deep[j as usize];
-                [s[0] + (there[0] - here[0]) * a, s[1] + (there[1] - here[1]) * a]
+                std::array::from_fn(|n| s[n] + (there[n] - here[n]) * a)
             });
-            *x = [x[0] + c * gain[0], x[1] + c * gain[1]];
+            *x = std::array::from_fn(|n| x[n] + c * gain[n]);
         });
     }
-    for (&i, x) in cells.iter().zip(&now) {
-        (loads[0][i as usize], loads[1][i as usize]) = (x[0], x[1]);
+    for (n, load) in loads.into_iter().enumerate() {
+        cells.iter().zip(&now).for_each(|(&i, x)| load[i as usize] = x[n]);
     }
 }
 
@@ -72,7 +72,7 @@ pub(super) struct Settled {
 }
 /// The sea floor as mud meets it.
 pub(super) struct Floor {
-    shelf: Vec<bool>,
+    pub shelf: Vec<bool>,
     /// The level mud has to reach to leave a cell, and the cells in the order in which a flood from the deepest points reaches them.
     fill: Vec<f32>,
     order: Vec<u32>,

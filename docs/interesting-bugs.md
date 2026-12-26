@@ -670,6 +670,69 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `rock_sand_and_mud_have_their_own_colours`
 - **Lesson:** a share says nothing without the whole.
 
+### Rivers like cracks in dry mud
+- **Seen:** while comparing with the Blue Marble at 500 m a pixel: a net of thin dark lines over all green country.
+- **Cause, first guess:** rivers were painted as dark water about ten times as wide as they are. From space one hardly sees the water. One sees the flooded ground beside it, which is paler than a forest and greener than a desert. So flooded ground got one green in all
+  climates, as wide as measured along the Nile, Volga, Mississippi and Amazon. That was right, but the lines stayed.
+- **Cause, found:** every brook made its whole pixel, 12 km wide, the wettest ground around, and wet ground is greener. Now it counts for the share of the pixel that it floods.
+- **Found beside it:** pale curls like worms along steep slopes, for the same reason, and patches with straight, sharp borders. Wetness was ranked within each cell of the grid, so the ranks jumped where one cell met the next. Now they pass over gradually.
+- **Also:** a dashed pink line beside a river's mouth, on the line between two cells at sea. The only land cell around had a share of exactly 0 there, and the mean over nothing was given as 0: no rain, no warmth, no plants. That mean is now an `Option`, so nobody can forget the case again.
+- **Test:** `borders_of_cells_do_not_show`, `a_cell_without_a_share_has_no_say`
+- **Measured wrong on the way:** the ground seemed half as varied as the real one over 5 km. But the picture that was measured had pixels 12 km wide, and three of the real places had a piece of sea in them. Measured alike, the ground was at most a quarter too even.
+
+### Seas like swimming pools
+- **Seen:** by the user: lakes looked flat, and the coast as if cut out with scissors. Lakes had one blue from shore to shore, and shelf seas were turquoise, often brighter than the land beside them.
+- **Cause:** the colours of the sea came from a version of NASA's picture into which the depth of the sea floor is painted. In the one without it, seas 40 m deep are as dark as the ocean.
+- **Fix:** a law for how deep light gets, fitted to real lakes of known depth. Turquoise only over warm shallows beside the deep ocean.
+- **Second look:** the user asked whether that was the sharpest copy of NASA's picture. It was not: 7 km a pixel, and the original has 500 m. The small one had blurred olive, blue and milky lakes into the same dull green, so the law was fitted again, to 40 lakes instead of 5.
+- **Not done:** white rims around salt lakes. They catch the eye around the Aral Sea, but measured around whole lakes there are none.
+- **Found on the way:** 5.6% of the simulated sea is less than 10 m deep, most of it filled to the brim by rivers. That is far too much, see the next entry.
+- **Caught before it was drawn:** a rule that coral grows where the water is shallow and deep. Both were asked of the same spot, so there would have been no coral at all.
+- **Third look:** the open ocean had the same blue nearly everywhere and ended in a straight dark green line where the shelf began. The Blue Marble could not show that: its deep ocean is painted in one flat colour. Daily pictures and maps of algae could.
+- **Test:** `lakes_have_the_colours_of_real_ones`, `seas_are_green_where_the_real_ones_are`
+
+### Bays as large as continents, and green all over
+- **Seen:** by the user: pale green shallows look right in a bay, but here they filled seas between two continents.
+- **First explanation, wrong:** rivers fill the seas to the brim. A rule did say that waves keep shelves 180 m deep near the open ocean and not at all far from it. So waves were worked out from the simulated wind and the open water it crosses, and
+  from them how deep they stir up mud. It was the better rule, and changed nothing: on two planets, over 500 Myr, 1.4 and 1.9% of the sea was less than 10 m deep, before it 1.3 and 1.8%.
+- **What gave it away:** by the new rule no mud settles in less than 40 m of water, away from large rivers. Yet 8 to 10% of the sea was shallower than 50 m. That ground had not settled there. It was land that the sea had flooded.
+- **Cause:** storms kept new mud from settling on such ground, but left the ground itself alone. So it stayed a few metres deep for good.
+- **Fix:** storms also stir up loose ground that lies too shallow for them. It joins the mud of the rivers and settles where the water is deeper.
+- **The fix drowned a planet:** two planets came out well, and the third lost its land: 65% of its continents were flooded, 23% before. Three things were wrong. Waves only met the mud at the mouths of rivers, though it drifts along the shelf. A slip
+  in the formula let a river build land only once it brought eleven times as much mud as the waves carry off. And the strength of waves against coasts had been tuned while flooded land silted up again at once.
+- **Now:** on five planets 29% of the continents are flooded at the end (Earth: 30%), and 0.4% of the sea is less than 10 m deep, before that 4%.
+- **Test:** `storms_deepen_land_that_the_sea_has_flooded`, `real_seas_are_as_deep_as_their_storms_stir`, `enclosed_seas_stay_open_except_where_much_mud_comes`
+- **Lesson:** compare whole histories, and several of them, before writing down a cause or a success. The first explanation was plausible, its tests all passed, and two planets out of three agreed with the first fix. A number that was tuned
+  has to be tuned again when the rule beside it changes.
+
+### Oxygen without end
+- **Seen:** by the test that compares a whole history with the Earth, after seas had stopped silting up: 3.5 times today's oxygen. The 32 other quantities were fine.
+- **Cause:** older than the new seas, which only uncovered it. Oxygen is used up when erosion brings old remains of life to light and they burn, and it is left over when new remains are buried. Rivers now
+  brought half the mud, so half as much burnt. But burial at sea did not ask for mud at all and went on as before. Fires on land hold oxygen back only up to a point.
+- **Fix:** remains last at sea as a coat on grains of mud, so half the mud buries half as much.
+- **First fix, too weak:** burial went with the square root of the mud, as measured in rivers. Over 1.5 billion years all looked well. Over 3 billion, oxygen still ran away when life in the sea was a little richer.
+- **Test:** `less_mud_does_not_let_oxygen_run_away`
+- **Lesson:** when two flows balance, whatever drives one has to drive the other, unless there is a reason why not. And wait until a balance has settled before calling it stable.
+
+### Ice that jumped from pole to pole
+- **Seen:** in a timelapse. Ice caps of 20 to 50 million km² came and went within 5 million years, while the planet's warmth and CO₂ hardly changed. Often one pole froze as the other thawed.
+- **Cause:** the rule that warm water does not cross a sea that is open all the way round the planet (see "Antarctica bathed in warm water"). It was a matter of yes or no for each strip of 2 degrees. When a cape drifted into the last open strip,
+  the warmth of a whole ocean reached the pole in one step.
+- **Fix:** for each degree of latitude, how high the ground stands there says how much water gets past, and eddies carry a little across open rings. In the two stretches of history looked at, one ice cap changed by up to 39 million km² in a step before, and by up to 6 now.
+  Over the whole history of planet 1 an ice cap changed by more than 20 million km² between stored moments 5 times before and never now, and one pole froze as the other thawed 36 times before and once now.
+- **Two wrong guesses first:** missing seasons (a simple planet's ice grew and shrank smoothly without them), and the sinking water that overshoots from pole to pole (on a planet that did not change, the ice stood still). Both sounded right. A replay of two real jumps, step by step with
+  everything written down, showed the cause at once.
+- **A dip that was real:** one last dip remained in some replays. In that step a flood of lava had brought 300 ppm of CO₂.
+- **Test:** `an_open_ring_of_sea_cuts_off_the_pole`, `walls_stand_where_the_sea_is_shallow`
+- **Lesson:** look at the thing itself before testing ideas about it. And a rule that says yes or no about a whole latitude lets a single cell move an ocean.
+
+### Water that sank and never came up
+- **Seen:** by chance, when the numbers of the ice above were written down: 38.5 million m³/s sank and 34.9 came up.
+- **Cause:** the equations of the overturning were solved until each cell was nearly right. But all cells were off to the same side, and thousands of small errors made 9%.
+- **Fix:** solve them 40 times more closely. That takes 40 to 50 rounds instead of 8, too little time to measure.
+- **Test:** `no_water_crosses_a_coast_or_gets_lost` now adds up all the water.
+- **Lesson:** the error of a typical cell had been measured, and was called small. A budget has to be added up as a whole.
+
 ### Faults that held back what they should let go
 - **Seen:** when the plates were measured as geologists measure the real ones of the last 200 million years. Trenches were too long, and plates closed there at 35 mm a year instead of 55.
 - **Cause:** friction grew with speed. Real faults hold with about the same force however fast they slip. So fast plates were held back, plates without a slab crept along all the same, and even plates that move apart held on to each other.
@@ -690,3 +753,16 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **First guess, wrong:** faults that are weaker where the plate is thin. Planets froze just the same.
 - **Fix:** the warmth that weakens slabs weakens faults as much. New planets also start with their trenches at work, since their sea floor already has all ages.
 - **Lesson:** averages over the last 500 million years had all improved. Only a planet grown from the start showed the fault.
+
+### Two cures for one flood
+- **Seen:** when two changes met, each of which had passed all its tests alone. Together, too little of the continents was under the sea: 19% instead of 31.
+- **Cause:** both had been tuned against flooded continents, each without the other. In one, waves against coasts had been halved. In the other, volcanoes made 9% less crust.
+- **Fix:** measure the two together on four whole planets, and tune the waves once more. They are now half as strong again as after the halving.
+- **Lesson:** changes made side by side need a test side by side, even when their code does not touch.
+
+### Tests that failed by chance
+- **Seen:** three tests failed after the plates moved differently: the darkest rock under mud, the borders of cells, and how much land has a deep valley.
+- **Cause:** each looked at one planet, or at one moment. Seven other planets showed that the first had failed on six of them all along, before any change. For the third, 10 to 29% of land had a deep valley from one planet to the next, and the limit was 25%,
+  which is about what the Earth has (21%). So a planet just like the Earth could fail.
+- **Fix:** the first two look at 8 and 18 planets at once, the third at 250 million years. A fault put in on purpose shows that the test of the borders still notices one.
+- **Lesson:** the real value belongs in the middle of the limits of a test, not at their edge.

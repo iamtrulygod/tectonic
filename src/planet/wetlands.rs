@@ -11,14 +11,11 @@ const STILL: f64 = 7000.0;
 /// Share of a river's mud that stays in its delta where no waves reach it; the rest goes further out. Tuned so that all
 /// deltas together cover about 0.85 million km^2 (Edmonds et al. 2020).
 const STAYS: f64 = 0.25;
-/// Mud that waves carry off from the mouth of a river on an open coast, Gt/yr (assumed). Waves are one of the four things
-/// that decide whether a river has a delta (Caldwell et al. 2019).
-const WASHED: f64 = 0.05;
 /// Seabeds are never flatter than this.
 const FLAT: f32 = 2e-4;
 
-/// Share of each cell under river deltas. `flux` is the mud that reached each sea cell during `dt`, Gt, and `waves` how
-/// strong they are there, 0..1.
+/// Share of each cell under river deltas. `flux` is the mud that reached each sea cell during `dt`, Gt, and `waves` the
+/// power they have there, 1 on the coast of an ocean.
 ///
 /// Mud builds a half-disc out from the coast over a seabed of slope s. Up to a radius R that takes 2/3 s R^3 of it, so the
 /// delta's area grows with (mud / s)^(2/3): with more mud and a flatter seabed, as deltas do (Caldwell et al.).
@@ -27,7 +24,7 @@ pub(super) fn deltas(g: &Grid, z: &[f32], sea: &[bool], sl: f32, ice: &[f32], wa
     // A river that brings next to nothing builds nothing, and dividing nothing by nothing would build without end.
     for m in (0..g.n).filter(|&i| flux[i] > 1e-3) {
         let load = flux[m] / (dt as f64 * 1e6);
-        let kept = STAYS * load / (load + WASHED * waves[m] as f64);
+        let kept = STAYS * load / (load + (waves::WASHED * waves[m]) as f64);
         // Fresh mud is looser than the mean of a whole sediment pile.
         let km3 = load * kept * STILL / (0.7 * RHO[SEDIMENT]);
         let slope = ((sl - z[m]) / (0.5 * g.dx)).max(FLAT) as f64;

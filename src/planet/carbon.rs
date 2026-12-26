@@ -20,7 +20,8 @@ pub const COAL: f64 = 0.015;
 const BAKED: f64 = 0.5;
 const SUNK: f64 = 0.5;
 /// Gases of the mantle itself, which fade by e for each 100 C that it cools (Kasting 2013; Holland 2009). With Daines et al.'s 1.25 for all
-/// gases this could be up to 0.75; at 0.3 oxygen stays for good from about 2.1 billion years ago.
+/// gases this could be up to 0.75. At 0.3 oxygen shows up 2.2 billion years ago on the default planet and stays from 1.4 on; at 0.15 it stays from
+/// 2.3 on, but then there is 4.6 times too much of it today.
 const GASES: f64 = 0.3;
 /// Share of today's burial at sea that bacteria manage alone. Daines et al. put it between half and all of today's.
 const BACTERIA: f64 = 0.9;
@@ -62,7 +63,9 @@ pub struct Store {
 impl Store {
     fn flows(&self, d: &Drive, air: f64) -> Flows {
         let x = air / AIR;
-        let sea = SEA * d.life as f64 * d.food as f64 * (BACTERIA + (1.0 - BACTERIA) * d.algae as f64);
+        // Remains last as a coat on grains of mud, much the same on all of them where life is equally rich (Mayer 1994); nine tenths of all
+        // burial at sea is on deltas, shelves and the slopes below (Hedges & Keil 1995). So it takes mud as well as food.
+        let sea = SEA * d.life as f64 * d.food as f64 * d.erosion as f64 * (BACTERIA + (1.0 - BACTERIA) * d.algae as f64);
         // Fires spread far more readily from 19% oxygen up, today's air having 21% (Belcher et al. 2011), and thin the plants out.
         let spared = |x: f64| 1.0 - 0.8 * crate::math::smooth(0.9, 1.4, x as f32) as f64;
         // Erosion washes remains to sea and buries them (Galy et al. 2015). It also brings old ones to light, which burn with the square
@@ -123,6 +126,20 @@ mod tests {
         }
         assert!((s.air - start.air - (net - gases)).abs() < 1e-6 * net, "oxygen {} from {}", s.air, net - gases);
         assert!((s.rock - start.rock - (net - gone)).abs() < 1e-6 * net, "carbon {} from {}", s.rock, net - gone);
+    }
+
+    /// Burial at sea once went on as before when rivers brought half the mud, while only half the old remains came to light to burn.
+    /// Oxygen then rose without end.
+    #[test]
+    fn less_mud_does_not_let_oxygen_run_away() {
+        for (erosion, food) in [(0.35, 1.0), (0.5, 1.0), (0.5, 1.2), (0.75, 1.2), (1.5, 1.0), (2.5, 1.0)] {
+            let mut s = Store { air: AIR, rock: ROCK };
+            run(&mut s, Drive { erosion, food, ..NOW }, 2500);
+            let half = s.air / AIR;
+            run(&mut s, Drive { erosion, food, ..NOW }, 500);
+            let air = s.air / AIR;
+            assert!((0.7..1.6).contains(&air) && (air / half - 1.0).abs() < 0.05, "with {erosion} times the mud and {food} times the food, oxygen is {air:.2} times today's, {half:.2} half a billion years before");
+        }
     }
 
     /// Swamps that turn to coal bury carbon and leave its oxygen in the air.

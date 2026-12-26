@@ -432,6 +432,8 @@ fn ends_near_earth(level: u32) {
     let mut s = Sim::new(Params { level, ..Default::default() });
     // How high crust 15-22 km thick stands, every 10 Myr: a sea that falls for a while lifts all land above it for a while.
     let (mut heights, mut next) = (vec![], -250.0);
+    // Share of land with a deep valley, just as often.
+    let mut deep: Vec<f32> = vec![];
     // Length of trenches, km, and km2 a year that close there.
     let (mut trench, mut closed) = (0f32, 0f32);
     let mut local = 0f32;
@@ -443,6 +445,8 @@ fn ends_near_earth(level: u32) {
             next += 10.0;
             let thin: Vec<f32> = (0..s.g.n).filter(|&i| (15.0..22.0).contains(&s.col[i].hc)).map(|i| s.z[i] - s.sea_level).collect();
             heights.push(thin.iter().sum::<f32>() / thin.len().max(1) as f32);
+            let dry = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| !s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
+            deep.push(dry(&|i| s.valley[i].depth() > 1.0) / dry(&|_| true));
             for (i, k) in (0..s.g.n).flat_map(|i| (0..s.g.nb(i).len()).map(move |k| (i, k))) {
                 let j = s.g.nb(i)[k] as usize;
                 let closing = (s.vel[i] - s.vel[j]).dot(s.g.dir[i][k]);
@@ -479,10 +483,13 @@ fn ends_near_earth(level: u32) {
     };
     let forest = Cover { wood: 1.0, herb: 0.0, moss: 0.0, mats: 0.0, ..s.cover[0] };
     let cleared = under(Cover { wood: 0.0, herb: 1.0, ..forest }) - under(forest);
+    let sea_where = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
+    let shoal = sea_where(&|i| s.sea_level - s.z[i] < 0.01) / sea_where(&|_| true);
     let checks = [
         ("steepest climb of a river, m (0)", rise, 0.0, 3.0),
-        // Mountains cover a quarter of the land (from memory).
-        ("cells with a valley over 1 km deep, share of land (up to 0.25)", on_land(&|i| (s.valley[i].depth() > 1.0) as u8 as f32), 0.02, 0.25),
+        // Ground rises by over 1.1 km within half a degree on 21% of land (over 40 per mille of half a cell, Meybeck et al. 2001). At one moment it was
+        // 10 to 29% on 28 planets, so this is a mean over time.
+        ("cells with a valley over 1 km deep, share of land (0.21)", deep.iter().sum::<f32>() / deep.len() as f32, 0.08, 0.35),
         ("swamps, share of land (0.06-0.1)", on_land(&|i| s.swamp[i]), 0.02, 0.15),
         ("sand in what rivers bring to the sea (0.2)", s.sand_flux, 0.12, 0.32),
         ("share of sand that is not quartz (a third in sandstone)", s.soft_sand, 0.2, 0.45),
@@ -522,6 +529,8 @@ fn ends_near_earth(level: u32) {
         ("water in soil, km3 (16,500)", s.soil_water as f32, 6000.0, 35000.0),
         ("continent under lakes (0.02)", mean(|k| k.lakes), 0.0, 0.05),
         ("continent under sea (0.3)", mean(|k| k.flooded), 0.08, 0.45),
+        // Land that the sea had flooded once stayed as shallow for good: 0.039 and 0.056 at the end of two planets.
+        ("sea less than 10 m deep, share of the sea (roughly 0.01)", shoal, 0.0, 0.02),
         ("continent under inland sea (< 0.01)", part(&|i| s.sea[i] && s.shelter[i] > 0.65), 0.0, 0.03),
     ];
     checks.iter().for_each(|c| println!("{:>8.3}  {} [{} to {}]", c.1, c.0, c.2, c.3));

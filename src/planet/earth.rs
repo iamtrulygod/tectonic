@@ -71,7 +71,13 @@ pub(super) const PLACES: [(&str, f32, f32, f32, f32, f32, f32); 41] = [
 ];
 /// Whether this place is land, and how high it is, km.
 fn ground(lat: f32, lon: f32) -> Option<f32> {
-    let row = LAND[(((90.0 - lat) / 5.0) as usize).min(35)];
+    // Rows of 5 degrees are too coarse for the strait around Antarctica, whose width matters: South America ends at 56.0 S, and the peninsula across
+    // begins at 63.2 S (from memory).
+    let row: &[(f32, f32)] = match lat {
+        -63.2..=-56.0 => &[],
+        -65.0..-63.2 => &[(-62.0, -56.0)],
+        _ => LAND[(((90.0 - lat) / 5.0) as usize).min(35)],
+    };
     let high = HIGH.iter().filter(|h| (h.0..h.1).contains(&lat) && (h.2..h.3).contains(&lon)).map(|h| h.4).fold(0.25, f32::max);
     row.iter().any(|r| (r.0..=r.1).contains(&lon)).then_some(high)
 }
@@ -147,9 +153,15 @@ const RAIN: [&str; 36] = [
     "777788999999999999999998888777766554444333333222333222222223333344566777",
     "888989999999888877777777666666555555554444444444444444445555555556666777",
 ];
+/// The same at one place, m a year.
+#[cfg(test)]
+pub(super) fn real_rain(lat: f32, lon: f32) -> f32 {
+    let row = ((90.0 - lat) / 5.0).clamp(0.0, 35.0) as usize;
+    (RAIN[row].as_bytes()[((lon + 180.0) / 5.0) as usize % 72] as char).to_digit(36).map_or(0.0, |d| (d as f32 / 17.0).powi(2))
+}
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// Rocks once took up only 0.8 of what volcanoes give off, even on a map of the Earth, so every planet ended with too much CO2.
@@ -204,7 +216,7 @@ mod tests {
     }
 
     /// The map of the Earth with its climate and plants, and as a moment to draw.
-    fn settled(level: u32) -> (Sim, crate::history::Frame) {
+    pub(in crate::planet) fn settled(level: u32) -> (Sim, crate::history::Frame) {
         use crate::history::{Frame, F};
         let mut s = earth(level);
         settle(&mut s, 60);
@@ -252,7 +264,7 @@ mod tests {
                 ("south", Projection::Globe, -55.0, 20.0, 1.0, 1.0), ("north", Projection::Globe, 50.0, -40.0, 2.6, 1.0), ("map", Projection::Mollweide, 0.0, 0.0, 1.0, 1.0),
                 ("clear", Projection::Mollweide, 0.0, 0.0, 1.0, 0.0), ("half", Projection::Globe, 25.0, -30.0, 1.0, 0.5), ("quarter", Projection::Globe, 25.0, -30.0, 1.0, 0.25), ("flat", Projection::Equirect, 0.0, 0.0, 1.0, 1.0),
             ] {
-                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, clouds };
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: true, relief: 1.0, floor: 0.0, clouds };
                 let (w, h) = match kind { Projection::Globe => (1024, 1024), Projection::Equirect => (2048, 1024), _ => (1536, 800) };
                 let Some(px) = offscreen::view(p.clone(), crate::layers::Kind::Satellite, View { kind, lon, lat, zoom }, show, w, h) else { return };
                 let file = std::io::BufWriter::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap());
@@ -266,6 +278,74 @@ mod tests {
             last = stamp();
             if last.is_none() { break; }
         }
+    }
+    /// Green in the water, as the logarithm of mg of chlorophyll per m^3: means of 36 days of 2005, seen by MODIS on Aqua, in boxes of latitude and longitude.
+    #[test]
+    fn seas_are_green_where_the_real_ones_are() {
+        let (_, f) = settled(5);
+        let algae = crate::atlas::sea_life(&f);
+        let real = [
+            ("South Pacific, middle", -30, -18, -130, -95, -1.74), ("North Pacific, middle", 15, 28, 150, 175, -1.46), ("North Atlantic, middle", 20, 32, -70, -45, -1.38),
+            ("South Atlantic, middle", -25, -12, -32, -15, -1.52), ("Indian Ocean, middle", -30, -18, 65, 100, -1.43), ("Pacific, equator", -3, 3, -140, -95, -0.80),
+            ("Pacific, warm pool", -4, 4, 150, 170, -1.23), ("Peru", -16, -6, -86, -76, -0.42), ("Chile", -38, -28, -78, -71, -0.38), ("Benguela", -28, -18, 7, 14, -0.45),
+            ("Canary", 14, 26, -22, -16, -0.34), ("California", 28, 40, -128, -118, -0.74), ("Arabian Sea", 14, 22, 54, 62, -0.26), ("Bay of Bengal", 8, 18, 83, 93, -0.78),
+            ("North Atlantic", 48, 58, -35, -18, -0.53), ("Norwegian Sea", 64, 72, -5, 10, -0.51), ("Labrador Sea", 54, 62, -55, -45, -0.40), ("North Pacific", 44, 52, -175, -145, -0.61),
+            ("Bering Sea", 55, 62, -178, -165, -0.27), ("South of India", -52, -45, 60, 110, -0.84), ("Southern Ocean", -58, -50, -150, -100, -0.89), ("Patagonia", -50, -40, -65, -58, -0.13),
+            ("Gulf of Guinea", -4, 4, -5, 7, -0.66), ("Off Japan", 36, 44, 145, 160, -0.62), ("Mediterranean", 32, 38, 15, 33, -0.99), ("Red Sea", 16, 26, 35, 41, -0.60),
+            ("Indonesia", -8, 2, 105, 130, -0.55), ("Coral Sea", -20, -12, 150, 165, -1.16),
+        ];
+        let mut both: Vec<(f32, f32)> = vec![];
+        for (name, south, north, west, east, is) in real {
+            let (sum, all) = (0..f.grid.n).filter(|&i| !f.land(i)).fold((0.0, 0.0), |s, i| {
+                let (lat, lon) = f.grid.pos[i].lat_lon();
+                let on = lat >= south as f32 && lat <= north as f32 && lon >= west as f32 && lon <= east as f32;
+                if on { (s.0 + algae[i] * f.grid.area[i], s.1 + f.grid.area[i]) } else { s }
+            });
+            if all > 0.0 {
+                eprintln!("{name:24} {:5.2}, really {is:5.2}", sum / all);
+                both.push((sum / all, is));
+            }
+        }
+        let n = both.len() as f32;
+        let (a, b) = both.iter().fold((0.0, 0.0), |s, x| (s.0 + x.0 / n, s.1 + x.1 / n));
+        let (ab, aa, bb) = both.iter().fold((0.0, 0.0, 0.0), |s, x| (s.0 + (x.0 - a) * (x.1 - b), s.1 + (x.0 - a).powi(2), s.2 + (x.1 - b).powi(2)));
+        let off = (both.iter().map(|x| (x.0 - x.1).powi(2)).sum::<f32>() / n).sqrt();
+        eprintln!("{n} seas: likeness {:.2}, off by {off:.2}", ab / (aa * bb).sqrt());
+        assert!(n > 24.0 && ab / (aa * bb).sqrt() > 0.75 && off < 0.3, "likeness {:.2}, off by {off:.2}, {n} seas", ab / (aa * bb).sqrt());
+    }
+    /// Shallow seas are about as deep as storms stir up their mud: south, north, west and east, and the mean depth in m (Wikipedia, and the Statistical Yearbook
+    /// of China for the seas beside it). Carpentaria and Arafura have the middle of the range that is given for most of them.
+    #[test]
+    fn real_seas_are_as_deep_as_their_storms_stir() {
+        let (s, _) = settled(5);
+        let [a, b] = &s.seasons;
+        let f = real_land(7);
+        let g = &f.grid;
+        let seas = [
+            ("North Sea", 52, 60, -2, 8, 95.0), ("Baltic", 54, 66, 13, 30, 55.0), ("Hudson Bay", 52, 63, -95, -78, 100.0), ("Persian Gulf", 24, 30, 48, 56, 50.0),
+            ("Yellow Sea", 33, 39, 120, 126, 44.0), ("Gulf of Thailand", 7, 13, 100, 105, 58.0), ("Java Sea", -7, -3, 107, 116, 46.0), ("Carpentaria", -17, -11, 136, 141, 60.0),
+            ("Arafura", -11, -8, 132, 140, 65.0), ("Bohai", 37, 41, 117, 121, 18.0),
+        ];
+        let inside: Vec<Option<usize>> = (0..g.n).map(|i| {
+            let (lat, lon) = g.pos[i].lat_lon();
+            seas.iter().position(|x| lat >= x.1 as f32 && lat <= x.2 as f32 && lon >= x.3 as f32 && lon <= x.4 as f32).filter(|_| !f.land(i))
+        }).collect();
+        let sea: Vec<bool> = (0..g.n).map(|i| !f.land(i)).collect();
+        let wind = |i: usize| { let j = s.g.nearest(g.pos[i]) as usize; a.air.gust(j).hypot(b.air.gust(j)) * 0.5f32.sqrt() };
+        let w = waves::storms(g, &sea, |i| if inside[i].is_some() { 0.06 } else { 3.0 }, wind, |i| inside[i].is_some());
+        let mut off = vec![];
+        for (k, x) in seas.iter().enumerate() {
+            let on: Vec<usize> = (0..g.n).filter(|&i| inside[i] == Some(k)).collect();
+            let mean = |f: &dyn Fn(usize) -> f32| on.iter().map(|&i| f(i)).sum::<f32>() / on.len() as f32;
+            let deep = 1000.0 * mean(&|i| w[i].reach());
+            eprintln!("{:17} {:3} cells, wind {:4.1} m/s, power {:.2}: {deep:3.0} m, really {:3.0}", x.0, on.len(), mean(&wind), mean(&|i| w[i].power()), x.5);
+            // The Yellow River fills the Bohai.
+            if x.0 != "Bohai" { off.push((deep / x.5).ln()); }
+        }
+        let n = off.len() as f32;
+        let (bias, rms) = (off.iter().sum::<f32>() / n, (off.iter().map(|x| x * x).sum::<f32>() / n).sqrt());
+        eprintln!("{:.2} times as deep as they are, off by a factor of {:.2}", bias.exp(), rms.exp());
+        assert!(rms.exp() < 1.45, "off by a factor of {:.2}", rms.exp());
     }
     /// The satellite view had one colour for each biome, with a sharp border around it and hardly any variety inside.
     #[test]
@@ -631,9 +711,8 @@ mod tests {
             .enumerate()
             .filter(|(_, q)| q[0] > 0.0)
             .map(|(k, q)| {
-                let real = RAIN[k / 72].as_bytes()[k % 72] as char;
-                let real = (real.to_digit(36).unwrap() as f32 / 17.0).powi(2);
-                (87.5 - 5.0 * (k / 72) as f32, 5.0 * (k % 72) as f32 - 177.5, q[0], q[1] > 0.5 * q[0], q[2] / q[0], real)
+                let (lat, lon) = (87.5 - 5.0 * (k / 72) as f32, 5.0 * (k % 72) as f32 - 177.5);
+                (lat, lon, q[0], q[1] > 0.5 * q[0], q[2] / q[0], real_rain(lat, lon))
             })
             .collect();
         for (name, south, north, west, east) in REGIONS {

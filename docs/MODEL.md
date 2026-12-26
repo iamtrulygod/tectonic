@@ -205,7 +205,9 @@ little dry land before 2.5 Ga ([Flament et al. 2008](https://ro.uow.edu.au/smhpa
 - **Oxygen and buried carbon** are one account (`carbon.rs`). Each mole of carbon that is buried before it rots leaves a mole of oxygen
   behind. Erosion brings old remains to light and burns them, and volcanic gases, which fade as the mantle cools, use up more. Flows of
   carbon follow [Daines, Mills & Lenton 2017](https://www.nature.com/articles/ncomms14379): 5 Tmol/yr buried today, half of it from land plants,
-  and 3.75 burnt, in proportion to the square root of oxygen. What is buried comes out of the CO₂. No level of oxygen is set. The share of gases
+  and 3.75 burnt, in proportion to the square root of oxygen. Remains last where mud covers them: [nine tenths of all burial at sea](https://www.whoi.edu/cms/files/090312_lecture_11_Organic_C_preservation_DM_47944.pdf)
+  is on deltas, shelves and the slopes below, as a coat on grains of mud, much the same on all of them where life is equally rich (Mayer 1994; Hedges & Keil 1995). So burial at sea goes with the
+  food that rivers bring and with their mud. What is buried comes out of the CO₂. No level of oxygen is set. The share of gases
   that comes from the mantle (0.3 Tmol/yr today) is **tuned**, within their limits, so that oxygen takes hold about when it did.
   Fires keep oxygen from climbing much past today's: they [spread far more readily between 19 and 22%](https://gsa.confex.com/gsa/2011AM/webprogram/Paper194183.html)
   (Belcher et al. 2011) and leave less to bury. How much less is assumed.
@@ -267,6 +269,9 @@ Three kinds of flow (`currents.rs`), all driven by winds and temperatures that t
 - **Overturning.** Water sinks where the seas of each hemisphere are coldest, warm water flows in to replace it, and it wells up again over all seas. The hemisphere with the colder sea sinks more, however wide that sea is. Where the sea goes all the way round the planet,
   hardly any gets across, since a slope of the sea's surface can push water towards a pole only along a coast. This is
   [what Drake Passage does](https://wind.mit.edu/~jscott/AMOC/toggweiler_samuels_95.pdf) for Antarctica (Toggweiler & Samuels 1995, known from excerpts).
+  It is no matter of yes or no. For each degree of latitude the model looks how high the ground stands somewhere along it: land shuts the ring, a strait less than 1 km deep does so in part, and across an open ring only
+  eddies carry water, some 300 km far. The wider the ring, the less gets past. Measurements across the current around Antarctica
+  [find almost no heat in the steady flow](https://ueaeprints.uea.ac.uk/id/eprint/15916/1/DS_44.pdf), so eddies must carry most of what the sea there loses, about 0.3 PW, good to 0.15 (de Szoeke & Levine 1981, known from papers that cite it). In the model 0.14 PW get past 58° S.
 
 No water crosses a coast, and what a current takes from one cell it brings to the next. Heat carried north, in PW, against measurements from ships
 ([Trenberth & Caron 2001](https://zenodo.org/records/1234671), who collect them; the figures for 19° S, 47° N and for all seas at 14.5 and 55° N were read off their graphs):
@@ -274,11 +279,11 @@ No water crosses a coast, and what a current takes from one cell it brings to th
 | | 30° S | 19° S | 14.5° N | 24° N | 47° N | 55° N |
 |---|---|---|---|---|---|---|
 | All seas, measured | −0.6 | −0.8 | 1.8 | 1.83 | 0.6 | 0.3 |
-| All seas, model | −0.44 | −0.36 | 2.07 | 1.48 | 0.85 | 0.54 |
+| All seas, model | −0.54 | −0.49 | 1.98 | 1.42 | 0.84 | 0.52 |
 | Atlantic, measured | 0.35 | 0.8 | 1.22 | 1.3 | 0.6 | 0.28 |
-| Atlantic, model | 0.26 | 0.31 | 0.89 | 0.76 | 0.45 | 0.32 |
+| Atlantic, model | 0.24 | 0.26 | 0.85 | 0.74 | 0.44 | 0.31 |
 
-The RMS error is 0.32 PW; without currents it would be 1.0. The Atlantic carries about two thirds of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. How deep gyres reach was **fitted** to this.
+The RMS error is 0.31 PW; without currents it would be 1.0. The Atlantic carries about two thirds of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. How deep gyres reach was **fitted** to this.
 How much water overturns, 40 million m³/s, is about what is measured: some 18 sink in the North Atlantic and 20 around Antarctica (Lumpkin & Speer 2007, as [two](https://par.nsf.gov/servlets/purl/10523465)
 [papers](https://floats.pmel.noaa.gov/sites/default/files/atoms/files/gcj_4e.pdf) that cite them have it). Before, the sinking water was shared out by the area of cold sea, so that 70% sank in the south, and the error was 0.37 PW.
 
@@ -286,7 +291,8 @@ How much water overturns, 40 million m³/s, is about what is measured: some 18 s
 currents and eddies carry it) sent 87–98% of the water down in the south and raised the error to 0.74–0.83 PW, with every one of 18 settings and also when each ocean got its real sum of fresh water. Around Antarctica the model's sea is not thinned enough by rain and ice,
 and the Atlantic does not lose the vapour that it really sends over to the Pacific. There is little to gain, too: with the water sinking just where it really does, the error would still be 0.27 PW. So salt has to wait until the rain over the oceans is right.
 Currents that circle a whole continent, as around Antarctica, are left out as well. They run along the parallels and carry hardly any heat across them.
-To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst, and the overturning by 1–2% and 38%. No heat is lost by that.
+To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst. No heat is lost by that.
+The overturning is solved more closely. As loosely as the gyres it was off by only 1–2% in a typical cell, but always to the same side, so 9% of the water that sank never came up again. Now it is 0.7%, and the time that takes is too short to measure.
 
 ## Winds and the water cycle
 
@@ -603,15 +609,26 @@ fails for deep-sea deposits, because mud crosses steep slopes and runs far over 
 
 A test sends the same mud over the same margin on grids of 480, 240 and 120 km. A wide shelf keeps 66%, 66% and 68%.
 
-Near the open ocean, waves and falls in sea level keep shelves about 180 m deep, and waves cut back
-coasts that rivers do not feed; their strength is **tuned**. No grid shows all of the shore, because bays have bays of their own. A coast gets
+**Waves keep the sea open** (`waves.rs`). Mud settles for good only below the depth that storms still stir. Off California it is stirred by water that moves at
+[0.10–0.14 m/s](https://tos.org/oceanography/assets/docs/13-3_wiberg.pdf) at the floor (Wiberg 2000). Loose ground that lies higher, such as land that the sea has flooded, is stirred up as well and settles in deeper water. Hard rock
+stays. So for each cell the model works out, one after the other:
+
+- *The way that waves have come over open water,* looking 12 ways and taking the 6 longest. It counts at most 850 km, the size of a storm, and shelves take two thirds of it for every 500 km.
+- *Their height and length* from that way and the simulated wind, by the [formulas engineers use for harbours](https://coastalengineeringmanual.tpub.com/Part-II-Chap2/Part-II-Chap20050.htm) (Coastal Engineering Manual, II-2-36 and 37).
+- *How deep they stir,* from the theory of small waves. An ocean's storms of 15 m/s reach 110 m, those of a sea 500 km across about 50 m.
+
+On the map of the Earth, with its simulated winds, nine shallow seas come out as deep as they are within a factor of 1.33, from the Baltic to the Java Sea. One number is fitted for that: storms blow 1.3 times as fast as the wind that
+makes water evaporate. The Bohai is shallower than its waves would keep it, because the Yellow River fills it. That is in the model, too: where a river brings much more mud than the waves carry off, 50 Mt a year on an ocean's coast (assumed) and
+less in a small sea, it builds land. Mud counts where it ends up after drifting along the shelf, not only at the river's mouth. Shells need as much water above them as mud does, so the model has no reefs that grow up to the surface. Left out, too: tides, and the falls of the sea in ice ages, when rivers cut into the dry shelf.
+
+Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 30% of the Earth's continents that lie under the sea (24% on four planets, 14 to 36 on single ones). No grid shows all of the shore, because bays have bays of their own. A coast gets
 longer by the power D − 1 of how much finer one looks, with D from 1.02 for South Africa to 1.25 for the west of Britain
 ([Mandelbrot 1967](https://gsp.humboldt.edu/olm_2021/Courses/GSP_510/Articles/Mandelbrot1967.pdf)). So every grid looks at the open sea from the same 240 km away, and the shore hidden below that is added
 with D = 1.25, down to bends of 100 m (assumed: about the length of an ocean wave). That makes 7 km of real shore for every km found. If the rock face is 50 m high (assumed), loose ground
-retreats by 19 cm a year and hard rock by 4. Real cliffs retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
+retreats by 14 cm a year and hard rock by 3. Real cliffs retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
 that is 1.4 and 1.9 times as long on the 120 and 60 km grids as on the 240 km grid, waves take 0.98 and 0.96 times as much. Waves lose two thirds of their force for every 500 km of
 shelf they cross (**tuned** so that about a quarter of the continents lies under the sea), so a coast behind a wide shelf stops retreating. For the same reason shelves get shallower
-towards the coast, and rivers can fill seas deep inside a continent. Eroded mountains rebound.
+towards the coast. Eroded mountains rebound.
 
 ## Canyons, fjords, deltas and swamps
 
@@ -645,7 +662,7 @@ stand, 3 °C colder at the equator and 12 °C at the poles; the last one was [6 
 where there is no ice now, as in Norway.
 
 **Deltas.** Each river builds a half-disc on the sloping sea floor at its mouth during 7,000 years of still sea (†), the time since the last ice age ended. Its area
-grows with (mud ÷ slope)^⅔, and waves carry part of the mud off, two of the [controls found by Caldwell et al. 2019](https://esurf.copernicus.org/articles/7/773/2019/).
+grows with (mud ÷ slope)^⅔, and waves carry part of the mud off in proportion to their power, two of the [controls found by Caldwell et al. 2019](https://esurf.copernicus.org/articles/7/773/2019/).
 How much mud stays is **tuned** to the [0.85 million km²](https://www.nature.com/articles/s41467-020-18531-4) that all deltas cover today. Single deltas come out within a factor of four to seven.
 
 **Swamps** form where flat ground gets more rain than it can drain, a one-cell version of TOPMODEL, which
@@ -824,10 +841,36 @@ All of it is made up. The simulation knows nothing smaller than a cell.
 - *Bare ground* in warm country runs through the five shades of the real hot deserts, from dark weathered rock to pale sand. The simulation's sand, sediment, slopes and lava decide where on that scale a place lies. Ground that has weathered for
   billions of years is red, as in Australia. In the cold, on steep slopes and before there was oxygen the shades of the rocks in the table show.
 - *Soils* differ in how well they hold water, in patches of all sizes up to 700 km. That matters most where rain is neither short nor plenty, as on the real Earth, where colours change most in the steppes and least in the rainforest.
-- *Patterns* each have a cause and fade in and out with it: dark massifs in deserts where rock lies bare, cut by pale valleys, streaks and dunes along the simulation's wind where some 100 m of sand lie near the surface, green valleys in dry country, ponds on cold flat ground,
+- *Patterns* each have a cause and fade in and out with it: dark massifs in deserts where rock lies bare, cut by pale valleys, streaks and dunes along the simulation's wind where some 100 m of sand lie near the surface, ponds on cold flat ground,
   scars of fires in forests with a dry season, floors of salt in basins without an outlet.
 
-A test holds the result against the Blue Marble: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.
+**Rivers** show from space by the ground they flood rather than by their water. Meadows and reeds there have nearly the same green in all climates, about 57/62/30 along the Nile, the Volga and the Mississippi. In a desert that is a dark ribbon and in a
+dark forest a pale one. Rivers flood 5 km to either side where they carry 85 km³ a year (the Nile) and 30 km where they carry 6600 (the Amazon), less where the land rises, and nothing in gorges. Within each cell the ground is ranked from wet to dry by its slope and the share that rivers flood, and the ranks pass over gradually from cell to cell. The water itself is as wide as it really is, so it only shows from close by.
+
+**Water** has the colour of its floor as far as light gets, and its own below that. Red light is lost within 3 m, blue within 5 and green within 9 in murky water, so shallow lakes are green and deep ones nearly black. In clear water
+blue and green go some 10 m deep. This was fitted to 40 lakes in the Blue Marble at 500 m a pixel. It misses single lakes by 19 levels of 255, since they differ by their silt and algae, and groups of the same depth by up to 12. One colour for all would be 31 off.
+Shelf seas 40 m deep look like the ocean, as they do there.
+
+- *The open ocean* gets its colour from algae, which take away blue light and leave green. They need what deep water and land bring them. So the sea is greenest near land, where the simulated winds draw up deep water, as off
+  Peru and along the equator, and where cold stirs it; the middle of warm oceans is nearly empty and violet-blue. The law has three terms, for warmth, rising water and distance from land. It was fitted to 36 days of 2005 seen by
+  [MODIS](https://gibs.earthdata.nasa.gov/) over a map of the Earth with simulated winds and warmth. For 28 seas the likeness (correlation) is 0.88, and the typical error a factor of 1.7, while the seas differ by a factor of 40. The Mediterranean is emptier
+  than the law says, and seas next to deserts are greener. The colours are those of clear days in July, less the haze and a third brighter. The Blue Marble does not help here: its deep ocean is a single colour, painted in.
+- *The floor of the deep sea* is in no photograph, since light is lost long before it. Pictures of the Earth that show ridges and trenches have them painted in from measured depths. The slider **Sea floor** goes from the
+  photograph (off) to such a chart (100%), in the colours of NASA's Blue Marble with the sea floor (measured in ten places), and stands halfway at first. Coasts keep their own colours in water of less than 10 m, and lose them by 90 m, until the last tenth of the way. Lakes turn blue in step, though no chart does that:
+  beside a blue ocean, dark lakes look like holes.
+- *Clear or murky:* shallow seas between lands are murky from rivers, waves and algae, as the northern Caspian is. Turquoise banks and coral need warm water beside the deep open ocean, as in the Bahamas.
+- *Lakes* are as deep on average as in the simulation, and get deeper away from the shore within some 12 km (assumed). Their shores are as ragged as coasts. Lakes without an outlet get no pale rim: around 11 real ones, the ground by the water has the colour of the ground 50 km off.
+- *The water's edge:* a pixel there shows some of both sides, as in a photograph.
+
+**For another round of tuning** there are slower tests that do not run by default (`src/planet/satellite.rs`). They draw the Earth, set it beside NASA's Blue Marble and print a score each: the colours of 68 places, how much
+brightness changes over 5 to 160 km in sand, rock, steppe and forest, a sheet with pictures of 16 places, and how much of a saved planet's sea is shallow or turquoise. They fail if the score is clearly worse than before.
+[tools/blue_marble.html](../tools/blue_marble.html), opened in a browser, shows the same 16 places as they really are and measures any other in the same way.
+
+```
+cargo test --release --lib satellite_ -- --ignored --nocapture --test-threads 1
+```
+
+A quick test holds the result against the Blue Marble every time: over 120, 240 and 480 km the brightness of the ground changes by about as much as it does there, and no more across the borders of biomes than elsewhere.
 
 The biome of each pixel is worked out with the same rules as on the map of biomes. It sets the watercolours of the fantasy map and what is drawn on it: jungle, broadleaf trees,
 conifers, cypresses, acacias, cacti, shrubs, mangroves, reeds, dunes or table mountains. Grassland and ice are colour and texture only. What is hard to cross stands out: forest, jungle and mountains. Mountains stand where the ground is steep: where valleys are more than 0.75 km deep or a cell lies that much higher than the next.
@@ -840,37 +883,37 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1331–1340 |
-| Heat loss, TW | 46 | 40–45 |
-| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 47–56 |
-| Continents, % of surface | 41 | 41–45 |
-| Continental crust volume | 1 | 0.96–0.99 |
-| Land, % of surface | 29 | 25–32 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 24–44 |
-| Continent under lakes, % | ~2 † | 1.0–2.8 |
-| Mean height of the ground on land, m | ~650 without the ice sheets | 490–700 |
-| Mean ocean depth, m | 3700 | 3350–3770 |
-| Surface temperature, °C | 14 | 12.6–15.5 |
-| CO₂, ppm | 280 | 360–590 |
-| Oxygen, today's air = 1 | 1 | about 1.0–1.3 |
-| Ice, % of surface | 10 | 5–11 |
-| Mean seafloor age, Myr | 64 | 45–74 |
-| Rain on land, m/yr | 0.8 | 0.65–0.92 |
-| River water to the sea, thousand km³/yr | 36–46 † | 34–45 |
-| Sediment to the sea, Gt/yr | 17.8 | 16–24 |
-| Forest, % of land | ~40 before farming † | 29–37 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 5–25 |
-| Land draining to closed lakes, % | ~18 † | 10–22 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.5–4.7 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.5–9.3 |
-| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.9–1.2 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 18–22 |
-| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 29–36 and 18–23 sand |
-| Water in plants, km³ (today) | 484 above ground | 540–1,010 |
-| Water in soil, thousand km³ (today) | 16.5 † | 11–21 |
+| Mantle temperature, °C | 1350 | 1330–1343 |
+| Heat loss, TW | 46 | 40–46 |
+| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 44–58 |
+| Continents, % of surface | 41 | 38–43 |
+| Continental crust volume | 1 | 0.93–1.02 |
+| Land, % of surface | 29 | 28–37 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 14–36 |
+| Continent under lakes, % | ~2 † | 2.4–2.7 |
+| Mean height of the ground on land, m | ~650 without the ice sheets | 640–850 |
+| Mean ocean depth, m | 3700 | 3570–4050 |
+| Surface temperature, °C | 14 | 11.6–13.6 |
+| CO₂, ppm | 280 | 320–490 |
+| Oxygen, today's air = 1 | 1 | about 1.2 |
+| Ice, % of surface | 10 | 9–11 |
+| Mean seafloor age, Myr | 64 | 48–71 |
+| Rain on land, m/yr | 0.8 | 0.71–0.92 |
+| River water to the sea, thousand km³/yr | 36–46 † | 42–49 |
+| Sediment to the sea, Gt/yr | 17.8 | 14–21 |
+| Forest, % of land | ~40 before farming † | 24–32 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 4–30 |
+| Land draining to closed lakes, % | ~18 † | 15–25 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.1–4.1 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 2.5–5.6 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.5–0.7 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 20–23 |
+| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 31–36 and 18–21 sand |
+| Water in plants, km³ (today) | 484 above ground | 640–880 |
+| Water in soil, thousand km³ (today) | 16.5 † | 13–18 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 64–77% of today's crust exists (published: 60–80%).
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 64–85% of today's crust exists (published: 60–80%).
 What follows was counted before trenches could spread along coasts. Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
 but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
@@ -881,22 +924,20 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 **What does not match:**
 
-- **Rock is worn off** at 56–92 m per million years, against the Earth's 50.
-- **Trenches** are too long by a third, see [the plates of the last 200 million years](results.md#plates-through-time).
-- **Deserts** are still too rare on most planets: 5–25% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
+- **Trenches** are too long by a third, and plates close there at 45 mm a year instead of 55. They retreat by 7 mm a year on average where 11–15 are measured
+  (see [the plates of the last 200 million years](results.md#plates-through-time)).
+- **Deserts** are still too rare on most planets: 4–30% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
 - **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway far too cold. [Salt was tried](#ocean-currents) and does not help. Ice sheets lack the thin layer of
   cold, heavy air that lies on them in winter, which may be part of it.
-- **Rivers** carry 1.5 to 2.1 times the dissolved rock (6.1–8.6 Gt a year against 4).
+- **Rivers** carry 1.3 to 1.9 times the dissolved rock (5.2–7.5 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Land is too low**, by 15 to 25% on three of four planets, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
-  sediment and shelves, not for height.
+- **Continents** are flooded a little too seldom, 24% of them on average against 31, and by how much differs a lot from planet to planet.
+- **Swamps and deltas** are too small: 2.5–5.6% of land against 6–10, and 0.5–0.7 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
-- **Trenches** are half as long again as the Earth's and plates close there more slowly, so that about as much seafloor goes down. They also retreat at 4 mm a year where 11–15 are measured
-  (see [results](results.md#quiet-coasts-and-trenches)).
-- **Plates** number 25–38, about 32 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 13 plates cover more than 2% of the surface each, against 11 on Earth (†): the missing ones are small.
+- **Plates** number 22–29, about 25 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.
 
 ## Limits
 
