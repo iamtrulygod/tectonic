@@ -250,6 +250,20 @@ measured here (`examples/plates.rs`), on twelve histories as above. Speeds of pl
 | Times in 100 Myr that a strip tears off behind a trench | – | 12 ± 1 | 8 ± 0.4 |
 | Land, % | 29 | 30.8 ± 0.6 | 28.7 ± 0.6 |
 
+**On the grid the app starts with** the gain is the same. Eight histories of 500 million years on 120 km cells, before and after, both with the [new seas](#seas-old-and-new):
+
+| | Earth | Before | Now |
+|---|---|---|---|
+| Length of trenches, thousand km | 53–63 | 92 ± 3 | 80 ± 3 |
+| How fast plates close there, mm a year | 55 | 32 ± 1 | 43 ± 1 |
+| Sea floor that goes down, km² a year | 3.4 | 3.0 ± 0.1 | 3.4 ± 0.2 |
+| Trenches that fall back, % of length | 63–71 | 60 ± 1 | 63 ± 1 |
+| How fast they fall back on average, mm a year | 11–15 | 4.1 ± 0.3 | 7.8 ± 0.3 |
+| Speed of plates with trenches along less than a quarter of their edge, mm a year | 44 | 22 ± 1 | 28 ± 1 |
+| Plates over 1% of the surface | 11–13 | 18.8 ± 0.5 | 14.9 ± 0.6 |
+
+Single planets differ: the length of trenches spreads by 8 around its mean. The planet of the slow test on that grid has 95, close to the limit of its test.
+
 The age of today's trenches is worked out from the table of [Schellart 2020](https://www.frontiersin.org/articles/10.3389/feart.2020.00026/full), weighted by their length.
 
 **What was wrong.** Friction between plates grew with their speed. Real faults hold with much the same force however fast they slip. So plates with a slab were held back, those without one crept along behind them, and plates that parted
