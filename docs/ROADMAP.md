@@ -2,20 +2,18 @@
 
 What may come next, most useful first. Nothing here is built yet. † marks facts given from memory.
 
-## Next: mud that builds new ground, then squeezed continents and faster trenches
+## Set aside: higher land
 
-Continents here are squeezed only where two of them collide, and the land is too low: 530 m on average over four whole histories, where the Earth has about 650 m without its ice sheets. Squeezing the plate above a trench was tried twice
-and [left out for now](results.md#squeezing-tried-and-left-out). With forces measured in real places, continents keep their size over 4 billion years, but the land gets no higher, because trenches here are too slow. If the squeezing is told that they are as fast as the Earth's,
-land gets high enough at first, and after 4 billion years only 5% of the surface is continent. Rock worn off high land goes down the trenches and never comes back. So, in this order:
+The land is too low: 545 m on average over the last billion years of four planets, where the Earth has about 650 m without its ice sheets. Three remedies were tried one by one and together, each over whole histories, and none is better than what is built in:
 
-1. **Mud that builds new ground.** Those who measured how fast continents shrink think that mud from worn mountains makes up for it: it settles on the sea floor off the coasts and becomes land again, about a quarter of all continental area in the last 500 million years
-   ([Silver and others 2006](https://gsa.confex.com/gsa/2006AM/webprogram/Paper114655.html), a conference abstract). Here most mud that passes the shelf goes down the trenches. To look up first: how much really goes down, how much is scraped off, and how fast coasts build out.
-2. **Then squeezing and faster trenches together** (next section), as each needs the other. The law of squeezing is ready on the branch `squeezing-trial`. Judge both by whole histories first: twice now, land was right after 300 to 500 million years and the continents were lost in the end.
-3. **Perhaps later: slabs that slide along flat under a continent** and raise land far from the coast, as in the Rockies (†).
+- **[Squeezing the ground above trenches](results.md#squeezing-tried-and-left-out)** by a measured law leaves land as low as it was.
+- **[Mud that builds new ground](results.md#mud-that-builds-new-ground-tried-and-left-out)** in front of coasts makes continents too large and too low. With squeezing they keep their size, but the land is still lower than now.
+- **Squeezing as if plates came on faster** raises the land, and then the continents wear away and are lost, with new ground as without.
 
-Collisions that push far inland, an idea from the notes of [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation), were tried along with it: they make mountains lower, not higher.
+Which of these comes out hangs on 4 mm a year in the speed of plates, less than is known from measurements. So this waits for a new idea or a better number. The trials are kept on the branches `squeezing-trial`, `coasts-move-out` and `new-ground`, which are not on GitHub.
+Collisions that push far inland, from the notes of [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation), make mountains lower, not higher. Not tried yet: slabs that slide along flat under a continent and raise land far from the coast, as in the Rockies (†).
 
-## After that: shorter, faster trenches
+## Also open: shorter, faster trenches
 
 Trenches now spread along quiet coasts. That brought the age of coasts and sea floor and the number of small plates closer to the Earth (measured in [results.md](results.md#quiet-coasts-and-trenches)).
 Still off, on twelve histories of 500 million years with 240 km cells:
@@ -36,7 +34,8 @@ About as much sea floor goes down as on Earth, but along more and slower trenche
   - **A harder pull has no backing** either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
     30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so 15 to 20% falls to the one above.
   - **What came of it:** the ground behind trenches is now thin and hot, and strips tear off there. That gives half as many small plates again and costs no land.
-  - **So first** let mud build new ground (previous section). Then try this again together with squeezing: without it, faster trenches stretch continents thinner.
+  - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
+  - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
 
 ## Later: learn from other projects, field by field
 
@@ -134,18 +133,21 @@ To test: a picture of the whole planet and one from close by, each beside a real
 For the look of the satellite view only, also from World Orogen. On Earth faults break the ridges into pieces that do not line up, and leave long scars that run across the ocean.
 Neither is drawn here. The age of the floor and the way it spread are known, so the scars can be drawn from them.
 
-## Later: an optimization pass
+## Later: still faster
 
-A whole history takes 10 to 15 minutes on the default 120 km grid, on a four-core desktop from 2012.
+The program was measured and sped up on the processor: a step takes about half as long on the default grid, and [the planets are the same](results.md#speed) to the last bit.
+Three things are left.
 
-1. **Measure first.** Find out which parts take the time on each grid, and speed those up on the processor.
-2. **Do not calculate what is not used.** The satellite view and the fantasy map are always worked out together, with clouds even if they are switched off. In a timelapse of the satellite view without clouds, the clouds and the paint of
+1. **The graphics card: not worth it for now.** A quarter of the work in a step on 120 km cells has to be done in order: water comes down from the divides before the river
+   below can be reckoned, hollows fill from the lowest up, and the global winds, currents and temperatures live on only 2,562 cells. A graphics card is slow at all of these. On one core they
+   take 53 of the 112 thousandths of a second of a step. So even a card that did everything else in no time would make a step about twice as fast at best, and on 60 km cells it is the same.
+   The price is high: all physics would exist twice, once for the processor and once for the card, and the card's language has no double precision, which the books of rock and water need.
+   Cards also round differently, so the same seed would give another planet on another computer.
+2. **Climate and ground side by side.** Rivers wait for the rain of the same step. If each took what the other gave one step earlier, they could run at the same time.
+   An estimated quarter of the time would go. It gives other planets, so it needs the whole set of checks against the Earth.
+3. **Do not calculate what is not used.** The satellite view and the fantasy map are always worked out together, with clouds even if they are switched off. In a timelapse of the satellite view without clouds, the clouds and the paint of
    the fantasy map took a quarter to a half of the time for each picture (384 pixels to a side, `finish` in `atlas.rs`). Work them out when someone first looks at them. Then look for the same in the simulation: quantities that only
    a map or a chart shows need no value at every step, only when a moment is kept.
-3. **Use the graphics card where there is a suitable one.** The program must still run on the processor alone. Work that does the same for every
-   cell suits a graphics card best. Rivers, where each cell waits for the ones above it, suit it least.
-4. **To settle before starting:** graphics cards round numbers differently, and small differences grow into another history. So the same seed
-   could give another planet on another computer. The tests against the Earth have to pass both ways.
 
 ## Later: the Moon
 

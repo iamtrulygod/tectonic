@@ -35,11 +35,12 @@ pub(super) fn snow_share(temp: f32) -> f32 {
 /// scatter around the season with a standard deviation near 5 C (Reeh 1991).
 pub(super) fn degree_days(temp: f32, swing: f32) -> f32 {
     const N: usize = 6;
-    let day = |k: usize| {
-        let x = (temp + swing * ((k as f32 + 0.5) * std::f32::consts::PI / N as f32).cos()) / 2.88;
+    static SUN: LazyLock<[f32; N]> = LazyLock::new(half_year);
+    let day = |c: &f32| {
+        let x = (temp + swing * c) / 2.88;
         2.88 * if x > 20.0 { x } else { x.exp().ln_1p() }
     };
-    365.0 / N as f32 * (0..N).map(day).sum::<f32>()
+    365.0 / N as f32 * SUN.iter().map(day).sum::<f32>()
 }
 
 /// Ice gained in a year where `snow` m falls, or lost there if negative.
@@ -52,9 +53,9 @@ pub(super) fn balance(snow: f32, degree_days: f32) -> f32 {
 /// (Anderson 1998); warmer it does not form, colder no water reaches it.
 pub(super) fn frost(temp: f32, swing: f32) -> f32 {
     const N: usize = 12;
-    let at = |k: usize| temp + swing * ((k as f32 + 0.5) * std::f32::consts::PI / N as f32).cos();
+    static SUN: LazyLock<[f32; N]> = LazyLock::new(half_year);
     // Days scatter around the season, so the window has soft edges.
-    (0..N).map(|k| smooth(-11.0, -5.0, at(k)) * (1.0 - smooth(-6.0, 0.0, at(k)))).sum::<f32>() / N as f32
+    SUN.iter().map(|c| temp + swing * c).map(|t| smooth(-11.0, -5.0, t) * (1.0 - smooth(-6.0, 0.0, t))).sum::<f32>() / N as f32
 }
 
 impl Glaciers {

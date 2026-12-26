@@ -71,16 +71,15 @@ pub struct Hollows<'a> {
 }
 
 impl<'a> Hollows<'a> {
-    /// `z` is the mean height of the ground, `bed` that of the river in it, `need` what the air can take from open water on each cell,
-    /// km^3/yr. `seen` are the levels of lakes as far as they are known; otherwise hollows look full from higher ground.
-    pub fn new(g: &'a Grid, z: &[f32], bed: &[f32], sea: &'a [bool], sl: f32, need: &[f64], seen: Option<&[f32]>) -> Self {
+    /// `z` is the mean height of the ground, `bed` that of the river in it. `seen` are the levels of lakes as far as they are known; otherwise hollows look full from higher ground.
+    pub fn new(g: &'a Grid, z: &[f32], bed: &[f32], sea: &'a [bool], sl: f32, seen: Option<&[f32]>) -> Self {
         let n = g.n;
         let mut bed = bed.to_vec();
         // The sea backs up into valleys that lie below its level, but does not run through them into basins: whatever ground it
         // floods is sea already.
         let mut far = vec![u32::MAX; n];
-        let mut coast: Vec<u32> = (0..n as u32).filter(|&i| sea[i as usize]).collect();
-        coast.iter().for_each(|&i| (far[i as usize], bed[i as usize]) = (0, sl));
+        bed.par_iter_mut().zip(&mut far).with_min_len(4096).zip(sea).for_each(|((bed, far), sea)| if *sea { (*bed, *far) = (sl, 0) });
+        let mut coast: Vec<u32> = (0..n as u32).into_par_iter().with_min_len(2048).filter(|&i| sea[i as usize] && g.nb(i as usize).iter().any(|&j| !sea[j as usize])).collect();
         for step in 1.. {
             let mut next = vec![];
             for &i in &coast {
@@ -96,8 +95,11 @@ impl<'a> Hollows<'a> {
             }
             coast = next;
         }
-        let mut ranked: Vec<u32> = (0..n as u32).filter(|&i| !sea[i as usize]).collect();
-        ranked.sort_unstable_by(|&a, &b| bed[a as usize].total_cmp(&bed[b as usize]).then(far[a as usize].cmp(&far[b as usize])).then(a.cmp(&b)));
+        // From the lowest bed up, then from the sea inland.
+        let key = |i: u32| ((rising(bed[i as usize]) as u64) << 32 | far[i as usize] as u64, i);
+        let mut keys: Vec<(u64, u32)> = (0..n as u32).into_par_iter().with_min_len(2048).filter(|&i| !sea[i as usize]).map(key).collect();
+        keys.par_sort_unstable();
+        let ranked: Vec<u32> = keys.into_iter().map(|k| k.1).collect();
         let mut rank = vec![0; n];
         ranked.iter().enumerate().for_each(|(k, &i)| rank[i as usize] = k as u32 + 1);
 
@@ -122,29 +124,32 @@ impl<'a> Hollows<'a> {
             judge: vec![],
         };
         s.nest();
-        // Ground that a hollow puts under water when it is full.
-        for i in (0..n).filter(|&i| s.home[i] != NONE) {
-            let mut m = s.home[i];
-            while m != NONE && z[i] >= s.hollows[m as usize].rim {
-                m = s.hollows[m as usize].parent;
-            }
-            if m != NONE {
-                s.hollows[m as usize].demand += need[i];
-                s.hollows[m as usize].floods = true;
-            }
-        }
-        for k in 0..s.hollows.len() {
-            let (p, demand, floods) = (s.hollows[k].parent, s.hollows[k].demand, s.hollows[k].floods);
-            if p != NONE {
-                s.hollows[p as usize].demand += demand;
-                s.hollows[p as usize].floods |= floods;
-            }
-        }
         let ways: Vec<_> = s.ranked.par_iter().with_min_len(1024).map(|&i| s.point(i as usize, seen)).collect();
         for (&i, way) in s.ranked.iter().zip(ways) {
             (s.to[i as usize], s.slope[i as usize]) = way;
         }
         s
+    }
+    /// Note what the air can take from each hollow when it is full, given what it can take from open water on each cell, km^3/yr.
+    pub fn dry(&mut self, z: &[f32], need: &[f64]) {
+        for i in (0..z.len()).filter(|&i| self.home[i] != NONE) {
+            // The smallest hollow that puts this ground under water.
+            let mut m = self.home[i];
+            while m != NONE && z[i] >= self.hollows[m as usize].rim {
+                m = self.hollows[m as usize].parent;
+            }
+            if m != NONE {
+                self.hollows[m as usize].demand += need[i];
+                self.hollows[m as usize].floods = true;
+            }
+        }
+        for k in 0..self.hollows.len() {
+            let (p, demand, floods) = (self.hollows[k].parent, self.hollows[k].demand, self.hollows[k].floods);
+            if p != NONE {
+                self.hollows[p as usize].demand += demand;
+                self.hollows[p as usize].floods |= floods;
+            }
+        }
     }
 
     /// Build the tree of hollows, adding cells from the lowest up.
@@ -165,15 +170,17 @@ impl<'a> Hollows<'a> {
             let iu = self.ranked[k];
             let i = iu as usize;
             let mut side = [NONE; 6];
-            let mut met: Vec<u32> = Vec::with_capacity(3);
+            let (mut met, mut n) = ([NONE; 6], 0);
             let mut leads_out = false;
             for (k, &j) in self.g.nb(i).iter().enumerate().filter(|(_, &j)| self.rank[j as usize] < self.rank[i]) {
                 side[k] = top(&mut up, self.home[j as usize]);
                 leads_out |= side[k] == NONE;
-                if side[k] != NONE && !met.contains(&side[k]) {
-                    met.push(side[k]);
+                if side[k] != NONE && !met[..n].contains(&side[k]) {
+                    met[n] = side[k];
+                    n += 1;
                 }
             }
+            let met = &met[..n];
             if met.len() + leads_out as usize > 1 {
                 self.saddle[i] = self.saddles.len() as u32;
                 self.saddles.push(Saddle { side, gave: [0.0; 6] });
@@ -183,7 +190,7 @@ impl<'a> Hollows<'a> {
                 met.iter().for_each(|&m| up[m as usize] = NONE);
                 continue;
             }
-            if let [m] = met[..] {
+            if let &[m] = met {
                 self.home[i] = m;
                 self.hollows[m as usize].cells.push(iu);
                 continue;
@@ -191,12 +198,12 @@ impl<'a> Hollows<'a> {
             let new = self.hollows.len() as u32;
             self.home[i] = new;
             up.push(new);
-            for &m in &met {
+            for &m in met {
                 up[m as usize] = new;
                 self.hollows[m as usize].parent = new;
             }
             let state = if met.is_empty() { State::Filling } else { State::Apart };
-            self.hollows.push(Hollow { parent: NONE, spill: NONE, rim: f32::INFINITY, kids: met, cells: vec![iu], state, demand: 0.0, floods: false, inflow: 0.0, taken: 0.0 });
+            self.hollows.push(Hollow { parent: NONE, spill: NONE, rim: f32::INFINITY, kids: met.to_vec(), cells: vec![iu], state, demand: 0.0, floods: false, inflow: 0.0, taken: 0.0 });
         }
     }
 

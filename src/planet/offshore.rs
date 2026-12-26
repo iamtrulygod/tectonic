@@ -21,28 +21,38 @@ pub(super) const SHELF: f32 = 0.4;
 /// Rise of the sea floor when 1 km of mud settles; the rest is sinking under its weight.
 pub(super) const SHOAL: f32 = 0.44;
 
-/// Pass each shelf cell's load to its shelf neighbours until it has spread `ALONG` km, on any grid.
-pub(super) fn along_shelf(g: &Grid, shelf: &[bool], load: &mut Vec<f64>) {
+/// Pass each shelf cell's loads, such as mud and the sand in it, to its shelf neighbours until they have spread `ALONG` km, on any grid.
+pub(super) fn along_shelf<const N: usize>(g: &Grid, shelf: &[bool], loads: [&mut [f64]; N]) {
     let rounds = (ALONG * ALONG / (0.45 * g.dx * g.dx)).ceil();
     // Six neighbours taking a share c each spread a load by sqrt(3 c) cells.
     let c = (ALONG * ALONG / (3.0 * rounds * g.dx * g.dx)) as f64;
+    // Only shelf cells take part, so leave out the rest of the planet.
+    let cells: Vec<u32> = (0..g.n as u32).filter(|&i| shelf[i as usize]).collect();
+    let mut at = vec![NONE; g.n];
+    cells.iter().enumerate().for_each(|(k, &i)| at[i as usize] = k as u32);
+    let ties: Vec<([(u32, f64); 6], usize)> = cells.par_iter().with_min_len(1024).map(|&i| {
+        let (mut t, mut n) = ([(0, 0.0); 6], 0);
+        for &j in g.nb(i as usize).iter().filter(|&&j| shelf[j as usize]) {
+            t[n] = (at[j as usize], (g.area[i as usize] as f64).min(g.area[j as usize] as f64));
+            n += 1;
+        }
+        (t, n)
+    }).collect();
+    let mut now: Vec<[f64; N]> = cells.iter().map(|&i| std::array::from_fn(|n| loads[n][i as usize])).collect();
+    let mut deep = now.clone();
     for _ in 0..rounds as usize {
-        let old = &*load;
-        *load = (0..g.n)
-            .into_par_iter()
-            .with_min_len(1024)
-            .map(|i| {
-                if !shelf[i] {
-                    return old[i];
-                }
-                let a = g.area[i] as f64;
-                let gain: f64 = g.nb(i).iter().map(|&j| j as usize).filter(|&j| shelf[j]).map(|j| {
-                    let b = g.area[j] as f64;
-                    (old[j] / b - old[i] / a) * a.min(b)
-                }).sum();
-                old[i] + c * gain
-            })
-            .collect();
+        // Load per area.
+        deep.par_iter_mut().with_min_len(4096).zip(&now).zip(&cells).for_each(|((d, x), &i)| *d = x.map(|x| x / g.area[i as usize] as f64));
+        now.par_iter_mut().with_min_len(1024).zip(&deep).zip(&ties).for_each(|((x, here), (t, n))| {
+            let gain = t[..*n].iter().fold([0.0; N], |s, &(j, a)| {
+                let there = &deep[j as usize];
+                std::array::from_fn(|n| s[n] + (there[n] - here[n]) * a)
+            });
+            *x = std::array::from_fn(|n| x[n] + c * gain[n]);
+        });
+    }
+    for (n, load) in loads.into_iter().enumerate() {
+        cells.iter().zip(&now).for_each(|(&i, x)| load[i as usize] = x[n]);
     }
 }
 
@@ -50,7 +60,7 @@ pub(super) fn along_shelf(g: &Grid, shelf: &[bool], load: &mut Vec<f64>) {
 /// Returns what each cell gets and what found no room, Gt.
 #[cfg(test)]
 fn settle(g: &Grid, z: &[f32], sea: &[bool], sl: f32, free: &[f32], load: Vec<f64>) -> (Vec<f64>, f64) {
-    let s = sort(g, z, sea, sl, free, load, vec![0.0; g.n]);
+    let s = sort(g, z, sea, sl, &floor(g, z, sea, sl), free, load, vec![0.0; g.n]);
     (s.drop, s.left)
 }
 /// What settled in each cell and what found no room, Gt, and how much of both is sand.
@@ -60,15 +70,16 @@ pub(super) struct Settled {
     pub sand: Vec<f64>,
     pub left_sand: f64,
 }
-/// Settle `load` and the part of it that is sand, `grit`.
-pub(super) fn sort(g: &Grid, z: &[f32], sea: &[bool], sl: f32, free: &[f32], mut load: Vec<f64>, mut grit: Vec<f64>) -> Settled {
-    let depth = |i: usize| sl - z[i];
-    let shelf: Vec<bool> = (0..g.n).map(|i| sea[i] && depth(i) < SHELF).collect();
-    along_shelf(g, &shelf, &mut load);
-    along_shelf(g, &shelf, &mut grit);
-
-    // Flood the sea floor from its deepest point, always over the lowest rim: `fill` is the level mud has to
-    // reach to leave a cell. Seas that are cut off get their own deepest point.
+/// The sea floor as mud meets it.
+pub(super) struct Floor {
+    pub shelf: Vec<bool>,
+    /// The level mud has to reach to leave a cell, and the cells in the order in which a flood from the deepest points reaches them.
+    fill: Vec<f32>,
+    order: Vec<u32>,
+}
+/// Flood the sea floor from its deepest point, always over the lowest rim. Seas that are cut off get their own deepest point.
+pub(super) fn floor(g: &Grid, z: &[f32], sea: &[bool], sl: f32) -> Floor {
+    let shelf: Vec<bool> = (0..g.n).map(|i| sea[i] && sl - z[i] < SHELF).collect();
     let mut fill = vec![f32::MAX; g.n];
     let mut order: Vec<u32> = vec![];
     let mut floor: Vec<u32> = (0..g.n as u32).filter(|&i| sea[i as usize]).collect();
@@ -91,7 +102,15 @@ pub(super) fn sort(g: &Grid, z: &[f32], sea: &[bool], sl: f32, free: &[f32], mut
             }
         }
     }
-
+    Floor { shelf, fill, order }
+}
+/// Settle `load` and the part of it that is sand, `grit`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sort(g: &Grid, z: &[f32], sea: &[bool], sl: f32, floor: &Floor, free: &[f32], mut load: Vec<f64>, mut grit: Vec<f64>) -> Settled {
+    let depth = |i: usize| sl - z[i];
+    let Floor { shelf, fill, order } = floor;
+    along_shelf(g, shelf, [&mut load, &mut grit]);
+    let keeps = [per_cell(0.4, g.dx) as f64, per_cell(0.3, g.dx) as f64];
     let mut drop = vec![0f64; g.n];
     let mut laid = vec![0f64; g.n];
     let (mut left, mut left_sand) = (0.0, 0.0);
@@ -105,11 +124,15 @@ pub(super) fn sort(g: &Grid, z: &[f32], sea: &[bool], sl: f32, free: &[f32], mut
         // Mud only passes through a strait: it counts as land.
         let room = if sea[i] { (depth(i) - free[i]).max(0.0) as f64 * km } else { 0.0 };
         let hollow = ((fill[i] - z[i]) as f64 * km).min(room);
-        let w: Vec<(usize, f64)> = g.nb(i).iter().enumerate()
+        let (mut ways, mut n) = ([(0, 0.0); 6], 0);
+        for (k, j) in g.nb(i).iter().map(|&j| j as usize).enumerate() {
             // Two low land cells in a row are solid land, for mud as for water, so separate seas never exchange any.
-            .filter(|(_, &j)| (sea[i] || sea[j as usize]) && fill[j as usize] < fill[i])
-            .map(|(k, &j)| (j as usize, ((fill[i] - fill[j as usize]) / g.dist[i][k] * g.elen[i][k]) as f64))
-            .collect();
+            if (sea[i] || sea[j]) && fill[j] < fill[i] {
+                ways[n] = (j, ((fill[i] - fill[j]) / g.dist[i][k] * g.elen[i][k]) as f64);
+                n += 1;
+            }
+        }
+        let w = &ways[..n];
         let all: f64 = w.iter().map(|w| w.1).sum();
         if all <= 0.0 {
             drop[i] = f.min(room);
@@ -118,7 +141,7 @@ pub(super) fn sort(g: &Grid, z: &[f32], sea: &[bool], sl: f32, free: &[f32], mut
             left_sand += grit[i] - laid[i];
             continue;
         }
-        let keep = per_cell(if shelf[i] { 0.3 } else { 0.4 }, g.dx) as f64;
+        let keep = keeps[shelf[i] as usize];
         drop[i] = (f * keep).min(room * 0.6).max(f.min(hollow));
         laid[i] = sand::sift(drop[i], f, grit[i], sand::SEA);
         w.iter().for_each(|&(j, w)| {

@@ -121,34 +121,31 @@ impl Air {
         let (wind, net): (Vec<V3>, Vec<V3>) = cells()
             .map(|i| {
                 let (more, undone) = extra(i);
-                let wind = belts.wind(g.pos[i]) + more.tangent(g.pos[i]);
-                (wind, wind - belts.undone(g.pos[i]) - undone.tangent(g.pos[i]))
+                let (wind, back) = belts.wind_and_undone(g.pos[i]);
+                let wind = wind + more.tangent(g.pos[i]);
+                (wind, wind - back - undone.tangent(g.pos[i]))
             })
             .unzip();
-        let (into, out) = cells()
+        let ((into, out), (wring, gust)) = cells()
             .map(|i| {
-                let (mut into, mut out) = ([0.0; 6], 0.0);
+                let (mut into, mut out, mut leaves) = ([0.0; 6], 0.0, 0.0);
                 for (k, &j) in g.nb(i).iter().enumerate() {
                     let j = j as usize;
-                    let u = ((net[i] + net[j]) * (0.5 * MS)).dot((g.pos[j] - g.pos[i]).norm());
+                    let toward = (g.pos[j] - g.pos[i]).norm();
+                    leaves += g.elen[i][k] * ((wind[i] + wind[j]) * 0.5).dot(toward);
+                    let u = ((net[i] + net[j]) * (0.5 * MS)).dot(toward);
                     let mix = 0.5 * (storms[i] + storms[j]) * 31.557 / g.dist[i][k];
                     // Both cells must agree on what passes, or water would be made or lost.
-                    let over = (-(top[i] - top[j]).abs() / CLIMB).exp();
+                    let over = if top[i] == top[j] { 1.0 } else { (-(top[i] - top[j]).abs() / CLIMB).exp() };
                     let (there, back) = if top[j] > top[i] { (over, 1.0) } else { (1.0, over) };
                     out += g.elen[i][k] * (u.max(0.0) + mix) * there / g.area[i];
                     into[k] = g.elen[i][k] * ((-u).max(0.0) + mix) * back / g.area[i];
                 }
-                (into, out)
+                // 1 m/s is 86.4 km a day.
+                let wring = FRONTS * storms[i] * 1e-6 - LIFT * 86.4 * leaves / g.area[i] - DRY;
+                ((into, out), (wring, self::gust(wind[i], storms[i])))
             })
             .unzip();
-        let wring = cells()
-            .map(|i| {
-                let leaves: f32 = g.nb(i).iter().enumerate().map(|(k, &j)| g.elen[i][k] * ((wind[i] + wind[j as usize]) * 0.5).dot((g.pos[j as usize] - g.pos[i]).norm())).sum();
-                // 1 m/s is 86.4 km a day.
-                FRONTS * storms[i] * 1e-6 - LIFT * 86.4 * leaves / g.area[i] - DRY
-            })
-            .collect();
-        let gust = cells().map(|i| self::gust(wind[i], storms[i])).collect();
         Air { wring, gust, wind, into, out }
     }
 }
@@ -190,8 +187,8 @@ pub(super) struct Weather {
 
 /// Move `vapour` towards balance and return the year's rain and evaporation, m/yr.
 pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground], gmst: f32, sweeps: usize) -> Weather {
-    // Constants of each cell: demand (from the sea into dry air), saturation, rain-out rate.
-    let cell: Vec<(f32, f32, f32)> = (0..g.n)
+    // Constants of each cell: demand (from the sea into dry air), saturation, rain-out rate, and what leaves in proportion to the vapour there is.
+    let cell: Vec<(f32, f32, f32, f32)> = (0..g.n)
         .into_par_iter()
         .with_min_len(1024)
         .map(|i| {
@@ -199,29 +196,30 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
             // Sunlight must supply the heat, so a warmer planet evaporates only ~2.5% more per degree, like `demand`.
             let need = if s.sea { SWEEP * air.gust[i] * capacity(s.temp - 0.6 * (gmst - 14.0)) * (1.0 - 0.9 * s.ice) } else { demand(s.temp, gmst) * (1.0 - 0.6 * s.ice) };
             let full = capacity(s.air);
-            (need, full, air.wring[i])
+            (need, full, air.wring[i], if s.sea { air.out[i] + need / full } else { air.out[i] })
         })
         .collect();
     let mut next = vapour.clone();
     for _ in 0..sweeps {
         let w = &*vapour;
         next.par_iter_mut().with_min_len(1024).enumerate().for_each(|(i, x)| {
-            let (need, full, wring) = cell[i];
-            let from: f32 = g.nb(i).iter().zip(&air.into[i]).map(|(&j, a)| a * w[j as usize]).sum();
+            let (need, full, wring, out) = cell[i];
+            // A pentagon gets nothing from a sixth neighbour.
+            let from: f32 = g.ring[i].iter().zip(&air.into[i]).map(|(&j, a)| a * w[j as usize]).sum();
             let (r, more) = pours(w[i], full, wring);
             // Newton step on the rain, implicit in this cell. Evaporation from the sea falls to nothing as the air saturates.
             *x = if ground[i].sea {
-                (from + need + more * w[i] - r) / (air.out[i] + need / full + more)
+                (from + need + more * w[i] - r) / (out + more)
             } else {
                 let keep = 1.0 - ground[i].share(r, need);
-                (from + ground[i].lakes + ground[i].kept.0 + keep * (more * w[i] - r)) / (air.out[i] + more * keep).max(1e-6)
+                (from + ground[i].lakes + ground[i].kept.0 + keep * (more * w[i] - r)) / (out + more * keep).max(1e-6)
             };
         });
         std::mem::swap(vapour, &mut next);
     }
     let budget = |w: &[f32]| {
-        let rain: Vec<f32> = (0..g.n).map(|i| pours(w[i], cell[i].1, cell[i].2).0).collect();
-        let share: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { 0.0 } else { ground[i].share(rain[i], cell[i].0) }).collect();
+        let rain: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| pours(w[i], cell[i].1, cell[i].2).0).collect();
+        let share: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| if ground[i].sea { 0.0 } else { ground[i].share(rain[i], cell[i].0) }).collect();
         let open: Vec<f32> = (0..g.n).map(|i| if ground[i].sea { (cell[i].0 * (1.0 - w[i] / cell[i].1)).max(0.0) } else { ground[i].lakes + ground[i].kept.0 }).collect();
         let (mut up, mut down) = (0f64, 0f64);
         for i in 0..g.n {
@@ -238,7 +236,7 @@ pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground
     let evap = (0..g.n).map(|i| open[i] + rain[i] * share[i]).collect();
     let damp = (0..g.n).map(|i| sat(vapour[i] / cell[i].1)).collect();
     // What ground would lose there, even where it is sea now: the sea may fall and leave it dry.
-    let need = (0..g.n).map(|i| if ground[i].sea { demand(ground[i].temp, gmst) } else { cell[i].0 }).collect();
+    let need = (0..g.n).into_par_iter().with_min_len(1024).map(|i| if ground[i].sea { demand(ground[i].temp, gmst) } else { cell[i].0 }).collect();
     Weather { need, rain, evap, damp, closure }
 }
 

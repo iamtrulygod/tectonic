@@ -6,6 +6,7 @@ pub mod grid;
 pub mod history;
 pub mod layers;
 pub mod math;
+mod memory;
 pub mod params;
 pub mod planet;
 pub mod saved;
@@ -15,3 +16,6 @@ pub mod symbols;
 pub mod worker;
 pub mod render;
 pub mod sky;
+
+#[global_allocator]
+static MEMORY: memory::Keeper = memory::Keeper;

@@ -95,13 +95,14 @@ impl Belts {
         let (zonal, merid, h) = self.blow(x.y.clamp(-1.0, 1.0).asin().to_degrees());
         e * zonal + n * (merid * h)
     }
-    /// Part of the wind that is undone by air returning above it. The cold outflow from the poles is
+    /// The same, and the part of it that is undone by air returning above it. The cold outflow from the poles is
     /// shallow, so it takes little vapour away; storms bring in far more.
-    pub fn undone(&self, x: V3) -> V3 {
+    pub fn wind_and_undone(&self, x: V3) -> (V3, V3) {
+        let (e, n) = x.east_north();
         let lat = x.y.clamp(-1.0, 1.0).asin().to_degrees();
-        let (h, c) = self.cell(lat);
-        let merid = if c < 2.0 { 0.0 } else { -0.7 * ((c - 2.0) * PI).sin() };
-        x.east_north().1 * (merid * h * RETURNS)
+        let (zonal, merid, h) = self.blow(lat);
+        let back = if self.cell(lat).1 < 2.0 { 0.0 } else { merid };
+        (e * zonal + n * (merid * h), n * (back * h * RETURNS))
     }
 }
 

@@ -103,108 +103,114 @@ impl Currents {
         let toward = |i: usize, j: usize| (g.pos[j] - g.pos[i]).norm();
         let shape = |i: usize, k: usize| g.elen[i][k] / g.dist[i][k];
 
-        // Gyres: friction and the change of spin balance the curl of the push. In units of 1/s times 10^6 m^3/s. Land stands still.
-        let (mut ties, mut own, mut rhs) = (Ties::spreading(g, e, 0.0), vec![0.0; g.n], vec![0.0; g.n]);
-        for i in 0..g.n {
-            let mut here = 0.0;
-            for (k, &j) in g.nb(i).iter().enumerate() {
-                let j = j as usize;
-                let (a, b) = e.sines(i, k);
-                ties.add(i, k, RUB * shape(i, k) + 0.5 * (f(b) - f(a)));
-                here += RUB * shape(i, k);
-                let along = g.pos[i].cross(toward(i, j));
-                // N/m^2 km / (kg/m^3) = m^3/s^2.
-                rhs[i] += ((push[i] + push[j]) * 0.5).dot(along) * g.elen[i][k] * 1e3 / 1025.0 * 1e-6;
-            }
-            ties.set_here(i, here);
-            if !sea[i] {
-                (own[i], rhs[i]) = (1e6 * here, 0.0);
-            }
-        }
-        heat::solve(g, &ties, &own, &rhs, &mut self.stream, 5e-2);
-        let s = &self.stream;
-        let corner = |i: usize, j: usize, l: usize| if sea[i] && sea[j] && sea[l] { (s[i] + s[j] + s[l]) / 3.0 } else { 0.0 };
-        self.round = (0..g.n)
-            .map(|i| {
-                let m = g.nn[i] as usize;
-                let at = |k: usize| corner(i, g.ring[i][k % m] as usize, g.ring[i][(k + 1) % m] as usize);
-                std::array::from_fn(|k| if k < m { GYRE * (at(k) - at(k + m - 1)) } else { 0.0 })
-            })
-            .collect();
-
-        // Skimming.
-        self.skim = skimmed(g, &sea, push, spin);
-        // It sinks where it runs together, and that water comes up again elsewhere.
-        let (mut sum, mut all) = (0.0, 1e-9);
-        for i in (0..g.n).filter(|&i| sea[i]) {
-            let sinks = -self.skim[i].iter().sum::<f32>();
-            if sinks > 0.0 {
-                sum += sinks * liquid(warm[i]);
-                all += sinks;
-            }
-        }
-        self.below[0] = sum / all;
-
-        // Overturning. Each hemisphere sends down its own coldest water, and the one with the colder sea more of it. How large its cold sea is does not
-        // matter: a wide one needs only sink more slowly. (Shared out by area, 70% sank around Antarctica, and the Atlantic carried half the heat it should.)
-        let sum = |v: &dyn Fn(usize) -> f32| (0..g.n).filter(|&i| sea[i]).map(|i| g.area[i] * v(i)).sum::<f32>();
-        let mean = sum(&|i| liquid(warm[i])) / sum(&|_| 1.0).max(1e-9);
-        let half = |i: usize| (g.pos[i].y > 0.0) as usize;
-        let coldest = [0, 1].map(|h| {
-            let mut cold: Vec<(f32, f32)> = (0..g.n).filter(|&i| sea[i] && half(i) == h).map(|i| (liquid(warm[i]), g.area[i])).collect();
-            cold.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let (area, mut seen) = (cold.iter().map(|c| c.1).sum::<f32>(), 0.0);
-            cold.iter().find(|c| { seen += c.1; seen > 0.02 * area }).map_or(f32::INFINITY, |c| c.0)
-        });
-        let mut weight: Vec<f32> = (0..g.n).map(|i| if sea[i] { g.area[i] * (coldest[half(i)] + SINKS - liquid(warm[i])).max(0.0) } else { 0.0 }).collect();
-        let share = coldest.map(|c| (coldest[0].min(coldest[1]) + SINKS - c).max(0.0));
-        let whole = [0, 1].map(|h| (0..g.n).filter(|&i| half(i) == h).map(|i| weight[i]).sum::<f32>().max(1e-9));
-        weight.iter_mut().enumerate().for_each(|(i, w)| *w *= share[half(i)] / whole[half(i)]);
-        let all = weight.iter().sum::<f32>().max(1e-9);
-        for i in 0..g.n {
-            self.sinks[i] = if sea[i] { 0.5 * (self.sinks[i] + weight[i] / all) } else { 0.0 };
-        }
-        let all = self.sinks.iter().sum::<f32>().max(1e-9);
-        self.sinks.iter_mut().for_each(|w| *w /= all);
-        self.below[1] = (0..g.n).map(|i| self.sinks[i] * liquid(warm[i])).sum::<f32>();
-        let flow = overturns(mean, self.below[1]);
-        let mut ties = Ties::spreading(g, e, 0.0);
-        let own: Vec<f32> = g.area.iter().map(|a| a / (REACH * REACH)).collect();
-        // How far it is across all latitudes south of each, in degrees. Where the sea is open all the way round only eddies carry water, so that way counts for
-        // much more. This once was a matter of yes or no, for rings 2 degrees wide: a cape that drifted by froze one pole and thawed the other.
-        const STEP: f32 = 180.0 / RINGS as f32;
-        let mut far = [0f32; RINGS + 1];
-        (0..RINGS).for_each(|r| far[r + 1] = far[r] + STEP / lerp((EDDY / REACH).powi(2), 1.0, wall[r]));
-        let lat = |i: usize| g.pos[i].y.clamp(-1.0, 1.0).asin().to_degrees();
-        let upto = |y: f32| {
-            let r = ((y + 90.0) / STEP).clamp(0.0, RINGS as f32 - 1e-3);
-            lerp(far[r as usize], far[r as usize + 1], r.fract())
-        };
-        let ease = |i: usize, j: usize| {
-            let (a, b) = (lat(i).min(lat(j)), lat(i).max(lat(j)));
-            if b - a < 1e-3 {
-                return 1.0;
-            }
-            // Along a parallel nothing stands in the way.
-            let across = ((b - a).to_radians() / (g.pos[j] - g.pos[i]).len()).min(1.0).powi(2);
-            1.0 / lerp(1.0, (upto(b) - upto(a)) / (b - a), across)
-        };
-        for i in 0..g.n {
-            let mut here = 0.0;
-            for (k, &j) in g.nb(i).iter().enumerate() {
-                if sea[i] && sea[j as usize] {
-                    let x = ease(i, j as usize) * shape(i, k);
-                    ties.add(i, k, x);
-                    here += x;
+        // Neither the gyres nor the overturning asks what the other does.
+        let Currents { stream, pull, sinks, round, skim, deep, below: [mixed, cold_below] } = self;
+        let gyres = || {
+            // Gyres: friction and the change of spin balance the curl of the push. In units of 1/s times 10^6 m^3/s. Land stands still.
+            let (mut ties, mut own, mut rhs) = (Ties::spreading(g, e, 0.0), vec![0.0; g.n], vec![0.0; g.n]);
+            for i in 0..g.n {
+                let mut here = 0.0;
+                for (k, &j) in g.nb(i).iter().enumerate() {
+                    let j = j as usize;
+                    let (a, b) = e.sines(i, k);
+                    ties.add(i, k, RUB * shape(i, k) + 0.5 * (f(b) - f(a)));
+                    here += RUB * shape(i, k);
+                    let along = g.pos[i].cross(toward(i, j));
+                    // N/m^2 km / (kg/m^3) = m^3/s^2.
+                    rhs[i] += ((push[i] + push[j]) * 0.5).dot(along) * g.elen[i][k] * 1e3 / 1025.0 * 1e-6;
+                }
+                ties.set_here(i, here);
+                if !sea[i] {
+                    (own[i], rhs[i]) = (1e6 * here, 0.0);
                 }
             }
-            ties.set_here(i, here);
-        }
-        let rhs: Vec<f32> = self.sinks.iter().map(|w| flow * w).collect();
-        // Solved less closely, a tenth of the water never came up again: errors of single cells were small, but all of one sign.
-        heat::solve(g, &ties, &own, &rhs, &mut self.pull, 5e-4);
-        let p = &self.pull;
-        self.deep = across(g, &sea, |i, j, k| (p[j] - p[i]) * ease(i, j) * shape(i, k));
+            heat::solve(g, &ties, &own, &rhs, stream, 5e-2);
+            let s = &*stream;
+            let corner = |i: usize, j: usize, l: usize| if sea[i] && sea[j] && sea[l] { (s[i] + s[j] + s[l]) / 3.0 } else { 0.0 };
+            *round = (0..g.n)
+                .map(|i| {
+                    let m = g.nn[i] as usize;
+                    let at = |k: usize| corner(i, g.ring[i][k % m] as usize, g.ring[i][(k + 1) % m] as usize);
+                    std::array::from_fn(|k| if k < m { GYRE * (at(k) - at(k + m - 1)) } else { 0.0 })
+                })
+                .collect();
+
+            // Skimming.
+            *skim = skimmed(g, &sea, push, spin);
+            // It sinks where it runs together, and that water comes up again elsewhere.
+            let (mut sum, mut all) = (0.0, 1e-9);
+            for i in (0..g.n).filter(|&i| sea[i]) {
+                let sinks = -skim[i].iter().sum::<f32>();
+                if sinks > 0.0 {
+                    sum += sinks * liquid(warm[i]);
+                    all += sinks;
+                }
+            }
+            *mixed = sum / all;
+        };
+        let overturning = || {
+            // Overturning. Each hemisphere sends down its own coldest water, and the one with the colder sea more of it. How large its cold sea is does not
+            // matter: a wide one needs only sink more slowly. (Shared out by area, 70% sank around Antarctica, and the Atlantic carried half the heat it should.)
+            let sum = |v: &dyn Fn(usize) -> f32| (0..g.n).filter(|&i| sea[i]).map(|i| g.area[i] * v(i)).sum::<f32>();
+            let mean = sum(&|i| liquid(warm[i])) / sum(&|_| 1.0).max(1e-9);
+            let half = |i: usize| (g.pos[i].y > 0.0) as usize;
+            let coldest = [0, 1].map(|h| {
+                let mut cold: Vec<(f32, f32)> = (0..g.n).filter(|&i| sea[i] && half(i) == h).map(|i| (liquid(warm[i]), g.area[i])).collect();
+                cold.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let (area, mut seen) = (cold.iter().map(|c| c.1).sum::<f32>(), 0.0);
+                cold.iter().find(|c| { seen += c.1; seen > 0.02 * area }).map_or(f32::INFINITY, |c| c.0)
+            });
+            let mut weight: Vec<f32> = (0..g.n).map(|i| if sea[i] { g.area[i] * (coldest[half(i)] + SINKS - liquid(warm[i])).max(0.0) } else { 0.0 }).collect();
+            let share = coldest.map(|c| (coldest[0].min(coldest[1]) + SINKS - c).max(0.0));
+            let whole = [0, 1].map(|h| (0..g.n).filter(|&i| half(i) == h).map(|i| weight[i]).sum::<f32>().max(1e-9));
+            weight.iter_mut().enumerate().for_each(|(i, w)| *w *= share[half(i)] / whole[half(i)]);
+            let all = weight.iter().sum::<f32>().max(1e-9);
+            for i in 0..g.n {
+                sinks[i] = if sea[i] { 0.5 * (sinks[i] + weight[i] / all) } else { 0.0 };
+            }
+            let all = sinks.iter().sum::<f32>().max(1e-9);
+            sinks.iter_mut().for_each(|w| *w /= all);
+            *cold_below = (0..g.n).map(|i| sinks[i] * liquid(warm[i])).sum::<f32>();
+            let flow = overturns(mean, *cold_below);
+            let mut ties = Ties::spreading(g, e, 0.0);
+            let own: Vec<f32> = g.area.iter().map(|a| a / (REACH * REACH)).collect();
+            // How far it is across all latitudes south of each, in degrees. Where the sea is open all the way round only eddies carry water, so that way counts for
+            // much more. This once was a matter of yes or no, for rings 2 degrees wide: a cape that drifted by froze one pole and thawed the other.
+            const STEP: f32 = 180.0 / RINGS as f32;
+            let mut far = [0f32; RINGS + 1];
+            (0..RINGS).for_each(|r| far[r + 1] = far[r] + STEP / lerp((EDDY / REACH).powi(2), 1.0, wall[r]));
+            let lat: Vec<f32> = g.pos.iter().map(|p| p.y.clamp(-1.0, 1.0).asin().to_degrees()).collect();
+            let upto = |y: f32| {
+                let r = ((y + 90.0) / STEP).clamp(0.0, RINGS as f32 - 1e-3);
+                lerp(far[r as usize], far[r as usize + 1], r.fract())
+            };
+            let ease = |i: usize, j: usize| {
+                let (a, b) = (lat[i].min(lat[j]), lat[i].max(lat[j]));
+                if b - a < 1e-3 {
+                    return 1.0;
+                }
+                // Along a parallel nothing stands in the way.
+                let across = ((b - a).to_radians() / (g.pos[j] - g.pos[i]).len()).min(1.0).powi(2);
+                1.0 / lerp(1.0, (upto(b) - upto(a)) / (b - a), across)
+            };
+            for i in 0..g.n {
+                let mut here = 0.0;
+                for (k, &j) in g.nb(i).iter().enumerate() {
+                    if sea[i] && sea[j as usize] {
+                        let x = ease(i, j as usize) * shape(i, k);
+                        ties.add(i, k, x);
+                        here += x;
+                    }
+                }
+                ties.set_here(i, here);
+            }
+            let rhs: Vec<f32> = sinks.iter().map(|w| flow * w).collect();
+            // Solved less closely, a tenth of the water never came up again: errors of single cells were small, but all of one sign.
+            heat::solve(g, &ties, &own, &rhs, pull, 5e-4);
+            let p = &*pull;
+            *deep = across(g, &sea, |i, j, k| (p[j] - p[i]) * ease(i, j) * shape(i, k));
+        };
+        rayon::join(gyres, overturning);
     }
     /// Hand the heat that the water carries to `add(cell, neighbour, water that leaves, C below)`.
     pub(super) fn each(&self, i: usize, k: usize) -> [(f32, f32); 3] {
@@ -260,7 +266,7 @@ fn skimmed(g: &Grid, sea: &[bool], push: &[V3], spin: f32) -> Vec<[f32; 6]> {
     across(g, sea, |i, j, k| ((top[i] + top[j]) * 0.5).dot((g.pos[j] - g.pos[i]).norm()) * g.elen[i][k] * 1e-3)
 }
 /// How fast water rises from the deep to take the place of what a `wind`, m/s, pushes off, m/yr. Below zero it sinks.
-pub(crate) fn rising(g: &Grid, sea: &[bool], wind: &[V3], spin: f32) -> Vec<f32> {
+pub(crate) fn wells_up(g: &Grid, sea: &[bool], wind: &[V3], spin: f32) -> Vec<f32> {
     let push: Vec<V3> = wind.iter().map(|&w| stress(w, 9.0)).collect();
     skimmed(g, sea, &push, spin).iter().zip(&g.area).map(|(s, a)| s.iter().sum::<f32>() / a * 3.156e7).collect()
 }

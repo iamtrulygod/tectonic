@@ -125,25 +125,66 @@ const CARRY: f32 = 800.0;
 /// Winds carry warmth to cooler places near by: own = w - CARRY^2 d2w/dx2. None is gained or lost.
 fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
     let reach = CARRY * CARRY;
-    let mut w = own.to_vec();
+    // The ties stay the same all the while, and a pentagon has none to a sixth neighbour.
+    let ties: Vec<([f32; 6], f32)> = (0..g.n)
+        .map(|i| {
+            let tie: [f32; 6] = std::array::from_fn(|k| if k < g.nb(i).len() { reach * g.elen[i][k] / (g.dist[i][k] * g.area[i]) } else { 0.0 });
+            (tie, tie.iter().fold(1.0, |s, t| s + t))
+        })
+        .collect();
+    let (mut w, mut old) = (own.to_vec(), own.to_vec());
     for _ in 0..60 {
-        w = (0..g.n)
-            .map(|i| {
-                let (mut from, mut ties) = (own[i], 1.0);
-                for (k, &j) in g.nb(i).iter().enumerate() {
-                    let tie = reach * g.elen[i][k] / (g.dist[i][k] * g.area[i]);
-                    from += tie * w[j as usize];
-                    ties += tie;
-                }
-                from / ties
-            })
-            .collect();
+        std::mem::swap(&mut w, &mut old);
+        for ((w, &own), (ring, (tie, all))) in w.iter_mut().zip(own).zip(g.ring.iter().zip(&ties)) {
+            *w = ring.iter().zip(tie).fold(own, |s, (&j, t)| s + t * old[j as usize]) / all;
+        }
     }
     w
 }
 
+/// Which cells of the map each coarse cell draws on and how much of each, in rising order. So sums over them come out to the last bit as if one walked
+/// through the whole map, while many cores work on them.
+pub(crate) struct Gather {
+    from: Vec<u32>,
+    list: Vec<(u32, f32)>,
+}
+impl Gather {
+    /// `c2f` gives the three coarse cells around each of the map and their weights.
+    pub fn new(coarse: usize, c2f: &[([u32; 3], [f32; 3])]) -> Gather {
+        let mut from = vec![0u32; coarse + 1];
+        c2f.iter().flat_map(|(id, _)| id).for_each(|&c| from[c as usize + 1] += 1);
+        (0..coarse).for_each(|c| from[c + 1] += from[c]);
+        let (mut next, mut list) = (from.clone(), vec![(0, 0.0); 3 * c2f.len()]);
+        for (i, (id, w)) in c2f.iter().enumerate() {
+            for (&c, &w) in id.iter().zip(w) {
+                list[next[c as usize] as usize] = (i as u32, w);
+                next[c as usize] += 1;
+            }
+        }
+        Gather { from, list }
+    }
+    /// Sums of what `f` makes of a cell and its weight, for every coarse cell.
+    pub fn sum<const N: usize>(&self, f: impl Fn(usize, f32) -> [f32; N] + Sync) -> Vec<[f32; N]> {
+        self.from.par_windows(2).with_min_len(64).map(|w| {
+            let mut s = [0f32; N];
+            for &(i, w) in &self.list[w[0] as usize..w[1] as usize] {
+                s.iter_mut().zip(f(i as usize, w)).for_each(|(s, x)| *s += x);
+            }
+            s
+        }).collect()
+    }
+}
+
 pub(super) fn blended(b: &Blend, v: impl Fn(usize) -> f32) -> f32 {
-    b.0.iter().zip(b.1).map(|(&c, w)| v(c as usize) * w).sum()
+    b.0.iter().zip(&b.1).map(|(&c, w)| v(c as usize) * w).sum()
+}
+/// The same for several values at once, which the processor can do side by side.
+pub(super) fn blended_all<const N: usize>(b: &Blend, v: &[[f32; N]]) -> [f32; N] {
+    let mut s = [0f32; N];
+    for (&c, w) in b.0.iter().zip(&b.1) {
+        s.iter_mut().zip(&v[c as usize]).for_each(|(s, v)| *s += v * w);
+    }
+    s
 }
 impl Sim {
     fn ground_at(&self, i: usize) -> Place {
@@ -189,43 +230,33 @@ impl Sim {
     }
     /// What lies in each cell of the coarse grid, for the balance of heat.
     pub(super) fn under(&self, shine: &[Shine]) -> Vec<Under> {
-        let mut u = vec![Under::default(); self.cg.n];
-        let mut all = vec![0f32; self.cg.n];
         let [a, b] = &self.seasons;
-        for i in 0..self.g.n {
-            for (&c, w) in self.c2f[i].0.iter().zip(self.c2f[i].1) {
-                let (u, w) = (&mut u[c as usize], w * self.g.area[i]);
-                all[c as usize] += w;
-                u.glare += w * shine[i].glare;
-                u.kept += w * shine[i].kept;
-                u.vapour += w * 0.5 * (a.vapour[i] + b.vapour[i]);
-                u.top += w * ((self.z[i] - self.sea_level).max(0.0) + self.ice[i] * 0.7);
-                if !self.sea[i] {
-                    u.land += w;
-                    if self.ice[i] > 0.05 { u.sheet += w } else { u.wood += w * self.cover[i].wood }
-                }
-            }
-        }
-        for (u, a) in u.iter_mut().zip(all) {
-            u.wood /= (u.land - u.sheet).max(1.0);
-            u.sheet /= u.land.max(1.0);
-            for x in [&mut u.land, &mut u.glare, &mut u.kept, &mut u.vapour, &mut u.top] {
-                *x /= a.max(1.0);
-            }
-        }
-        u
+        let sums = self.gather.sum(|i, w| {
+            let w = w * self.g.area[i];
+            let (land, icy) = (!self.sea[i], self.ice[i] > 0.05);
+            [
+                w,
+                w * shine[i].glare,
+                w * shine[i].kept,
+                w * 0.5 * (a.vapour[i] + b.vapour[i]),
+                w * ((self.z[i] - self.sea_level).max(0.0) + self.ice[i] * 0.7),
+                if land { w } else { 0.0 },
+                if land && icy { w } else { 0.0 },
+                if land && !icy { w * self.cover[i].wood } else { 0.0 },
+            ]
+        });
+        sums.into_iter()
+            .map(|[all, glare, kept, vapour, top, land, sheet, wood]| {
+                let all = all.max(1.0);
+                Under { land: land / all, sheet: sheet / land.max(1.0), wood: wood / (land - sheet).max(1.0), glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
+            })
+            .collect()
     }
     /// Ease `warmth` towards what dry ground and still air make of each place.
     pub(super) fn dry_out(&mut self, shine: &[Shine]) {
         // Gather on the coarse grid, let winds even it out, and give it back.
-        let (mut own, mut all) = (vec![0f32; self.cg.n], vec![0f32; self.cg.n]);
-        for i in 0..self.g.n {
-            for (&c, w) in self.c2f[i].0.iter().zip(self.c2f[i].1) {
-                own[c as usize] += w * shine[i].dries * self.g.area[i];
-                all[c as usize] += w * self.g.area[i];
-            }
-        }
-        own.iter_mut().zip(&all).for_each(|(x, a)| *x /= a.max(1.0));
+        let sums = self.gather.sum(|i, w| [w * shine[i].dries * self.g.area[i], w * self.g.area[i]]);
+        let own: Vec<f32> = sums.iter().map(|[x, all]| x / all.max(1.0)).collect();
         // As a share of warmth in kelvin, which stays above -1 however it is averaged or eased.
         let air: Vec<f32> =
             even_out(&self.cg, &own).iter().zip(&self.air.mean).map(|(&heat, t)| place_warmth(t + KELVIN, self.clim.forcing, heat)).collect();
@@ -243,8 +274,9 @@ impl Sim {
     pub fn ground_warmth(&self, i: usize) -> f32 {
         (self.fine(&self.air.mean, i) + KELVIN) * self.warmth[i]
     }
+    #[cfg(test)]
     pub(super) fn mean_warmth(&self) -> f32 {
-        (0..self.g.n).map(|i| self.ground_warmth(i) * self.g.area[i]).sum::<f32>() / self.g.area.iter().sum::<f32>()
+        (0..self.g.n).into_par_iter().with_min_len(1024).map(|i| self.ground_warmth(i) * self.g.area[i]).collect::<Vec<_>>().iter().sum::<f32>() / self.g.area.iter().sum::<f32>()
     }
     /// Averages over land without ice: reflectivity of the ground, cloud, humidity, evaporation over need, and in W/m^2 sunlight kept,
     /// heat radiated, evaporation and heat left for the air; then extra glare, heat kept by clouds and local warmth.
@@ -267,6 +299,22 @@ mod tests {
     use super::*;
     use crate::planet::earth;
     use crate::planet::life::Biota;
+
+    /// Down to the last bit, because the same seed has to give the same planet whichever way the sums are made.
+    #[test]
+    fn sums_for_coarse_cells_are_those_of_a_walk_through_the_map() {
+        let (g, cg) = (Grid::new(5), Grid::new(3));
+        let c2f: Vec<_> = g.pos.iter().map(|&x| cg.bary(x)).collect();
+        let f = |i: usize| (i as f32 * 0.37).sin() * 1e3;
+        let mut walk = vec![[0f32; 2]; cg.n];
+        for i in 0..g.n {
+            for (&c, w) in c2f[i].0.iter().zip(c2f[i].1) {
+                walk[c as usize][0] += w * f(i);
+                walk[c as usize][1] += w;
+            }
+        }
+        assert_eq!(Gather::new(cg.n, &c2f).sum(|i, w| [w * f(i), w]), walk);
+    }
 
     /// Dry ground is warmer because it spends no heat on evaporation. That heat was once worked out from how warm the ground already was, so a
     /// dry supercontinent on the equator warmed itself to 43 C, with 157 W/m^2 where the sun left 85.

@@ -49,14 +49,18 @@ fn exposed(shelter: f32) -> f32 {
 /// Share of the open ocean's wave force left after crossing the shelves, for every sea cell. A coast
 /// behind a wide shelf stops retreating; without this, coasts either ran inland or silted up.
 fn swell(g: &Grid, sea: &[bool], depth: impl Fn(usize) -> f32 + Sync) -> Vec<f32> {
-    let kept: Vec<f32> = (0..g.n).map(|i| if sea[i] { waves::kept(depth(i), g.dx) } else { 0.0 }).collect();
+    let kept: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| if sea[i] { waves::kept(depth(i), g.dx) } else { 0.0 }).collect();
     let mut s: Vec<f32> = kept.iter().map(|&k| if k == 1.0 { 1.0 } else { 0.0 }).collect();
+    // On land and over the deep sea nothing changes.
+    let shelf: Vec<u32> = (0..g.n as u32).filter(|&i| kept[i as usize] != 0.0 && kept[i as usize] != 1.0).collect();
+    let mut new = vec![0f32; shelf.len()];
     for _ in 0..(4.0 * waves::SHELF_LOSS / g.dx).ceil() as usize {
-        s = (0..g.n)
-            .into_par_iter()
-            .with_min_len(1024)
-            .map(|i| if kept[i] == 0.0 || kept[i] == 1.0 { kept[i] } else { kept[i] * g.nb(i).iter().map(|&j| s[j as usize]).fold(0.0, f32::max) })
-            .collect();
+        new.par_iter_mut().with_min_len(1024).zip(&shelf).for_each(|(x, &i)| *x = kept[i as usize] * g.nb(i as usize).iter().map(|&j| s[j as usize]).fold(0.0, f32::max));
+        let mut same = true;
+        shelf.iter().zip(&new).for_each(|(&i, &x)| same &= std::mem::replace(&mut s[i as usize], x) == x);
+        if same {
+            break;
+        }
     }
     s
 }
@@ -80,20 +84,22 @@ fn surf(g: &Grid, swell: &[f32], sea: &[bool]) -> Vec<f32> {
         }
         rows.push(row);
     }
-    let sees = |i: usize| -> f32 {
-        let (mut seen, mut edge) = (vec![i as u32], vec![i as u32]);
+    let sees = |(met, edge, next): &mut (Met, Vec<u32>, Vec<u32>), i: usize| -> f32 {
+        met.clear();
+        met.add(i as u32);
+        edge.clear();
+        edge.push(i as u32);
         for _ in 0..rings {
-            let mut next: Vec<u32> = edge.iter().flat_map(|&k| g.nb(k as usize)).copied().filter(|j| !seen.contains(j)).collect();
-            next.sort_unstable();
-            next.dedup();
-            seen.extend(&next);
-            edge = next;
+            next.clear();
+            next.extend(edge.iter().flat_map(|&k| g.nb(k as usize)).filter(|&&j| met.add(j)));
+            std::mem::swap(edge, next);
         }
+        edge.sort_unstable();
         edge.iter().map(|&j| swell[j as usize]).sum::<f32>() / edge.len() as f32
     };
     let mut open = vec![0f32; g.n];
     for row in &rows[1..] {
-        let seen: Vec<f32> = row.par_iter().with_min_len(64).map(|&i| sees(i)).collect();
+        let seen: Vec<f32> = row.par_iter().with_min_len(64).map_init(|| (Met::new(3 * rings * (rings + 1) + 1), vec![], vec![]), |r, &i| sees(r, i)).collect();
         row.iter().zip(seen).for_each(|(&i, s)| open[i] = s);
     }
     for d in (2..=rings).rev() {
@@ -110,7 +116,34 @@ fn surf(g: &Grid, swell: &[f32], sea: &[bool]) -> Vec<f32> {
     open
 }
 
+/// The ground that water, waves and mud meet in this step.
+pub(super) struct Lie {
+    g: Arc<Grid>,
+    z: Vec<f32>,
+    sea: Vec<bool>,
+    sl: f32,
+    valley: Vec<Valley>,
+}
+/// What the ground alone decides about them. The climate has no say in this, so `step` works it out while that is reckoned: much of either keeps
+/// only one core busy.
+pub(super) struct Ways<'a> {
+    hollows: hollows::Hollows<'a>,
+    surf: Vec<f32>,
+    floor: offshore::Floor,
+}
+impl Lie {
+    pub fn ways(&self) -> Ways<'_> {
+        let Lie { g, z, sea, sl, valley } = self;
+        let swell = swell(g, sea, |i| sl - z[i]);
+        Ways { hollows: rivers::hollows(g, z, valley, sea, *sl), surf: surf(g, &swell, sea), floor: offshore::floor(g, z, sea, *sl) }
+    }
+}
+
 impl Sim {
+    pub(super) fn lie(&self) -> Lie {
+        let valley = self.col.par_iter().with_min_len(1024).map(Valley::of).collect();
+        Lie { g: self.g.clone(), z: self.z.clone(), sea: self.sea.clone(), sl: self.sea_level, valley }
+    }
     /// Erode, carry and deposit. Returns the mass moved, Gt. All loads are in Gt because rock swells
     /// by a quarter when it turns into loose sediment.
     /// The share of its water that each cell lets go in the northern summer half of the year: what the ground does not give back to the air. Snow waits for
@@ -128,37 +161,40 @@ impl Sim {
             })
             .collect()
     }
+    #[cfg(test)]
     pub(crate) fn surface(&mut self) -> f64 {
+        let lie = self.lie();
+        self.wear(&lie, lie.ways())
+    }
+    pub(super) fn wear(&mut self, lie: &Lie, ways: Ways) -> f64 {
+        let Ways { hollows, surf, floor } = ways;
+        debug_assert!(self.z == lie.z && self.sea == lie.sea, "the ground has moved");
         let g = self.g.clone();
         let area = |i: usize| g.area[i] as f64;
         let (n, dt, sl) = (g.n, self.dt, self.sea_level);
         let z = &self.z;
         let sea = &self.sea;
         let wet = |i: usize| sea[i];
+        let cells = || (0..n).into_par_iter().with_min_len(1024);
 
         // Rain the land did not evaporate. Open water evaporates more than land does.
         let gmst = self.clim.gmst;
         let (runoff, loss): (Vec<f32>, Vec<f32>) =
-            (0..n).map(|i| (self.spare[i], if self.ice[i] > 0.05 { 0.0 } else { (water::demand(self.temp[i], gmst) - (self.precip[i] - self.spare[i])).max(0.0) })).unzip();
+            cells().map(|i| (self.spare[i], if self.ice[i] > 0.05 { 0.0 } else { (water::demand(self.temp[i], gmst) - (self.precip[i] - self.spare[i])).max(0.0) })).unzip();
         // Rivers follow their valley floors, so they can hold their course through land that rises across it.
-        let old: Vec<Valley> = self.col.iter().map(Valley::of).collect();
-        let mut v = Rivers::new(&g, z, &old, sea, sl, &runoff, &loss, &self.swamp);
+        let old = &lie.valley;
+        let mut v = Rivers::run(&g, z, old, hollows, sea, sl, &runoff, &loss, &self.swamp);
         let timing = v.summer_flow(&g, &runoff, &self.first_half());
         // Part of that water travels as ice.
-        let gain: Vec<f32> = (0..n)
-            .into_par_iter()
-            .with_min_len(1024)
+        let gain: Vec<f32> = cells()
             .map(|i| if wet(i) { 0.0 } else { glaciers::balance(self.snow[i] / self.precip[i].max(1e-6) * runoff[i], glaciers::degree_days(self.temp[i], self.swing[i])) })
             .collect();
-        let gl = Glaciers::new(&g, &v, &gain);
         // Ice ages come and go many times within a step, if there is ice on the planet at all. Work out the ice at its
         // greatest too: it digs where there is none now, as in Norway.
         let ice_now = self.stats.last().map_or(0.0, |k| k.ice);
         let ages = smooth(0.005, 0.03, ice_now);
-        let peak = (ages > 0.0).then(|| {
-            let gain: Vec<f32> = (0..n)
-                .into_par_iter()
-                .with_min_len(1024)
+        let peak = || (ages > 0.0).then(|| {
+            let gain: Vec<f32> = cells()
                 .map(|i| {
                     if wet(i) {
                         return 0.0;
@@ -171,26 +207,27 @@ impl Sim {
                 .collect();
             Glaciers::new(&g, &v, &gain)
         });
+        let (gl, peak) = rayon::join(|| Glaciers::new(&g, &v, &gain), peak);
         let cold = |i: usize| self.temp[i] - ages * valleys::ice_age(g.pos[i]);
         let mostly = |i: usize| peak.as_ref().map_or(gl.thick[i], |p| p.thick[i].max(gl.thick[i]));
-        let ground: Vec<f32> = (0..n)
+        let ground: Vec<f32> = cells()
             .map(|i| {
                 let now = gl.grind(i, g.area[i], self.temp[i]);
                 dt * self.p.erosion * peak.as_ref().map_or(now, |p| lerp(now, p.grind(i, g.area[i], cold(i)), valleys::COLD))
             })
             .collect();
-        v.hold = self.cover.iter().map(|c| c.holds()).collect();
+        v.hold = self.cover.par_iter().with_min_len(1024).map(|c| c.holds()).collect();
 
-        let swell = swell(&g, sea, |i| sl - z[i]);
-        let surf = surf(&g, &swell, sea);
         // What the surface is made of, and how fast hillslopes and ice wear it down.
         let mut k = vec![0f32; n];
         let mut rebound = vec![REBOUND; n];
         let mut rho = vec![RHO[FELSIC] as f32; n];
         let mut other = vec![0f32; n];
         let (mut soft, mut bite) = (vec![1f32; n], vec![0f32; n]);
-        for &i in &v.order {
-            let i = i as usize;
+        k.par_iter_mut().zip(&mut rebound).zip(&mut rho).zip(&mut other).zip(&mut soft).zip(&mut bite).with_min_len(1024).enumerate().for_each(|(i, (((((k, rebound), rho), other), soft), bite))| {
+            if wet(i) {
+                return;
+            }
             let c = &self.col[i];
             let loose = sat(c.sed / 0.3);
             // Fresh orogens are fractured and steep; shields are hard and sealed.
@@ -198,99 +235,112 @@ impl Sim {
             let rock = lerp(0.55 + 0.9 * (-age / 250.0).exp(), 1.6, loose);
             // Only the liquid part cuts like a river.
             let liquid = 1.0 - gl.flow[i] / v.pass[i].max(1e-9);
-            soft[i] = rock;
-            bite[i] = valleys::BED * self.p.erosion * rock * dt * sat(liquid).sqrt() * floods(timing[i]);
-            k[i] = K_RIVER * self.p.erosion * rock * self.cover[i].erodible() * dt * sat(liquid).sqrt() * floods(timing[i]);
-            rebound[i] = lerp(REBOUND, REBOUND_SED, loose);
-            rho[i] = lerp(RHO[FELSIC] as f32, RHO[SEDIMENT] as f32, loose);
+            *soft = rock;
+            *bite = valleys::BED * self.p.erosion * rock * dt * sat(liquid).sqrt() * floods(timing[i]);
+            *k = K_RIVER * self.p.erosion * rock * self.cover[i].erodible() * dt * sat(liquid).sqrt() * floods(timing[i]);
+            *rebound = lerp(REBOUND, REBOUND_SED, loose);
+            *rho = lerp(RHO[FELSIC] as f32, RHO[SEDIMENT] as f32, loose);
             // Hillslopes and weathering strip relief even far from big rivers.
             let frost = if self.ice[i] > 0.05 { 0.0 } else { glaciers::frost(self.temp[i], self.swing[i]) * sat(self.precip[i] / 0.3) };
             let creep = 0.016 * (z[i] - sl).max(0.0) * (1.0 + FROST * frost) * dt;
             // Waves cut back coasts that rivers do not feed, loose ground fastest.
             let waves = surf[i] * exposed(self.shelter[i]) * lerp(0.2, 1.0, loose) * dt;
-            other[i] = (creep + waves) * self.p.erosion + ground[i];
-            // What ice has dug below the river catches mud once the ice has gone for good.
-            if old[i].scour > 0.0 && mostly(i) < 0.05 {
-                if v.basin.is_empty() {
-                    v.basin = vec![0.0; n];
-                }
-                v.basin[i] = old[i].room() as f64 * area(i) * RHO[SEDIMENT];
-            }
+            *other = (creep + waves) * self.p.erosion + ground[i];
+        });
+        // What ice has dug below the river catches mud once the ice has gone for good.
+        let dug = |i: usize| !wet(i) && old[i].scour > 0.0 && mostly(i) < 0.05;
+        if (0..n).any(dug) {
+            v.basin = cells().map(|i| if dug(i) { old[i].room() as f64 * area(i) * RHO[SEDIMENT] } else { 0.0 }).collect();
         }
-        let mut e = v.incise(&g, z, sl, &k, &rebound, &rho, &other);
+        let links = v.links(&g, z);
+        let mut e = v.incise(&g, z, &links, sl, &k, &rebound, &rho, &other);
 
         // Waves keep the sea open, less so where it is narrow or where much mud from rivers has drifted to. How much they bring is not known for certain before the
         // ground has been dug, but well enough for this.
-        let load: Vec<f64> = (0..n).map(|i| if wet(i) { 0.0 } else { (e[i] * rho[i]) as f64 * area(i) * (1.0 - DISSOLVED) }).collect();
-        let mut mud = v.carry(&g, z, &load, &vec![0.0; n]).sea;
-        offshore::along_shelf(&g, &(0..n).map(|i| wet(i) && sl - z[i] < SHELF).collect::<Vec<_>>(), &mut mud);
+        let load: Vec<f64> = cells().map(|i| if wet(i) { 0.0 } else { (e[i] * rho[i]) as f64 * area(i) * (1.0 - DISSOLVED) }).collect();
+        let mut mud = v.sort(&g, z, &links, load, vec![], vec![]).sea;
+        offshore::along_shelf(&g, &floor.shelf, [&mut mud]);
         let [a, b] = &self.seasons;
-        let storms = waves::storms(&g, sea, |i| sl - z[i], |i| a.air.gust(i).hypot(b.air.gust(i)) * 0.5f32.sqrt(), |i| sl - z[i] < SHELF || mud[i] > 0.0);
-        let (free, waves): (Vec<f32>, Vec<f32>) = (0..n).map(|i| (storms[i].open((mud[i] / dt as f64 / 1e6) as f32, g.dx), storms[i].power())).unzip();
-        (0..n).filter(|&i| wet(i)).for_each(|i| e[i] = waves::stirred(sl - z[i], free[i], dt));
+        let storms = waves::storms(&g, sea, |i| sl - z[i], |i| a.air.gust(i).hypot(b.air.gust(i)) * 0.5f32.sqrt(), |i| floor.shelf[i] || mud[i] > 0.0);
+        let (free, waves): (Vec<f32>, Vec<f32>) = cells().map(|i| (storms[i].open((mud[i] / dt as f64 / 1e6) as f32, g.dx), storms[i].power())).unzip();
+        e.par_iter_mut().with_min_len(1024).enumerate().filter(|&(i, _)| wet(i)).for_each(|(i, e)| *e = waves::stirred(sl - z[i], free[i], dt));
 
         // Take the rock. Only what is really there joins the river.
         (self.dug, self.toll) = self.dig(&e);
         let (mut young, mut rotten, mut fresh) = (0f64, 0f64, 0f64);
         let (mut solid, mut dissolved, mut coarse) = (vec![0f64; n], vec![0f64; n], vec![0f64; n]);
         let mut moved = 0.0;
-        for &i in &v.order {
-            let i = i as usize;
-            let (x, d) = (self.dug[i], &mut self.d[i]);
+        let cols = &self.col;
+        let (soft_sand, temp) = (self.soft_sand, &self.temp);
+        let took: Vec<[f64; 4]> = self.d.par_iter_mut().zip(&mut self.erosion).zip(&self.dug).zip(&mut solid).zip(&mut dissolved).zip(&mut coarse).with_min_len(1024).enumerate().map(|(i, (((((d, wear), x), solid), dissolved), coarse))| {
+            if wet(i) {
+                return [0.0; 4];
+            }
             d.sed -= x.sed;
             d.ho -= x.ho;
             d.hc -= x.hc;
-            d.grit -= x.sed * (x.sand - self.col[i].sand);
+            d.grit -= x.sed * (x.sand - cols[i].sand);
             let m = (x.sed as f64 * RHO[SEDIMENT] + x.ho as f64 * RHO[BASALT] + x.hc as f64 * RHO[FELSIC]) * area(i);
-            moved += m;
-            solid[i] = m * (1.0 - DISSOLVED);
-            dissolved[i] = m * DISSOLVED;
+            *solid = m * (1.0 - DISSOLVED);
+            *dissolved = m * DISSOLVED;
             // Sand itself hardly dissolves, but what is not quartz rots. Basalt makes none.
             let old = (x.sed * x.sand) as f64 * RHO[SEDIMENT] * area(i);
-            let gone = old * (self.soft_sand * sand::rots(self.temp[i], runoff[i])) as f64;
+            let gone = old * (soft_sand * sand::rots(temp[i], runoff[i])) as f64;
             let rock = x.hc as f64 * RHO[FELSIC] * (1.0 - DISSOLVED) * area(i);
-            let new = rock * sand::from_rock(self.temp[i], runoff[i]) as f64;
-            coarse[i] = (old - gone + new).min(solid[i]);
-            (fresh, young, rotten) = (fresh + new, young + new - rock * sand::QUARTZ as f64, rotten + gone);
-            self.erosion[i] = x.all() / dt;
+            let new = rock * sand::from_rock(temp[i], runoff[i]) as f64;
+            *coarse = (old - gone + new).min(*solid);
+            *wear = x.all() / dt;
+            [m, new, rock * sand::QUARTZ as f64, gone]
+        }).collect();
+        for &i in &v.order {
+            let [m, new, quartz, gone] = took[i as usize];
+            moved += m;
+            (fresh, young, rotten) = (fresh + new, young + new - quartz, rotten + gone);
         }
         let all = self.sand() * RHO[SEDIMENT];
         self.soft_sand = ((self.soft_sand as f64 * all + young - rotten) / (all + fresh - rotten).max(1.0)).clamp(0.0, 1.0) as f32;
-        let Carried { drop, caught, sea: mut flux, solution, sand: laid_sand, mut sea_sand } = v.sort(&g, z, &solid, &dissolved, &coarse);
+        let Carried { drop, caught, sea: mut flux, solution, sand: laid_sand, mut sea_sand } = v.sort(&g, z, &links, solid, dissolved, coarse);
         self.sand_flux = (sea_sand.iter().sum::<f64>() / flux.iter().sum::<f64>().max(1e-9)) as f32;
-        let km = |mass: &[f64]| -> Vec<f32> { (0..n).map(|i| (mass[i] / (area(i) * RHO[SEDIMENT])) as f32).collect() };
+        let km = |mass: &[f64]| -> Vec<f32> { cells().map(|i| (mass[i] / (area(i) * RHO[SEDIMENT])) as f32).collect() };
         let (laid, caught) = (km(&drop), km(&caught));
         let lost: Vec<f32> = (0..n).map(|i| if wet(i) { 0.0 } else { self.erosion[i] * dt }).collect();
         self.ice_wear = (ground.iter().zip(&g.area).map(|(h, a)| (h * a) as f64).sum::<f64>() / lost.iter().zip(&g.area).map(|(h, a)| (h * a) as f64).sum::<f64>().max(1.0)) as f32;
         let ice: Vec<f32> = (0..n).map(mostly).collect();
-        let (valley, fjord) = valleys::carve(&g, &v, &old, &Work { z, sl, dt, lost: &lost, laid: &laid, caught: &caught, soft: &soft, bite: &bite, ground: &ground, ice: &ice });
-        for (d, (new, old)) in self.d.iter_mut().zip(valley.iter().zip(&old)) {
-            (d.cut, d.gape, d.scour) = (new.cut - old.cut, new.gape - old.gape, new.scour - old.scour);
-        }
-        self.coal = 0.0;
-        for &i in &v.order {
-            let i = i as usize;
-            let h = laid[i];
-            self.coal += wetlands::coal(g.area[i], self.swamp[i], self.veg[i], h - lost[i], dt);
-            self.d[i].sed += h;
-            if drop[i] > 0.0 {
-                self.d[i].sort(h, (laid_sand[i] / drop[i]) as f32, self.col[i].sand);
-            }
-            self.erosion[i] -= h / dt;
-        }
         self.sed_flux = (flux.iter().sum::<f64>() / dt as f64 / 1e6) as f32;
         self.sol_flux = (solution / dt as f64 / 1e6) as f32;
+        self.delta = wetlands::deltas(&g, z, sea, sl, &gl.thick, &waves, &flux, dt);
+        // What storms stir up travels on with the mud of the rivers.
+        for i in (0..n).filter(|&i| wet(i)) {
+            let x = &self.dug[i];
+            let m = x.sed as f64 * area(i) * RHO[SEDIMENT];
+            flux[i] += m;
+            sea_sand[i] += m * x.sand as f64;
+            moved += m;
+        }
+        let work = Work { z, sl, dt, lost: &lost, laid: &laid, caught: &caught, soft: &soft, bite: &bite, ground: &ground, ice: &ice };
+        let ((valley, fjord), settled) = rayon::join(|| valleys::carve(&g, &v, old, &work), || offshore::sort(&g, z, sea, sl, &floor, &free, flux, sea_sand));
+        self.coal = v.order.par_iter().with_min_len(1024).map(|&i| i as usize).map(|i| wetlands::coal(g.area[i], self.swamp[i], self.veg[i], laid[i] - lost[i], dt)).collect::<Vec<_>>().iter().sum();
+        let cols = &self.col;
+        self.d.par_iter_mut().zip(&mut self.erosion).zip(valley.par_iter().zip(old)).with_min_len(1024).enumerate().for_each(|(i, ((d, wear), (new, old)))| {
+            (d.cut, d.gape, d.scour) = (new.cut - old.cut, new.gape - old.gape, new.scour - old.scour);
+            if wet(i) {
+                return;
+            }
+            let h = laid[i];
+            d.sed += h;
+            if drop[i] > 0.0 {
+                d.sort(h, (laid_sand[i] / drop[i]) as f32, cols[i].sand);
+            }
+            *wear -= h / dt;
+        });
 
         // Dissolved rock settles as shells: on sunlit shelves, and since the Mesozoic also in the deep.
         let km = |i: usize| area(i) * RHO[SEDIMENT];
         let space = |i: usize| if wet(i) && sl - z[i] < SHELF { ((sl - z[i] - free[i].max(0.05)).max(0.0) / SHOAL) as f64 * km(i) * 0.5 } else { 0.0 };
-        let shelves: f64 = (0..n).map(space).sum();
+        let shelves: f64 = cells().map(space).collect::<Vec<_>>().iter().sum();
         let lime = solution * life::Biota::at(self.t as f32, self.clim.log_o2, self.p.life).shelf as f64;
         let fit = (lime / shelves.max(1e-9)).min(1.0);
-        self.delta = wetlands::deltas(&g, z, sea, sl, &gl.thick, &waves, &flux, dt);
-        self.swamp = (0..n)
-            .into_par_iter()
-            .with_min_len(1024)
+        self.swamp = cells()
             .map(|i| {
                 if wet(i) || v.depth[i] > 0.002 || gl.thick[i] > 0.05 {
                     return 0.0;
@@ -300,41 +350,29 @@ impl Sim {
                 wetlands::swamp(runoff[i], slope, valley[i].depth(), self.temp[i] + self.swing[i], self.delta[i], self.col[i].sandy())
             })
             .collect();
-        // What storms stir up travels on with the mud of the rivers.
-        for i in (0..n).filter(|&i| wet(i)) {
-            let x = self.dug[i];
-            let m = x.sed as f64 * km(i);
-            self.d[i].sed -= x.sed;
-            self.d[i].grit -= x.sed * (x.sand - self.col[i].sand);
-            flux[i] += m;
-            sea_sand[i] += m * x.sand as f64;
-            moved += m;
-        }
-        let offshore::Settled { drop: mud, left, sand: sea_sand, left_sand } = offshore::sort(&g, z, sea, sl, &free, flux, sea_sand);
+        let offshore::Settled { drop: mud, left, sand: sea_sand, left_sand } = settled;
         let abyss = solution - shelves * fit + left;
-        let mut deep = 0.0;
-        for i in (0..n).filter(|&i| wet(i)) {
-            let depth = sl - z[i];
-            if depth > 1.0 {
-                deep += area(i);
-            }
-            let h = ((mud[i] + space(i) * fit) / km(i)) as f32;
-            self.d[i].sed += h;
-            self.d[i].grit += (sea_sand[i] / km(i)) as f32 - h * self.col[i].sand;
-            self.erosion[i] = (self.dug[i].sed - h) / dt;
-        }
+        let deep: f64 = (0..n).filter(|&i| wet(i) && sl - z[i] > 1.0).map(area).sum();
         // Spread the rest evenly, over deep water if there is any, else over every cell.
         let everywhere = deep <= 0.0;
         let total = if everywhere { (0..n).map(area).sum() } else { deep };
         let ooze = (abyss / RHO[SEDIMENT] / total) as f32;
         let ooze_sand = (left_sand / RHO[SEDIMENT] / total) as f32;
-        for i in 0..n {
-            if everywhere || wet(i) && sl - z[i] > 1.0 {
-                self.d[i].sed += ooze;
-                self.d[i].grit += ooze_sand - ooze * self.col[i].sand;
-                self.erosion[i] -= ooze / dt;
+        self.d.par_iter_mut().zip(&mut self.erosion).zip(&self.dug).with_min_len(1024).enumerate().for_each(|(i, ((d, wear), x))| {
+            if wet(i) {
+                let h = ((mud[i] + space(i) * fit) / km(i)) as f32;
+                d.sed -= x.sed;
+                d.grit -= x.sed * (x.sand - cols[i].sand);
+                d.sed += h;
+                d.grit += (sea_sand[i] / km(i)) as f32 - h * cols[i].sand;
+                *wear = (x.sed - h) / dt;
             }
-        }
+            if everywhere || wet(i) && sl - z[i] > 1.0 {
+                d.sed += ooze;
+                d.grit += ooze_sand - ooze * cols[i].sand;
+                *wear -= ooze / dt;
+            }
+        });
         // Mud has raised the floors of lakes. One that filled up is a plain by the end of the step.
         for i in 0..n {
             if v.depth[i] <= 0.0 {
@@ -348,9 +386,7 @@ impl Sim {
         self.lake_water = (0..n).map(|i| (v.depth[i] + if wet(i) || gl.thick[i] > 0.05 { 0.0 } else { valley[i].room() }) as f64 * area(i)).sum();
         self.runoff = v.to_sea as f32;
         self.inland = v.inland;
-        for i in 0..n {
-            self.flow[i] = g.nb(i).iter().position(|&j| j == v.out[i][0].to).unwrap_or(6) as u8;
-        }
+        self.flow = cells().map(|i| g.nb(i).iter().position(|&j| j == v.out[i][0].to).unwrap_or(6) as u8).collect();
         let rate = 1.0 - (-dt / 0.4).exp();
         for &i in &v.order {
             let i = i as usize;

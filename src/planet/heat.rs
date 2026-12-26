@@ -175,8 +175,8 @@ trait Number: Copy + Default + std::ops::Add<Output = Self> + std::ops::Sub<Outp
     fn real(x: f64) -> Self;
     fn times(self, x: f64) -> Self;
     fn size(self) -> f64;
-    /// Sum of a* b.
-    fn dot(a: &[Self], b: &[Self]) -> Self;
+    /// Its part of a scalar product, a* b.
+    fn dot(self, b: Self) -> Self;
 }
 impl Number for f64 {
     fn real(x: f64) -> f64 {
@@ -188,8 +188,8 @@ impl Number for f64 {
     fn size(self) -> f64 {
         self.abs()
     }
-    fn dot(a: &[f64], b: &[f64]) -> f64 {
-        a.iter().zip(b).map(|(a, b)| a * b).sum()
+    fn dot(self, b: f64) -> f64 {
+        self * b
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -227,15 +227,10 @@ impl Number for Complex {
         Complex(self.0 * x, self.1 * x)
     }
     fn size(self) -> f64 {
-        self.0.hypot(self.1)
+        (self.0 * self.0 + self.1 * self.1).sqrt()
     }
-    fn dot(a: &[Complex], b: &[Complex]) -> Complex {
-        let (mut re, mut im) = (0f64, 0f64);
-        for (a, b) in a.iter().zip(b) {
-            re += a.0 * b.0 + a.1 * b.1;
-            im += a.0 * b.1 - a.1 * b.0;
-        }
-        Complex(re, im)
+    fn dot(self, b: Complex) -> Complex {
+        Complex(self.0 * b.0 + self.1 * b.1, self.0 * b.1 - self.1 * b.0)
     }
 }
 
@@ -248,17 +243,31 @@ pub(super) fn solve(g: &Grid, t: &Ties, own: &[f32], rhs: &[f32], x: &mut [f32],
     x.iter_mut().zip(y).for_each(|(x, y)| *x = y as f32);
     rounds
 }
+/// A cell's neighbours and how much it takes from each. Pentagons take nothing from themselves as a sixth, so all rows are alike.
+struct Row {
+    near: [f64; 6],
+    from: [u32; 6],
+}
+impl Row {
+    #[inline(always)]
+    fn sum<T: Number>(&self, v: &[T]) -> T {
+        self.near.iter().zip(&self.from).fold(T::default(), |s, (&w, &j)| s + v[j as usize].times(w))
+    }
+}
 fn iterate<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], close: f64) -> usize {
     let n = g.n;
     let zero = T::default();
     // Every row is divided by its own weight, which evens out sea and land.
     let one: Vec<T> = (0..n).map(|i| T::real(1.0) / (own[i] + T::real(t.here[i] as f64))).collect();
-    let apply = |v: &[T], out: &mut [T]| {
-        for i in 0..n {
-            let from = g.nb(i).iter().zip(&t.near[i]).fold(zero, |s, (&j, &w)| s + v[j as usize].times(w as f64));
-            out[i] = v[i] - from * one[i];
-        }
-    };
+    let rows: Vec<Row> = (0..n)
+        .map(|i| {
+            let m = g.nn[i] as usize;
+            Row { near: std::array::from_fn(|k| if k < m { t.near[i][k] as f64 } else { 0.0 }), from: std::array::from_fn(|k| if k < m { g.ring[i][k] } else { i as u32 }) }
+        })
+        .collect();
+    let (rows, one, rhs) = (&rows[..n], &one[..n], &rhs[..n]);
+    // The largest that any row is off. Never less than what is not a number.
+    let worse = |m: f64, r: T| { let r = r.size(); if r.is_finite() { m.max(r) } else { f64::INFINITY } };
     let mut v = vec![zero; n];
     // Now and then the method loses its way and runs off to huge numbers. Then it starts afresh from the best answer so far, and never hands
     // back a worse one. (It once drove 158,000 million m^3/s of water through an ocean, and the planet froze to absolute zero.)
@@ -267,14 +276,13 @@ fn iterate<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], clo
     let (mut round, mut tries) = (0, 0);
     while round < 400 {
         x.copy_from_slice(&best);
-        apply(x, &mut v);
-        let mut r: Vec<T> = (0..n).map(|i| rhs[i] * one[i] - v[i]).collect();
+        let mut r: Vec<T> = (0..n).map(|i| rhs[i] * one[i] - (x[i] - rows[i].sum(x) * one[i])).collect();
         // What the search is measured against. The same again would only repeat the failure, so each new try weighs the cells differently.
         let r0: Vec<T> = r.iter().enumerate().map(|(i, r)| r.times(if tries == 0 { 1.0 } else { ((i * 7919 + tries * 104729) % 1000) as f64 / 500.0 })).collect();
         let (mut p, mut s, mut w) = (r.clone(), vec![zero; n], vec![zero; n]);
-        let mut rho = T::dot(&r0, &r);
+        let mut rho = r0.iter().zip(&r).fold(zero, |s, (a, &b)| s + a.dot(b));
+        let mut off = r.iter().fold(0f64, |m, &r| worse(m, r));
         for turn in 0..60 {
-            let off = r.iter().map(|r| r.size()).fold(0f64, |m, r| if r.is_finite() { m.max(r) } else { f64::INFINITY });
             if off < least {
                 least = off;
                 best.copy_from_slice(x);
@@ -286,23 +294,31 @@ fn iterate<T: Number>(g: &Grid, t: &Ties, own: &[T], rhs: &[T], x: &mut [T], clo
                 break;
             }
             round += 1;
-            apply(&p, &mut v);
-            let alpha = rho / T::dot(&r0, &v);
-            for i in 0..n {
-                s[i] = r[i] - alpha * v[i];
+            // The sums over all cells are taken on the way. Each addition has to wait for the last, and here there is other work to do meanwhile.
+            let mut sum = zero;
+            for (((v, row), &one), (&at, &r0)) in v.iter_mut().zip(rows).zip(one).zip(p.iter().zip(&r0)) {
+                *v = at - row.sum(&p) * one;
+                sum = sum + r0.dot(*v);
             }
-            apply(&s, &mut w);
-            let omega = T::dot(&w, &s) / T::real(T::dot(&w, &w).size().max(1e-30));
-            for i in 0..n {
-                x[i] = x[i] + alpha * p[i] + omega * s[i];
-                r[i] = s[i] - omega * w[i];
+            let alpha = rho / sum;
+            s.iter_mut().zip(&r).zip(&v).for_each(|((s, &r), &v)| *s = r - alpha * v);
+            let (mut along, mut long) = (zero, zero);
+            for (((w, row), &one), &at) in w.iter_mut().zip(rows).zip(one).zip(&s) {
+                *w = at - row.sum(&s) * one;
+                (along, long) = (along + w.dot(at), long + w.dot(*w));
             }
-            let next = T::dot(&r0, &r);
+            let omega = along / T::real(long.size().max(1e-30));
+            off = 0.0;
+            let mut next = zero;
+            for (((x, r), &r0), ((&p, &s), &w)) in x.iter_mut().zip(&mut r).zip(&r0).zip(p.iter().zip(&s).zip(&w)) {
+                *x = *x + alpha * p + omega * s;
+                *r = s - omega * w;
+                off = worse(off, *r);
+                next = next + r0.dot(*r);
+            }
             let beta = next / rho * (alpha / omega);
             rho = next;
-            for i in 0..n {
-                p[i] = r[i] + beta * (p[i] - omega * v[i]);
-            }
+            p.iter_mut().zip(&r).zip(&v).for_each(|((p, &r), &v)| *p = r + beta * (*p - omega * v));
         }
         round += 1;
         tries += 1;
@@ -319,9 +335,10 @@ pub(super) fn storms(g: &Grid, warm: &[f32], spin: f32) -> Vec<f32> {
     const FEELS: f32 = 1000.0;
     // A round in which each cell takes half from its neighbours spreads things by half a cell.
     let rounds = (2.0 * FEELS / g.dx).powi(2).round() as usize;
-    let mut warm = warm.to_vec();
+    let (mut warm, mut from) = (warm.to_vec(), warm.to_vec());
     for _ in 0..rounds {
-        warm = (0..g.n).map(|i| 0.5 * warm[i] + 0.5 * g.nb(i).iter().map(|&j| warm[j as usize]).sum::<f32>() / g.nb(i).len() as f32).collect();
+        std::mem::swap(&mut warm, &mut from);
+        warm.iter_mut().enumerate().for_each(|(i, w)| *w = 0.5 * from[i] + 0.5 * g.nb(i).iter().map(|&j| from[j as usize]).sum::<f32>() / g.nb(i).len() as f32);
     }
     (0..g.n).map(|i| water::storms(g.grad(i, |j| warm[j]).len(), g.pos[i].y, spin)).collect()
 }

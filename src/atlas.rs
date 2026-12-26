@@ -389,7 +389,7 @@ fn algae(f: &Frame, land: &[bool], across: &[u32]) -> Vec<f32> {
     let g = &*f.grid;
     let sea: Vec<bool> = land.iter().map(|l| !l).collect();
     let wind: Vec<V3> = (0..g.n).map(|i| { let (e, n) = g.pos[i].east_north(); e * f.get(F::WindE, i) + n * f.get(F::WindN, i) }).collect();
-    let mut up = crate::planet::rising(g, &sea, &wind, 24.0 / crate::planet::day_length(f.t));
+    let mut up = crate::planet::wells_up(g, &sea, &wind, 24.0 / crate::planet::day_length(f.t));
     // The fit was made with cells of 480 km.
     for _ in 0..(2.0 * (200.0 / g.dx).powi(2)).round() as usize {
         up = (0..g.n).into_par_iter().map(|i| {

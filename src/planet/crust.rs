@@ -25,22 +25,37 @@ pub const LOAD: f32 = 1.454;
 
 /// Per-column ageing that needs no neighbours.
 #[inline(always)]
-pub fn evolve(c: &mut Col, dt: f32, lith_max: f32) {
+pub fn evolve(c: &mut Col, dt: f32, lith_max: f32, f: &Fades) {
     if c.cont() {
         // Conductive relaxation towards a thickness set by how depleted the root is.
         let eq = 40.0 + 270.0 * c.depl;
-        c.lith += (eq - c.lith) * (1.0 - (-dt / 160.0).exp());
+        c.lith += (eq - c.lith) * f.root;
     } else {
         // lith = 10 sqrt(age), written as growth of lith^2.
         if c.lith < lith_max {
             c.lith = (c.lith * c.lith + 100.0 * dt).sqrt().min(lith_max);
         }
     }
-    c.weak *= (-dt / 700.0).exp();
-    c.volc *= (-dt / 3.0).exp();
-    c.imp *= (-dt / 220.0).exp();
-    c.strain *= (-dt / 25.0).exp();
-    c.dent *= (-dt / DENT_LASTS).exp();
+    c.weak *= f.weak;
+    c.volc *= f.volc;
+    c.imp *= f.imp;
+    c.strain *= f.strain;
+    c.dent *= f.dent;
+}
+/// What is left of each trace after a step, and how much of its way the root of a continent goes in that time.
+pub struct Fades {
+    root: f32,
+    weak: f32,
+    volc: f32,
+    imp: f32,
+    strain: f32,
+    dent: f32,
+}
+impl Fades {
+    pub fn new(dt: f32) -> Fades {
+        let left = |lasts: f32| (-dt / lasts).exp();
+        Fades { root: 1.0 - left(160.0), weak: left(700.0), volc: left(3.0), imp: left(220.0), strain: left(25.0), dent: left(DENT_LASTS) }
+    }
 }
 
 /// Elevation (km) of a column in air, relative to the datum where a fresh 7 km thick mid-ocean
@@ -56,6 +71,8 @@ pub fn float(c: &Col) -> f32 {
 /// Volcanoes stand where the slab has come to a depth of about 100 km. That is 166 km behind the trench on average, 60 more or less (Gill 1981 †).
 const BEHIND: f32 = 166.0;
 const STRAYS: f32 = 60.0;
+/// How far from the trench magma still comes up, km.
+const ARC: f32 = 330.0;
 
 /// Behind trenches the plate is 50 to 60 km thick over 250 to more than 900 km, against 150 to 300 under old cores of continents (Currie &
 /// Hyndman 2006, Hyndman et al. 2005). Here it is worn down to `HOT_LITH` km, less so from 0.7 of `HOT_REACH` km on.
@@ -67,23 +84,26 @@ const HOT_IN: f32 = 15.0;
 impl Sim {
     /// How much of the magma of the trenches near it each cell gets, compared with others. Volcanoes stand well behind the trench, and in groups
     /// some hundred km long with quiet stretches between, not in an even wall. The magma was once thickest in the trench itself, so every such coast had a smooth, steep rim, and island arcs were
-    /// ribbons of constant width.
-    fn arcs(&self) -> Vec<f32> {
+    /// ribbons of constant width. Also gives the cells around every such trench cell and how far away they are.
+    #[allow(clippy::type_complexity)]
+    fn arcs(&self) -> (Vec<f32>, Vec<(usize, Vec<(u32, f32)>)>) {
         /// How far apart groups of volcanoes lie, half a wave, km, and how unequal they are, as a power of e.
         const GROUPS: f32 = 250.0;
         const UNEQUAL: f32 = 0.9;
         let g = &*self.g;
         let mut far = vec![f32::MAX; g.n];
-        for i in (0..g.n).filter(|&i| self.btype[i] == B_TRENCH && self.overriding[i]) {
-            for (j, d) in g.disc(g.pos[i], 330f32.max(1.2 * g.dx)) {
-                if self.own[j as usize] == self.own[i] {
+        let trench: Vec<usize> = (0..g.n).filter(|&i| self.btype[i] == B_TRENCH && self.overriding[i]).collect();
+        let around: Vec<_> = trench.into_par_iter().with_min_len(16).map(|i| (i, g.disc(g.pos[i], ARC.max(1.2 * g.dx)))).collect();
+        for (i, disc) in &around {
+            for &(j, d) in disc {
+                if self.own[j as usize] == self.own[*i] {
                     far[j as usize] = far[j as usize].min(d);
                 }
             }
         }
         // Coarse cells blur the arc.
         let wide = STRAYS.hypot(0.25 * g.dx);
-        far.par_iter()
+        let share = far.par_iter()
             .with_min_len(1024)
             .enumerate()
             .map(|(i, &d)| {
@@ -94,7 +114,8 @@ impl Sim {
                 let x = self.plates[self.own[i] as usize].m.tmul(g.pos[i]) * (R_EARTH / GROUPS);
                 (-0.5 * ((d - BEHIND) / wide).powi(2) + UNEQUAL * fbm(x, self.p.seed as u32 ^ 77, 1) / 0.18).exp()
             })
-            .collect()
+            .collect();
+        (share, around)
     }
     /// Felsic crust production at arcs, plume volcanism, melting of thick basalt.
     pub(crate) fn magmatism(&mut self) {
@@ -109,11 +130,8 @@ impl Sim {
         // feed no volcanoes yet, so ripe ones make more.
         // Hot slabs themselves melted (tonalites). Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
         let make = 1.75 * (1.0 + 0.4 * hot);
-        let share = self.arcs();
-        for i in 0..g.n {
-            if self.btype[i] != B_TRENCH || !self.overriding[i] {
-                continue;
-            }
+        let (share, around) = self.arcs();
+        for (i, disc) in around {
             let slab = self.col[i].slab;
             let len = 0.5 * g.elen[i][..g.nn[i] as usize].iter().zip(g.nb(i)).filter(|(_, &j)| self.own[j as usize] != self.own[i]).map(|e| e.0).sum::<f32>()
                 + 0.25 * g.dx;
@@ -124,7 +142,7 @@ impl Sim {
             if v > 0.0 {
                 self.volc_total += v;
                 self.books.flow(Flow::Arcs, v);
-                self.spread(i, 330.0, v, |s, j| {
+                self.spread_over(disc, i, ARC, v, |s, j| {
                     if s.own[j] != own { 0.0 }
                     // Thick crust fills its own melt trap; magma stalls and spreads.
                     else { share[j] * (sat((60.0 - s.col[j].hc) / 25.0) + 0.05) }
@@ -183,7 +201,7 @@ impl Sim {
 
         // Thick mafic crust melts at its base to felsic (TTG) magma while the dense residue
         // founders. This built the first continents and shuts down as the mantle cools.
-        let col = &self.col;
+        let (col, sinks) = (&self.col, 1.0 - (-dt / 40.0).exp());
         let add: f32 = self
             .d
             .par_iter_mut()
@@ -197,7 +215,7 @@ impl Sim {
                 if x <= 0.0 {
                     return 0.0;
                 }
-                let drip = x * (1.0 - (-dt / 40.0).exp());
+                let drip = x * sinks;
                 let ttg = drip * 0.16 * (0.15 + 0.85 * hot);
                 d.ho -= drip;
                 d.hc += ttg;
@@ -218,14 +236,17 @@ impl Sim {
     pub(crate) fn hot_ground(&mut self) {
         let g = self.g.clone();
         // How far each cell lies behind the nearest trench of its plate, and that trench. Slabs give off water once they are deep.
-        let mut near: Vec<(f32, u32)> = (0..g.n).map(|i| (if self.pulls(i, 200.0) { 0.0 } else { HOT_REACH }, i as u32)).collect();
+        let mut near: Vec<(f32, u32)> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| (if self.pulls(i, 200.0) { 0.0 } else { HOT_REACH }, i as u32)).collect();
         let mut todo: VecDeque<usize> = (0..g.n).filter(|&i| near[i].0 == 0.0).collect();
         while let Some(i) = todo.pop_front() {
             let from = near[i].1;
             for &j in g.nb(i) {
                 let j = j as usize;
+                if self.own[j] != self.own[i] || near[j].0 == 0.0 {
+                    continue;
+                }
                 let d = (g.pos[j] - g.pos[from as usize]).len() * R_EARTH;
-                if self.own[j] == self.own[i] && d < near[j].0 {
+                if d < near[j].0 {
                     near[j] = (d, from);
                     todo.push_back(j);
                 }
@@ -339,18 +360,21 @@ impl Sim {
     /// Find the sea level that holds the ocean's volume, then add the water load.
     fn flood(&mut self) {
         let g = self.g.clone();
-        let ice: f64 = (0..g.n).map(|i| if self.col[i].cont() { (self.ice[i] * g.area[i]) as f64 * 0.92 } else { 0.0 }).sum();
+        let ice: f64 = (0..g.n).into_par_iter().with_min_len(2048).map(|i| if self.col[i].cont() { (self.ice[i] * g.area[i]) as f64 * 0.92 } else { 0.0 }).collect::<Vec<_>>().iter().sum();
         let vol = (self.water - (ice + self.lake_water + self.plant_water + self.soil_water).min(self.water * 0.5)).max(0.0);
         let z = &self.z;
         let level = |sea: &[bool]| {
-            let volume = |sl: f32| -> f64 {
-                z.par_iter().zip(&g.area).zip(sea).fold_chunks(PORTION, || 0f64, |v, ((&z, &a), &s)| v + if s { ((sl - z).max(0.0) * LOAD * a) as f64 } else { 0.0 }).collect::<Vec<_>>().iter().sum()
-            };
+            // Height and area of all sea floor, in portions.
+            let mut floor: Vec<Vec<(f32, f32)>> = z.par_chunks(PORTION).zip(g.area.par_chunks(PORTION)).zip(sea.par_chunks(PORTION))
+                .map(|((z, a), sea)| z.iter().zip(a).zip(sea).filter(|x| *x.1).map(|((&z, &a), _)| (z, a)).collect()).collect();
             let (mut lo, mut hi) = (-12.0f32, 14.0f32);
             for _ in 0..22 {
                 let m = 0.5 * (lo + hi);
-                if volume(m) > vol {
+                let volume = |f: &Vec<(f32, f32)>| f.iter().fold(0f64, |v, &(z, a)| v + ((m - z).max(0.0) * LOAD * a) as f64);
+                if floor.par_iter().map(volume).collect::<Vec<_>>().iter().sum::<f64>() > vol {
                     hi = m;
+                    // The sea will not stand higher, so ground above this holds none.
+                    floor.par_iter_mut().for_each(|f| f.retain(|x| x.0 < m));
                 } else {
                     lo = m;
                 }
@@ -381,7 +405,7 @@ impl Sim {
 fn bend(g: &Grid, mut z: Vec<f32>, lith: impl Fn(usize) -> f32 + Sync, blur: &[f32]) -> Vec<f32> {
     let cells = (240.0 / g.dx).powi(2);
     let rounds = cells.round().max(1.0);
-    let share: Vec<f32> = (0..g.n).map(|i| ((0.11 * (lith(i) / 110.0).min(1.2) * cells / rounds + 1.0 / 6.0).max(1.0 / 3.0) - blur[i] / rounds).max(0.0)).collect();
+    let share: Vec<f32> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| ((0.11 * (lith(i) / 110.0).min(1.2) * cells / rounds + 1.0 / 6.0).max(1.0 / 3.0) - blur[i] / rounds).max(0.0)).collect();
     let mut from = vec![0f32; g.n];
     for _ in 0..rounds as usize {
         std::mem::swap(&mut z, &mut from);
@@ -399,20 +423,22 @@ pub(super) const STRAIT: f32 = 0.03;
 
 /// Cells below sea level that the ocean reaches.
 pub(super) fn reached(g: &Grid, z: &[f32], sl: f32) -> Vec<bool> {
-    let mut seen = vec![false; g.n];
+    let cells = || (0..g.n).into_par_iter().with_min_len(2048);
     let deepest = (0..g.n).min_by(|&a, &b| z[a].total_cmp(&z[b])).unwrap();
-    let mut todo: Vec<usize> = (0..g.n).filter(|&i| i == deepest || z[i] < sl - 3.0 && !g.nb(i).iter().any(|&j| z[j as usize] > sl)).collect();
-    todo.iter().for_each(|&i| seen[i] = true);
+    let mut seen: Vec<bool> = cells().map(|i| i == deepest || z[i] < sl - 3.0 && !g.nb(i).iter().any(|&j| z[j as usize] > sl)).collect();
+    let leads = |i: usize, j: usize| z[j] <= sl || z[i] <= sl && z[j] < sl + STRAIT;
+    // The deep sea is all seen already, so the search begins at its rim.
+    let mut todo: Vec<usize> = cells().filter(|&i| seen[i] && g.nb(i).iter().any(|&j| !seen[j as usize] && leads(i, j as usize))).collect();
     while let Some(i) = todo.pop() {
-        for &j in g.nb(i) {
-            let j = j as usize;
-            if !seen[j] && (z[j] <= sl || z[i] <= sl && z[j] < sl + STRAIT) {
+        for j in g.nb(i).iter().map(|&j| j as usize) {
+            if !seen[j] && leads(i, j) {
                 seen[j] = true;
                 todo.push(j);
             }
         }
     }
-    (0..g.n).map(|i| seen[i] && z[i] <= sl).collect()
+    seen.par_iter_mut().with_min_len(4096).zip(z).for_each(|(s, &z)| *s &= z <= sl);
+    seen
 }
 
 #[cfg(test)]
