@@ -51,6 +51,7 @@ impl Sim {
         self.c2f = Arc::new(g.pos.par_iter().map(|&x| self.cg.bary(x)).collect());
         self.gather = Arc::new(shine::Gather::new(self.cg.n, &self.c2f));
         self.blend = Arc::new(g.pos.par_iter().map(|&x| self.cg.blend(x)).collect());
+        self.ways = Arc::new(waves::Ways::new(&g));
 
         // Plates. A new column at a plate's edge has one neighbour in it and one beyond. It belongs to the plate if the map shows the plate there.
         let own = &self.own;

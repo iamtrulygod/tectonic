@@ -5,6 +5,7 @@
 use super::offshore::SHOAL;
 use super::*;
 use std::f32::consts::{PI, TAU};
+use std::sync::OnceLock;
 
 const G: f32 = 9.81;
 /// How much faster the storms that shape the floor blow than the wind with its gusts that makes water evaporate. Fitted to the mean depths of nine real seas,
@@ -43,7 +44,7 @@ impl Waves {
         Waves { high: (0.0413 * x.sqrt()).min(211.5) * pull * pull / G, long: (0.651 * x.cbrt()).min(239.8) * pull / G }
     }
     /// Those of storms of 15 m/s over an ocean.
-    fn ocean() -> Waves {
+    pub(super) fn ocean() -> Waves {
         Waves::raised(15.0, water::STIR)
     }
     /// How deep they stir mud, km. The water under a wave moves in circles that shrink with depth.
@@ -70,44 +71,91 @@ pub(super) fn stirred(depth: f32, open: f32, dt: f32) -> f32 {
     (open - depth).max(0.0) / SHOAL * (1.0 - (-dt / STIRRED).exp())
 }
 
-/// Open water that the waves at `i` have crossed, km, less what shelves took from them: `kept` is the share that a cell leaves them on `step` km, and `way` the
-/// sine and cosine of the angle after each step. Storms come from everywhere, and the half of all directions with the longest way counts. No storm raises waves
-/// over a longer stretch than its own size.
-fn fetch(g: &Grid, sea: &[bool], kept: &[f32], step: f32, way: &[(f32, f32)], i: usize) -> f32 {
-    const WAYS: usize = 12;
-    let (east, north) = g.pos[i].east_north();
-    let mut left = Vec::with_capacity(way.len());
-    let mut all: [f32; WAYS] = std::array::from_fn(|k| {
-        let (s, c) = (TAU * (k as f32 + 0.5) / WAYS as f32).sin_cos();
+/// Directions that storms come from.
+const FROM: usize = 12;
+/// Move of a way that stays in its cell. Smaller ones lead to a neighbour, greater ones to the cell beyond the edge between two of them.
+const STAY: u8 = 6;
+
+/// Straight ways out of each cell, as moves from neighbour to neighbour. They only depend on the grid, so those of a cell are worked out when they are first
+/// needed and then kept: finding them anew took a fifth of every step on cells 120 km wide, and half as wide cells need eight times as long.
+pub(crate) struct Ways {
+    /// Sine and cosine of the angle after each step of half a cell.
+    turn: Vec<(f32, f32)>,
+    /// Two moves to a byte, one direction after the other.
+    moves: Vec<OnceLock<Box<[u8]>>>,
+}
+impl Ways {
+    pub(crate) fn new(g: &Grid) -> Ways {
+        let step = 0.5 * g.dx;
+        let most = ((water::STIR + 2.0 * SHELF_LOSS) / step).ceil() as usize;
+        Ways { turn: (1..=most).map(|d| (d as f32 * step / R_EARTH).sin_cos()).collect(), moves: vec![OnceLock::new(); g.n] }
+    }
+    /// Where a move from `at` leads.
+    #[inline(always)]
+    fn go(g: &Grid, at: usize, m: u8) -> usize {
+        if m > STAY {
+            return Ways::beyond(g, at, (m - STAY - 1) as usize);
+        }
+        // Whether a way stays is as good as chance to the processor, so it had better not have to guess.
+        let next = g.ring[at][m.min(STAY - 1) as usize] as usize;
+        if m == STAY { at } else { next }
+    }
+    #[cold]
+    fn beyond(g: &Grid, at: usize, k: usize) -> usize {
+        let nb = g.nb(at);
+        let (a, b) = (nb[k % nb.len()] as usize, nb[(k + 1) % nb.len()] as usize);
+        g.nb(a).iter().map(|&j| j as usize).find(|&j| j != at && g.nb(b).contains(&(j as u32))).unwrap()
+    }
+    /// The moves from `i` in one of the directions. Where the cells are small, a step can cut a corner.
+    fn out<'a>(&'a self, g: &'a Grid, i: usize, k: usize) -> impl Iterator<Item = u8> + 'a {
+        let (east, north) = g.pos[i].east_north();
+        let (s, c) = (TAU * (k as f32 + 0.5) / FROM as f32).sin_cos();
         let along = east * s + north * c;
-        let (mut at, mut deep) = (i as u32, 0.0);
-        left.clear();
-        for &(s, c) in way {
-            let k = kept[at as usize];
-            left.push(k);
-            // Waves that have come this far over the open ocean do not grow any more.
-            deep = if k == 1.0 { deep + step } else { 0.0 };
-            if deep >= water::STIR {
-                break;
-            }
-            at = g.walk(g.pos[i] * c + along * s, at);
-            if !sea[at as usize] {
-                break;
+        let mut at = i as u32;
+        self.turn.iter().map(move |&(s, c)| {
+            let from = at;
+            at = g.walk(g.pos[i] * c + along * s, from);
+            if at == from { STAY } else { (0..2 * STAY + 1).find(|&m| Ways::go(g, from as usize, m) == at as usize).unwrap() }
+        })
+    }
+    /// Open water that the waves at `i` have crossed, km, less what shelves took from them: `kept` is the share that a cell leaves them on half its width, and
+    /// negative on land. Storms come from everywhere, and the half of all directions with the longest way counts. No storm raises waves over a longer stretch than
+    /// its own size.
+    fn fetch(&self, g: &Grid, kept: &[f32], i: usize) -> f32 {
+        let (step, row) = (0.5 * g.dx, self.turn.len().div_ceil(2));
+        let moves = self.moves[i].get_or_init(|| {
+            let mut all = vec![0; FROM * row];
+            all.chunks_mut(row).enumerate().for_each(|(k, to)| self.out(g, i, k).enumerate().for_each(|(d, m)| to[d / 2] |= m << (4 * (d % 2))));
+            all.into()
+        });
+        // What each step leaves of the waves, and nothing beyond the end of a way.
+        let mut left = vec![[0.0; FROM]; self.turn.len()];
+        for from in 0..FROM {
+            let (mut at, mut deep) = (i, 0.0);
+            for (d, left) in left.iter_mut().enumerate() {
+                let k = kept[at];
+                if k < 0.0 {
+                    break;
+                }
+                left[from] = k;
+                // Waves that have come this far over the open ocean do not grow any more.
+                deep = if k == 1.0 { deep + step } else { 0.0 };
+                if deep >= water::STIR {
+                    break;
+                }
+                at = Ways::go(g, at, moves[from * row + d / 2] >> (4 * (d % 2)) & 15);
             }
         }
-        left.iter().rev().fold(0.0, |f: f32, k| (f + step).min(water::STIR) * k)
-    });
-    all.sort_unstable_by(f32::total_cmp);
-    all[WAYS / 2..].iter().sum::<f32>() / (WAYS / 2) as f32
-}
-
-/// Waves of storms on every sea cell where `near` holds, and elsewhere those of an ocean. `wind` is the root mean square of its speed, m/s.
-pub(super) fn storms(g: &Grid, sea: &[bool], depth: impl Fn(usize) -> f32 + Sync, wind: impl Fn(usize) -> f32 + Sync, near: impl Fn(usize) -> bool + Sync) -> Vec<Waves> {
-    let step = 0.5 * g.dx;
-    let kept: Vec<f32> = (0..g.n).map(|i| kept(depth(i), step)).collect();
-    let most = ((water::STIR + 2.0 * SHELF_LOSS) / step).ceil() as usize;
-    let way: Vec<(f32, f32)> = (1..=most).map(|d| (d as f32 * step / R_EARTH).sin_cos()).collect();
-    (0..g.n).into_par_iter().with_min_len(256).map(|i| if sea[i] && near(i) { Waves::raised(STORM * wind(i), fetch(g, sea, &kept, step, &way, i)) } else { Waves::ocean() }).collect()
+        let mut all = [0f32; FROM];
+        left.iter().rev().for_each(|left| all.iter_mut().zip(left).for_each(|(f, k)| *f = (*f + step).min(water::STIR) * k));
+        all.sort_unstable_by(f32::total_cmp);
+        all[FROM / 2..].iter().sum::<f32>() / (FROM / 2) as f32
+    }
+    /// Waves of storms on every sea cell where `near` holds. Elsewhere they are those of an ocean. `wind` is the root mean square of its speed, m/s.
+    pub(super) fn storms(&self, g: &Grid, sea: &[bool], depth: impl Fn(usize) -> f32 + Sync, wind: impl Fn(usize) -> f32 + Sync, near: impl Fn(usize) -> bool + Sync) -> Vec<Option<Waves>> {
+        let kept: Vec<f32> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| if sea[i] { kept(depth(i), 0.5 * g.dx) } else { -1.0 }).collect();
+        (0..g.n).into_par_iter().with_min_len(256).map(|i| (sea[i] && near(i)).then(|| Waves::raised(STORM * wind(i), self.fetch(g, &kept, i)))).collect()
+    }
 }
 
 #[cfg(test)]
@@ -136,11 +184,39 @@ mod tests {
         assert!((6.0..10.0).contains(&w.high) && (10.0..14.0).contains(&w.long), "{} m, {} s", w.high, w.long);
     }
 
+    /// The remembered ways pass the cells that are really nearest.
+    #[test]
+    fn remembered_ways_are_straight() {
+        for level in 3..=8 {
+            let g = Grid::new(level);
+            let ways = Ways::new(&g);
+            // Every cell of the finest grids takes more than a minute, and all of them are fine.
+            let skip = match level { 7 => 7, 8 => 101, _ => 1 };
+            let cut: usize = (0..g.n / skip).into_par_iter().map(|i| {
+                let i = i * skip;
+                let (east, north) = g.pos[i].east_north();
+                (0..FROM).map(|k| {
+                    let (s, c) = (TAU * (k as f32 + 0.5) / FROM as f32).sin_cos();
+                    let mut at = i;
+                    ways.out(&g, i, k).zip(&ways.turn).filter(|&(m, &(sin, cos))| {
+                        at = Ways::go(&g, at, m);
+                        let q = g.pos[i] * cos + (east * s + north * c) * sin;
+                        // Halfway between two cells either will do.
+                        assert!(g.pos[at].dot(q) > g.pos[g.nearest(q) as usize].dot(q) - 3e-7);
+                        m > STAY
+                    }).count()
+                }).sum::<usize>()
+            }).sum();
+            eprintln!("level {level}: {:.4}% of all steps cut a corner", 100.0 * cut as f32 / (g.n / skip * FROM * ways.turn.len()) as f32);
+        }
+    }
+
     /// Mud could once fill any sea far from the open ocean up to its surface.
     #[test]
     fn enclosed_seas_stay_open_except_where_much_mud_comes() {
         for level in 5..=6 {
             let g = Grid::new(level);
+            let ways = Ways::new(&g);
             let mid = V3::from_lat_lon(0.0, 0.0);
             let far = |i: usize| g.pos[i].dot(mid).clamp(-1.0, 1.0).acos() * R_EARTH;
             // Three round seas 500, 1000 and 1500 km across, and an ocean.
@@ -149,7 +225,7 @@ mod tests {
             for r in [250.0, 500.0, 750.0, 9000.0] {
                 let sea: Vec<bool> = (0..g.n).map(|i| far(i) < r).collect();
                 let start = std::time::Instant::now();
-                let w = storms(&g, &sea, |_| if r > 5000.0 { 4.0 } else { 0.05 }, |_| 11.5, |_| true)[i];
+                let w = ways.storms(&g, &sea, |_| if r > 5000.0 { 4.0 } else { 0.05 }, |_| 11.5, |_| true)[i].unwrap();
                 let took = start.elapsed().as_secs_f32() * 1e3;
                 let (small, great) = (w.open(0.002, g.dx), w.open(1.0, g.dx));
                 eprintln!("level {level}, {r} km: {:.0} m, power {:.2}, with a small river {:.0} m, with a great one {:.0} m, worked out in {took:.1} ms", w.reach() * 1e3, w.power(), small * 1e3, great * 1e3);

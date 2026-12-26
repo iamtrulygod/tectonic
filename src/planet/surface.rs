@@ -261,8 +261,9 @@ impl Sim {
         let mut mud = v.sort(&g, z, &links, load, vec![], vec![]).sea;
         offshore::along_shelf(&g, &floor.shelf, [&mut mud]);
         let [a, b] = &self.seasons;
-        let storms = waves::storms(&g, sea, |i| sl - z[i], |i| a.air.gust(i).hypot(b.air.gust(i)) * 0.5f32.sqrt(), |i| floor.shelf[i] || mud[i] > 0.0);
-        let (free, waves): (Vec<f32>, Vec<f32>) = cells().map(|i| (storms[i].open((mud[i] / dt as f64 / 1e6) as f32, g.dx), storms[i].power())).unzip();
+        let storms = self.ways.storms(&g, sea, |i| sl - z[i], |i| a.air.gust(i).hypot(b.air.gust(i)) * 0.5f32.sqrt(), |i| floor.shelf[i] || mud[i] > 0.0);
+        let deepest = waves::Waves::ocean().reach();
+        let (free, waves): (Vec<f32>, Vec<f32>) = cells().map(|i| storms[i].map_or((deepest, 1.0), |w| (w.open((mud[i] / dt as f64 / 1e6) as f32, g.dx), w.power()))).unzip();
         e.par_iter_mut().with_min_len(1024).enumerate().filter(|&(i, _)| wet(i)).for_each(|(i, e)| *e = waves::stirred(sl - z[i], free[i], dt));
 
         // Take the rock. Only what is really there joins the river.

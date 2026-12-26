@@ -332,13 +332,13 @@ pub(super) mod tests {
         }).collect();
         let sea: Vec<bool> = (0..g.n).map(|i| !f.land(i)).collect();
         let wind = |i: usize| { let j = s.g.nearest(g.pos[i]) as usize; a.air.gust(j).hypot(b.air.gust(j)) * 0.5f32.sqrt() };
-        let w = waves::storms(g, &sea, |i| if inside[i].is_some() { 0.06 } else { 3.0 }, wind, |i| inside[i].is_some());
+        let w = waves::Ways::new(g).storms(g, &sea, |i| if inside[i].is_some() { 0.06 } else { 3.0 }, wind, |i| inside[i].is_some());
         let mut off = vec![];
         for (k, x) in seas.iter().enumerate() {
             let on: Vec<usize> = (0..g.n).filter(|&i| inside[i] == Some(k)).collect();
             let mean = |f: &dyn Fn(usize) -> f32| on.iter().map(|&i| f(i)).sum::<f32>() / on.len() as f32;
-            let deep = 1000.0 * mean(&|i| w[i].reach());
-            eprintln!("{:17} {:3} cells, wind {:4.1} m/s, power {:.2}: {deep:3.0} m, really {:3.0}", x.0, on.len(), mean(&wind), mean(&|i| w[i].power()), x.5);
+            let deep = 1000.0 * mean(&|i| w[i].unwrap().reach());
+            eprintln!("{:17} {:3} cells, wind {:4.1} m/s, power {:.2}: {deep:3.0} m, really {:3.0}", x.0, on.len(), mean(&wind), mean(&|i| w[i].unwrap().power()), x.5);
             // The Yellow River fills the Bohai.
             if x.0 != "Bohai" { off.push((deep / x.5).ln()); }
         }

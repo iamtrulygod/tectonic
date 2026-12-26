@@ -405,6 +405,7 @@ pub struct Sim {
     pub(crate) gather: Arc<shine::Gather>,
     /// The same for the climate, smooth enough that its slopes do not jump from one coarse triangle to the next.
     pub(crate) blend: Arc<Vec<Blend>>,
+    pub(crate) ways: Arc<waves::Ways>,
     pub p: Params,
     pub t: f64,
     pub dt: f32,
@@ -564,7 +565,7 @@ crate::fields!(Sim {
     soft_sand, sand_flux, ice_wear, blur, lake_water, plant_water, soil_water, sea, shelter, summer_flow, runoff, sed_flux, sol_flux, inland, flow,
     erosion, heat, veg, craters, known_done, pending_impacts, impacts_total, events, stats, books, area_new, area_sub, volc_total, impact_energy,
     super_state, super_avg, last_reorg,
-} leave { g, cg, c2f, gather, blend, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
+} leave { g, cg, c2f, gather, blend, ways, edges, d, feet, dug, toll, prof, #[cfg(test)] planted });
 
 pub const PROF: [&str; 10] =
     ["forces", "remap", "boundary", "mantle", "magma", "isostasy", "climate", "surface", "apply", "reorg"];
@@ -583,8 +584,9 @@ impl Sim {
         let t = p.t_start;
         let mantle = Mantle::new(&cg, &p, &mut rng);
         let clim = Climate::new(t);
+        let ways = Arc::new(waves::Ways::new(&g));
         let mut s = Sim {
-            gather: Arc::new(shine::Gather::new(cg.n, &c2f)), c2f, blend, t: t as f64, dt: 1.0, steps: 0,
+            gather: Arc::new(shine::Gather::new(cg.n, &c2f)), c2f, blend, ways, t: t as f64, dt: 1.0, steps: 0,
             feet: vec![], dug: vec![], toll: vec![], soft_sand: 0.0, plates: vec![], next_id: 0, polarity: HashMap::new(), over: vec![],
             own: vec![0; n], col: vec![Col::default(); n], z: vec![0.0; n], btype: vec![0; n],
             conv: vec![0.0; n], overriding: vec![false; n], vel: vec![V3::ZERO; n],

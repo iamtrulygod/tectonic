@@ -51,6 +51,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Polar ice that no longer jumps: open rings of sea cut off a pole little by little, and all water that sinks wells up again | 219 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Twice as fast, and the same planets ([figures](#speed)) | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | All of the above together: the faster program with the new seas and the calmer ice | 223 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| Ways of the waves are found once and kept: the same planets, faster | 224 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -366,8 +367,16 @@ How long one step takes, in thousandths of a second, on a four-core processor fr
 A whole history on the default grid takes 12 minutes with its finish, which is two of them. The old program would have needed about 26, going by its time per step and the 6,231 steps.
 Built with `--profile fast`, as the downloads are, the program saves another 7%. The 12 minutes are with that, the table is without.
 
-The table is from before the [seas took the depth their waves keep](#seas-old-and-new). Finding out how much open water lies before every shelf cell costs a third more time per step on
-120 km cells: 747 instead of 559 thousandths of a second on one core, side by side on a busy computer. This can still be made faster.
+The table is from before the [seas took the depth their waves keep](#seas-old-and-new). Finding out how much open water lies before every shelf cell cost another third to half of the time per step, until the
+program kept what it had found. Thousandths of a second of one core per step, in processor time, which hardly depends on what else the computer does:
+
+| Cells | Before the new seas | With them at first | Now |
+|---|---|---|---|
+| 120 km | 218 | 285 | 225 |
+| 60 km | 930 | 1391 | 1004 |
+
+The program looks from every shelf cell in twelve directions, up to 1,850 km far. Which cells lie on such a line never changes, so they are now looked for once and kept, half a byte for each step of half a cell. That takes up to 9 MB on
+120 km cells and 65 MB on 60 km cells. Three stretches of 60 to 300 million years on 240 and 120 km cells, saved to files, are the same byte for byte, and a whole history on 240 km cells prints the same as before.
 
 **These are the same planets.** After every change, planets on 240 and 120 km cells were compared bit by bit with those of the old program, on one core and on three. On 60 km cells this was done for the last versions, on one core and on four.
 At the end four whole histories on 240 km cells were grown again. All that the program prints about them, 45 lines each, is the same as before, to the last printed digit.
@@ -403,6 +412,7 @@ Run by hand, because each takes from a minute to hours.
 | Seas as deep as their waves keep them, and oxygen that follows the mud | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range, now with the share of the sea less than 10 m deep |
 | Polar ice that no longer jumps | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range |
 | Twice as fast, and the same planets | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Ways of the waves are found once and kept | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range, the same figures as before |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
