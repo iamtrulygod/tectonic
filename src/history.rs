@@ -503,17 +503,35 @@ mod tests {
             assert!((fr.get(F::Temp, i) - back.get(F::Temp, i)).abs() < 0.6);
         }
         assert_eq!(fr.plate, back.plate);
-        // Tracing forward and back along the plates must land close to the true state.
-        let mut c = a.clone();
-        c.step();
-        let mid = Frame::of(&c);
-        c.step();
-        let est = Frame::between(&fr, &Frame::of(&c), mid.t);
-        let rms = |x: &Frame, y: &Frame| {
-            (x.f[0].iter().zip(&y.f[0]).map(|(p, q)| (p - q).powi(2)).sum::<f32>() / x.f[0].len() as f32).sqrt()
-        };
-        assert!(rms(&est, &mid) < 0.6 * rms(&fr, &mid) + 0.05, "{} vs {}", rms(&est, &mid), rms(&fr, &mid));
         assert!(a.z.iter().chain(&a.temp).all(|v| v.is_finite()));
+    }
+
+    /// Between two stored moments the ground must travel with its plate. Blending the two pictures where they are would smear every coast.
+    /// One slow planet was once enough for this test, and it passed because hardly anything moved.
+    #[test]
+    fn between_two_moments_the_ground_moves_with_its_plate() {
+        let sums: Vec<[f32; 4]> = [1, 2, 3, 4].into_par_iter().map(|seed| {
+            let mut s = Sim::new(Params { level: 4, seed, ..Default::default() });
+            let mut after = |steps: usize| {
+                (0..steps).for_each(|_| s.step());
+                Frame::of(&s)
+            };
+            let (a, mid, b) = (after(25), after(6), after(6));
+            let est = Frame::between(&a, &b, mid.t);
+            let w = (mid.t - a.t) / (b.t - a.t);
+            let mut sum = [0f32; 4];
+            for i in 0..mid.grid.n {
+                // Which plate holds a cell at an edge is known only when the moment is stored, so edges say little.
+                let inside = mid.grid.nb(i).iter().all(|&j| mid.plate[j as usize] == mid.plate[i]) as usize;
+                let z = |f: &Frame| f.get(F::Z, i);
+                sum[2 * inside] += (z(&est) - z(&mid)).powi(2);
+                sum[2 * inside + 1] += (lerp(z(&a), z(&b), w) - z(&mid)).powi(2);
+            }
+            sum
+        }).collect();
+        let off = |k: usize| (sums.iter().map(|s| s[k]).sum::<f32>() / sums.iter().map(|s| s[k + 1]).sum::<f32>()).sqrt();
+        println!("the error is {:.2} of that of plain blending inside plates and {:.2} at their edges; {sums:?}", off(2), off(0));
+        assert!(off(2) < 0.9 && off(0) < 1.2, "the error is {:.2} of that of plain blending inside plates and {:.2} at their edges", off(2), off(0));
     }
 
     /// Ground below sea level was always drawn as sea, however far from the ocean.

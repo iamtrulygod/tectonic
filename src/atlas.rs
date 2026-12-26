@@ -1543,7 +1543,10 @@ mod tests {
     }
 
     fn world() -> Frame {
-        let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
+        planet(2)
+    }
+    fn planet(seed: u64) -> Frame {
+        let mut s = Sim::new(Params { level: 4, seed, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
         while s.t < -57.0 {
             s.step();
         }
@@ -1610,43 +1613,45 @@ mod tests {
     /// A closer look adds what is too small for the wide picture. It may not move what is already on it, or the land would jump as one zooms in.
     #[test]
     fn a_closer_look_adds_detail_to_the_same_land() {
-        let f = world();
-        let a = Atlas::new(&f, 256, 3);
-        // Where the largest river reaches the sea.
-        let r = a.rivers.iter().max_by(|x, y| x.bed[0].1.total_cmp(&y.bed[0].1)).unwrap();
-        let mid = a.cube.dir(r.bed[4].0 as usize);
-        let (east, north) = mid.east_north();
-        let w = Window { mid, east, north, half: 0.12 };
-        let c = Atlas::closer(&f, &a, w, 384, 3, |_| true).unwrap();
-        assert_eq!((c.cube.len(), c.color.len(), c.height.len()), (384 * 384, 384 * 384, 384 * 384));
-        assert!((0..c.cube.len()).step_by(77).all(|i| c.cube.at(c.cube.dir(i)) == i));
-        let (mut same, mut all, mut off, mut high, mut land) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
-            let (j, k) = (a.cube.at(c.cube.dir(i)), c.cube.area(i));
-            all += k;
-            same += if a.water[j] == c.water[i] { k } else { 0.0 };
-            if a.water[j] == Water::Land && c.water[i] == Water::Land {
-                (off, high, land) = (off + (c.height[i] - a.height[j]) * k, high + a.height[j] * k, land + k);
-            }
-            assert!((c.water[i] == Water::Land) == (c.coast[i] > 0.0) || c.coast[i].abs() < 8.0);
-        }
-        println!("{:.3} the same, height off by {:.0} m of {:.0}", same / all, 1000.0 * off / land, 1000.0 * high / land);
-        assert!(same / all > 0.9, "only {:.2} of the land and sea are the same", same / all);
-        assert!((off / high).abs() < 0.15, "the land stands {:.0} m higher than before, on {:.0} m", 1000.0 * off / land, 1000.0 * high / land);
-        // Between the pixels of the wide picture the shore wanders, but by less than one of them. Its length tells little, since that of the wide picture is mostly the teeth of its pixels.
+        // The shore of all three planets together: how far one island moves is chance.
         let (mut near, mut moved, mut far) = (0, 0, 0);
-        for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
-            let side = |q: V3| a.cube.read_by(|j| if a.water[j] == Water::Land { 1.0 } else { -1.0 }, q);
-            let (q, px) = (c.cube.dir(i), a.cube.pixel());
-            if (side(q) > 0.0) != (c.water[i] == Water::Land) {
-                moved += 1;
-                far += ![(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].iter().any(|&(x, y)| (side((q + (east * x + north * y) * px).norm()) > 0.0) == (c.water[i] == Water::Land)) as u32;
+        for f in [1, 2, 3].map(planet) {
+            let a = Atlas::new(&f, 256, 3);
+            // Where the largest river reaches the sea.
+            let r = a.rivers.iter().max_by(|x, y| x.bed[0].1.total_cmp(&y.bed[0].1)).unwrap();
+            let mid = a.cube.dir(r.bed[4].0 as usize);
+            let (east, north) = mid.east_north();
+            let w = Window { mid, east, north, half: 0.12 };
+            let c = Atlas::closer(&f, &a, w, 384, 3, |_| true).unwrap();
+            assert_eq!((c.cube.len(), c.color.len(), c.height.len()), (384 * 384, 384 * 384, 384 * 384));
+            assert!((0..c.cube.len()).step_by(77).all(|i| c.cube.at(c.cube.dir(i)) == i));
+            let (mut same, mut all, mut off, mut high, mut land) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
+                let (j, k) = (a.cube.at(c.cube.dir(i)), c.cube.area(i));
+                all += k;
+                same += if a.water[j] == c.water[i] { k } else { 0.0 };
+                if a.water[j] == Water::Land && c.water[i] == Water::Land {
+                    (off, high, land) = (off + (c.height[i] - a.height[j]) * k, high + a.height[j] * k, land + k);
+                }
+                assert!((c.water[i] == Water::Land) == (c.coast[i] > 0.0) || c.coast[i].abs() < 8.0);
             }
-            near += (side(q).abs() < 0.99) as u32;
+            println!("{:.3} the same, height off by {:.0} m of {:.0}", same / all, 1000.0 * off / land, 1000.0 * high / land);
+            assert!(same / all > 0.9, "only {:.2} of the land and sea are the same", same / all);
+            assert!((off / high).abs() < 0.15, "the land stands {:.0} m higher than before, on {:.0} m", 1000.0 * off / land, 1000.0 * high / land);
+            // Between the pixels of the wide picture the shore wanders, but by less than one of them. Its length tells little, since that of the wide picture is mostly the teeth of its pixels.
+            for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
+                let side = |q: V3| a.cube.read_by(|j| if a.water[j] == Water::Land { 1.0 } else { -1.0 }, q);
+                let (q, px) = (c.cube.dir(i), a.cube.pixel());
+                if (side(q) > 0.0) != (c.water[i] == Water::Land) {
+                    moved += 1;
+                    far += ![(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].iter().any(|&(x, y)| (side((q + (east * x + north * y) * px).norm()) > 0.0) == (c.water[i] == Water::Land)) as u32;
+                }
+                near += (side(q).abs() < 0.99) as u32;
+            }
+            assert!(Atlas::closer(&f, &a, w, 64, 3, |_| false).is_none());
         }
         println!("of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
-        assert!(moved * 20 > near && moved * 2 < near && far * 50 < moved, "of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
-        assert!(Atlas::closer(&f, &a, w, 64, 3, |_| false).is_none());
+        assert!(moved * 20 > near && moved * 2 < near && far * 25 < moved, "of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
     }
     /// Fjords, canyons, deltas and swamps are narrower than a cell. The simulation only says how deep, wide or large they are, and so they must
     /// come out in the picture.

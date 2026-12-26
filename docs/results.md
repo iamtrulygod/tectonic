@@ -45,6 +45,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | All of the above together | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Deserts without marbled bands, with dunes and dark rock where the simulation has sand and bare rock | 207 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Twice as fast, and the same planets ([figures](#speed)) | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Faults hold with a force, not a drag ([figures](#plates-through-time)) | 214 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 
 Since ground colours follow climate, working out the pictures of a planet takes 13% more processor time (51.2 s against 45.2 s for the whole drawing test). The 28% in the message of that commit was measured while other programs ran.
 
@@ -73,6 +74,8 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Trenches spread along quiet coasts, and only real sea floor has an age | 12.9 | 366 | 9 | 32 | 1.08 | 0.83 | 12 | 30 | 61 | 63, counted anew |
 | A day of weather in the satellite view, with a slider for its clouds, and measured ground colours | – | – | – | – | – | – | – | – | – | – |
 | Hot ground behind trenches, and strips that tear off there | 13.6 | 381 | 7 | 31 | 1.07 | 0.77 | 12 | 30 | 67 | 64 |
+| Twice as fast, and the same planets (with all changes to climate, soil and rivers since) | 13.6 | 421 | 8 | 31 | 1.00 | 0.80 | 16 | 32 | 71 | 55 |
+| Faults hold with a force, not a drag | 13.9 | 446 | 8 | 30 | 0.97 | 0.78 | 13 | 32 | 73 | 56 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -203,6 +206,58 @@ that thick, letting strips tear changes little. Twelve histories as above:
 
 That gives half as many small plates again for 0.8 km of crust, and land and speeds stay the same within chance. Few seas open behind the strips, and trenches fall back no faster: most strips weld on to a plate again. The middle column was run with an earlier way
 to find the ground near a trench, which gives the same results within chance. A step takes less than 1% longer: 0.5 ms of 257 on 240 km cells and 4 of 3,700 on 60 km cells, single thread.
+
+### Plates through time
+
+The model had only been held against the Earth of today, which is one moment. Reconstructions show how the real plates have moved for 200 million years:
+[Zahirovic and others 2015](https://www.earthbyte.org/Resources/Pdf/Zahirovic_2015_Tectonic_speed_limits_plate_reconstructions.pdf) for the speeds of plates and the length of trenches,
+[Williams and others 2015](https://www.earthbyte.org/Resources/Pdf/Williams_etal_2015_Absolute_plate_motions_SZ_kinematics.pdf) for how trenches moved in the last 70. The same things were
+measured here (`examples/plates.rs`), on twelve histories as above. Speeds of plates are medians.
+
+| | Earth | Before | Faults that hold with a force, as built |
+|---|---|---|---|
+| Speed of plates with no trench pulling, mm a year | 26 | 19 ± 1 | 25 ± 1 |
+| with trenches along less than a quarter of their edge | 44 | 22 ± 1 | 26 ± 1 |
+| with trenches along more | 79 | 59 ± 1 | 73 ± 2 |
+| more than half continent | 28 | 19 ± 1 | 24 ± 1 |
+| less than a quarter continent | 81 | 55 ± 1 | 70 ± 2 |
+| Speed of all ground (root of the mean square) | 50–100 | 38 ± 1 | 49 ± 1 |
+| Length of trenches, thousand km | 53–63 | 88 ± 3 | 78 ± 3 |
+| How fast plates close there, mm a year | 55 | 35 ± 0.3 | 45 ± 1 |
+| Sea floor that goes down, km² a year | 3.4 | 3.1 ± 0.1 | 3.5 ± 0.1 |
+| Trenches that fall back, % of length | 63–71 | 59 ± 1 | 63 ± 1 |
+| How fast they fall back on average, mm a year | 11–15 | 3.9 ± 0.2 | 7.3 ± 0.5 |
+| Spread of the speeds of trenches, mm a year | 26–29 | 20 ± 0.4 | 26 ± 0.5 |
+| Trenches that fall back at more than 30 mm a year, % | 14–25 | 8 ± 0.4 | 15 ± 1 |
+| Trenches that come on at more than 30 mm a year, % | 3–6 | 4 ± 0.3 | 6 ± 0.5 |
+| Mean age of trenches, Myr, and those over 150, % | 81 and 24 | 104 ± 5 and 26 ± 2 | 77 ± 4 and 16 ± 2 |
+| Mean age of the sea floor, Myr | 64 | 68 ± 3 | 65 ± 3 |
+| Mean age of quiet coasts, Myr | 104 today, about 120 before | 129 ± 5 | 128 ± 4 |
+| Plates over 1% of the surface | 11–13 | 18.8 ± 0.8 | 15.2 ± 0.6 |
+| Seven largest plates together, % of the surface | about 90 | 69 | 78 |
+| Times in 100 Myr that a strip tears off behind a trench | – | 12 ± 1 | 8 ± 0.4 |
+| Land, % | 29 | 30.8 ± 0.6 | 28.7 ± 0.6 |
+
+The age of today's trenches is worked out from the table of [Schellart 2020](https://www.frontiersin.org/articles/10.3389/feart.2020.00026/full), weighted by their length.
+
+**What was wrong.** Friction between plates grew with their speed. Real faults hold with much the same force however fast they slip. So plates with a slab were held back, those without one crept along behind them, and plates that parted
+still held each other. Bending the slab cost speed as well, though the pull in use is what is left after bending. Now faults at trenches hold with 1.0 TN/m, others with 0.3, and those of plates that part with nothing.
+
+**Which part does it.** Drag from below alone makes plates faster too, but adds land and leaves trenches as long as they were. Letting go of plates that part gives about a third of the gain. Welding plates that pass each other at under 6 mm a year, instead of 3,
+also shortens trenches, but Africa and Eurasia pass each other hardly faster than that. A third as many new trenches would shorten them as much, but then fewer would begin than [on Earth](https://pmc.ncbi.nlm.nih.gov/articles/PMC7385650). Stronger plates help less.
+
+**What only whole histories showed.** The last 500 million years looked good at once. Planets grown from the start did not:
+- They stood all but still for the first 1 to 1.5 billion years, in two plates. Weaker faults where plates are thin did not help. A hot mantle that weakens faults as it weakens slabs does.
+- Then their crust grew too large, up to 18% more than the Earth's, and 41% of the continents lay under the sea instead of 31. How much is flooded follows the volume of the crust, before the change as after it. Volcanoes made up for losses that were too large:
+  with fewer trenches, 1.6 to 1.9 km³ of mud goes down in a year instead of 2.3, and [1.65](https://flore.unifi.it/bitstream/2158/375652/1/2009_Clift_Vann_JPM_Rev.pdf) is right. So a bonus for volcanoes on a hot planet went, and they make 9% less.
+  Now the crust ends at 0.96 to 0.99 of the Earth's, 32% of the continents are flooded, and volcanoes above trenches make 4.5 km³ a year, as measured.
+
+**What it costs in time.** A step takes as long as before (70 ms on 240 km cells, single thread, and 96 on 120 km cells with four). Faster plates take shorter steps, 15% more of them over a whole history.
+
+**Still off:** trenches are too long by a third, and plates with few trenches are too slow. Slabs pull through a stiff plate here without stretching it, and all trenches hold alike, though mud may [grease some](https://earthref.org/ERR/95028).
+
+**[PLATO](https://github.com/thomas-schouten/plato)**, which works out the forces behind the real plates, was read as well (its [paper](https://par.nsf.gov/servlets/purl/10438988), no code). It finds that a fifth to a quarter of a slab's weight reaches its plate
+(here 6 of 33 TN/m, 18%), and that bending changes the sum of forces by less than a tenth, which fits leaving it out.
 
 ### Squeezing, tried and left out
 
@@ -360,6 +415,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Ocean currents, soil water, seasonal rivers and hot ground behind trenches together | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Twice as fast, and the same planets | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
+| Faults hold with a force, not a drag | Whole history on 240 km cells ends near the Earth | Pass: all 36 quantities in range, now with the length of trenches and how fast plates close there |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 36 quantities in range |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

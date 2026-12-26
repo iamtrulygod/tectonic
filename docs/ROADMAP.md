@@ -16,26 +16,41 @@ Collisions that push far inland, from the notes of [World Orogen](https://github
 ## Also open: shorter, faster trenches
 
 Trenches now spread along quiet coasts. That brought the age of coasts and sea floor and the number of small plates closer to the Earth (measured in [results.md](results.md#quiet-coasts-and-trenches)).
+Then the plates were held against those of the last 200 million years ([results](results.md#plates-through-time)). Faults now hold with a force instead of a drag, and that brought trenches a third of the way to their real length and half of the way to the speed at which plates really close there.
 Still off, on twelve histories of 500 million years with 240 km cells:
 
 | | Earth | Model |
 |---|---|---|
-| Length of all trenches, thousand km | [62](https://www.earthbyte.org/?p=4326) | 89 |
-| How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 34 |
-| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 4 |
-| Trenches that retreat towards the sea, % of length | [62–78](https://digitalcollections.anu.edu.au/items/f5d0d66f-9e7d-4e3b-b65f-01d99f5409be) | 59 |
+| Length of all trenches, thousand km | [53–63](https://www.earthbyte.org/Resources/Pdf/Zahirovic_2015_Tectonic_speed_limits_plate_reconstructions.pdf) | 78 |
+| How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 45 |
+| Trenches that retreat towards the sea, % of length | [63–71](https://www.earthbyte.org/Resources/Pdf/Williams_etal_2015_Absolute_plate_motions_SZ_kinematics.pdf) | 63 |
+| How fast trenches retreat on average, mm/yr | 11–15, by several studies | 7 |
+| Speed of plates with few trenches, mm/yr | 44 | 26 |
 
-About as much sea floor goes down as on Earth, but along more and slower trenches.
-
+- **Mud that greases trenches.** Faults that hold matter now. By [Lamb 2006](https://earthref.org/ERR/95028) those off northern Chile, which have hardly any mud, hold three to five times as hard as most others. That is disputed. How much mud goes down is known here, so it can be tried.
+- **Small plates that spin.** The top speed of 200 mm a year is applied to how fast a plate turns, so a plate only a few cells wide is held to a fraction of that. Real small plates spin fast (†). Not measured yet what it changes.
 - **Trenches that fall back.** Here a trench is the rim of the upper plate and goes only where that plate goes. Three ways were tried, and none is built in
   ([figures](results.md#quiet-coasts-and-trenches)): slabs that pull three times as hard on the plate above, with and without strips that tear off, and trenches with a motion of their own, where the slab
   pulls its hinge back and the mantle holds it. Whatever made trenches fall back faster also cost land, 4 to 6% of the planet, and the last made trenches longer and plates slower.
   - **Why land is lost:** no rock goes missing. Continents are stretched a little thinner and the sea stands higher, and much land lies just above it.
-  - **A harder pull has no backing** either. The plate above gets 15% of the slab's pull here. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
+  - **A harder pull has no backing** either. The plate above gets 18% of the slab's pull here once friction is taken off. [Conrad and Lithgow-Bertelloni 2004](https://doi.org/10.1029/2004JB002991) (only the abstract was read) give
     30 to 40% of all force to the flow that sinking slabs stir up, but that flow draws both plates in alike, so 15 to 20% falls to the one above.
   - **What came of it:** the ground behind trenches is now thin and hot, and strips tear off there. That gives half as many small plates again and costs no land.
   - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
   - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
+
+## Also open: the sea that rises when the cells are halved
+
+When the app halves its cells 100 million years before the present, the sea rises and part of the land floods. The same planets, run on with their old cells as well, show how much of that comes from the halving (240 km cells to 120; mean of eight pairs,
+four with the plates as they are now and four as they were before; both do it):
+
+| Halved less not halved | 5–15 Myr after | 40–60 Myr after | 80–100 Myr after |
+|---|---|---|---|
+| Height of the sea, m | +66 ± 6 | +46 ± 14 | +45 ± 28 |
+| Land, % of surface | −3.1 ± 0.5 | −1.0 ± 0.9 | −0.6 ± 0.8 |
+| Mean depth of the ocean, m | −155 ± 26 | −48 ± 48 | −42 ± 47 |
+
+Only the first column is certain. The later ones are blurred, because the two halves of a pair soon go their own ways. The cause is not known yet.
 
 ## Later: learn from other projects, field by field
 
@@ -72,17 +87,6 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
 - **Licences.** Code under the MIT and Apache licences can be used here if its notice comes with it. From the others, and from SCION, which has no licence, take ideas only.
 - **Clean up afterwards.** Copies downloaded for study go into a temporary folder, never into this repository. Delete each one when its lessons are written down, to free up the
   space. This holds for the projects in every other section as well, and for the copies of plate simulators that were downloaded earlier.
-
-## Later: learn from GPlates and PLATO
-
-Both are research programs about the plates of the real Earth, under the GPL: their ideas and numbers may be used here, but not their code.
-
-- [GPlates](https://github.com/GPlates/gplates) replays how the plates have moved, as worked out from evidence such as the magnetic stripes of the sea floor.
-  Its reconstructions could show how long trenches and quiet coasts last, how fast trenches move and how many plates there were at other times. The model is
-  compared with the present Earth so far, which is only one moment and may be an unusual one.
-- [PLATO](https://github.com/thomas-schouten/plato) works out the forces behind those movements. Its slabs pull more or less hard depending on how much mud
-  goes down with them, which this model leaves out. How much mud goes down is known here, so it can be tried out. How much it
-  matters is uncertain. Its forces can also be set beside the ones here, plate by plate.
 
 ## Later: better rivers and coastlines, learned from others
 

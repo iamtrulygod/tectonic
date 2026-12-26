@@ -182,13 +182,25 @@ mod tests {
         }
         let (dug, toll) = s.dig(&ask);
         let a = &s.g.area;
-        let (mut paid, mut sand, mut wet, mut short) = ([0f64; 3], 0f64, 0f64, 0);
+        // Land cells in which some column of their plate stands dry. Only the others, islands of a single cell, may take from the sea floor beside them.
+        let mut dry = vec![false; s.g.n];
+        for (k, feet) in s.feet.iter().enumerate() {
+            for foot in feet.iter().filter(|f| home(&s.own, k as u16, f).is_some_and(|i| !s.sea[i])) {
+                foot.0.iter().filter(|&&i| s.own[i as usize] as usize == k).for_each(|&i| dry[i as usize] = true);
+            }
+        }
+        let (mut paid, mut sand, mut wet, mut short) = ([0f64; 3], 0f64, 0, 0);
         for (k, p) in s.plates.iter().enumerate() {
             for (((&l, c), x), foot) in p.loc.iter().zip(&p.cols).zip(&toll[k]).zip(&s.feet[k]) {
                 assert!(x[0] <= c.sed * 1.0001 && x[1] <= c.hc * 1.0001 && x[2] <= c.ho * 1.0001, "a column with {} km of sediment owes {}", c.sed, x[0]);
                 (0..3).for_each(|q| paid[q] += (x[q] * a[l as usize]) as f64);
                 sand += (x[0] * c.sand * a[l as usize]) as f64;
-                wet += if home(&s.own, k as u16, foot).is_some_and(|i| s.sea[i]) { (x[0] * a[l as usize]) as f64 } else { 0.0 };
+                if home(&s.own, k as u16, foot).is_some_and(|i| s.sea[i]) {
+                    let shore: Vec<u32> = foot.0.iter().copied().filter(|&i| s.own[i as usize] as usize == k && !s.sea[i as usize]).collect();
+                    let alone = shore.iter().any(|&i| !dry[i as usize]);
+                    assert!(alone || x == &[0.0; 3], "rivers dig up the sea floor beside ground that has mud of its own: {x:?} km");
+                    wet += (!alone && !shore.is_empty()) as u32;
+                }
                 // Rivers want more mud than it has in one of the cells that it lies under.
                 short += (x[0] > 0.0 && foot.0.iter().any(|&i| dug[i as usize].depth[0] > c.sed)) as u32;
             }
@@ -198,6 +210,6 @@ mod tests {
             assert!((paid - given).abs() < 1e-4 * given.max(1.0), "rivers got {given:.0} km3, the ground paid {paid:.0}");
         }
         assert!(paid[0] > 1e6 && short > thin / 2, "{:.0} km3 of sediment and {short} of {thin} columns that run out are too little to tell", paid[0]);
-        assert!(wet < 0.01 * paid[0], "{:.1}% came from the sea floor", 100.0 * wet / paid[0]);
+        assert!(wet > 20, "only {wet} columns of sea floor beside the land are too few to tell");
     }
 }

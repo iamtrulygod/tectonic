@@ -432,6 +432,8 @@ fn ends_near_earth(level: u32) {
     let mut s = Sim::new(Params { level, ..Default::default() });
     // How high crust 15-22 km thick stands, every 10 Myr: a sea that falls for a while lifts all land above it for a while.
     let (mut heights, mut next) = (vec![], -250.0);
+    // Length of trenches, km, and km2 a year that close there.
+    let (mut trench, mut closed) = (0f32, 0f32);
     let mut local = 0f32;
     while s.t < 0.0 {
         s.step();
@@ -441,6 +443,14 @@ fn ends_near_earth(level: u32) {
             next += 10.0;
             let thin: Vec<f32> = (0..s.g.n).filter(|&i| (15.0..22.0).contains(&s.col[i].hc)).map(|i| s.z[i] - s.sea_level).collect();
             heights.push(thin.iter().sum::<f32>() / thin.len().max(1) as f32);
+            for (i, k) in (0..s.g.n).flat_map(|i| (0..s.g.nb(i).len()).map(move |k| (i, k))) {
+                let j = s.g.nb(i)[k] as usize;
+                let closing = (s.vel[i] - s.vel[j]).dot(s.g.dir[i][k]);
+                if s.own[i] != s.own[j] && s.overriding[i] && !s.overriding[j] && s.col[i].slab > 1.0 && !s.col[j].cont() && closing > 0.0 {
+                    trench += s.g.elen[i][k] / 1.273;
+                    closed += s.g.elen[i][k] / 1.273 * closing;
+                }
+            }
         }
     }
     let thin_z = heights.iter().sum::<f32>() / heights.len() as f32;
@@ -481,6 +491,9 @@ fn ends_near_earth(level: u32) {
         ("mantle temperature, C (1350)", mean(|k| k.tp), 1300.0, 1400.0),
         ("heat loss, TW (46)", mean(|k| k.q_total), 34.0, 56.0),
         ("plate speed, mm/yr (40)", mean(|k| k.v_rms), 25.0, 65.0),
+        // Reconstructions have 53 to 63 over the last 200 Myr (Zahirovic et al. 2015). Friction that grew with speed made it 88, at 35 mm a year.
+        ("length of trenches, thousand km (53-63)", trench / heights.len() as f32 / 1e3, 45.0, 95.0),
+        ("closing at trenches, mm/yr (55)", closed / trench, 36.0, 75.0),
         ("continental area (0.41)", mean(|k| k.cont_area), 0.33, 0.50),
         ("crust volume (1.0)", mean(|k| k.crust_vol), 0.75, 1.30),
         ("land (0.29)", mean(|k| k.land), 0.18, 0.45),

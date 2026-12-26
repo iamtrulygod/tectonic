@@ -83,15 +83,23 @@ rotation rates, giving one linear system for all plates together.
 
 | Force | Size | Basis |
 |---|---|---|
-| Net slab pull | up to 6 TN/m, scaled by slab length and thickness | A slab weighs ~33 TN/m, but the plate feels a net 4.1–6.1 ([van Hunen & Moyen 2012](https://www.eps.mcgill.ca/~courses/c350/ProbSets/vanHunen_2012_AnnRev.pdf), [Schellart 2004](https://www.eps.mcgill.ca/~courses/c350/ProbSets/Schellart_2004_GRL.pdf)) |
+| Net slab pull | up to 6 TN/m, scaled by slab length and thickness | A slab weighs ~33 TN/m, but once it has bent and stirred the mantle the plate feels a net 4.1–6.1 ([van Hunen & Moyen 2012](https://www.eps.mcgill.ca/~courses/c350/ProbSets/vanHunen_2012_AnnRev.pdf), [Schellart 2004](https://www.eps.mcgill.ca/~courses/c350/ProbSets/Schellart_2004_GRL.pdf)) |
 | Ridge push, plateau collapse | gradient of gravitational potential energy, ~2–3 TN/m at ridges | Schellart 2004 |
-| Trench suction | 0.18 of slab pull, on the overriding plate | **tuned** |
-| Drag from the asthenosphere | proportional to velocity relative to mantle flow; weaker when hot | **tuned** |
-| Slab bending, collision, fault friction | proportional to relative velocity | **tuned** |
+| Trench suction | 0.35 of slab pull, on the overriding plate. The fault at the trench takes about half of it back | **tuned** |
+| Faults at trenches | 1.0 TN/m, however fast they slip | 7–15 MPa at most of eleven trenches ([Lamb 2006](https://earthref.org/ERR/95028); only an excerpt was read), on a contact some 100 km wide (**my assumption**) |
+| Other faults | 0.3 TN/m, and none where plates part | Transform faults hold with under 10 MPa ([Hall and Gurnis](https://topex.ucsd.edu/pub/class/geodynamics/HW4_papers/D_hall_gurnis.pdf); only an excerpt was read), over some 30 km of depth (**my assumption**) |
+| Drag from the asthenosphere | proportional to velocity relative to mantle flow, as for 5 × 10¹⁹ Pa s over 200 km; weaker when hot | **tuned** to how much sea floor sinks |
+| Collision of continents | proportional to the speed at which they close | **tuned** |
 
 Hot mantle weakens slabs. Pull fades as the mantle goes from 130 to 245 K hotter than today, because
-break-off is common above ~150 K and subduction fails above 200–250 K (van Hunen & Moyen 2012). So
-Archean tectonics is sluggish and patchy, and strengthens as the planet cools.
+break-off is common above ~150 K and subduction fails above 200–250 K (van Hunen & Moyen 2012). The same warmth weakens the faults as much (**my assumption**: it is
+the same hot, wet rock). With faults as strong as today's, plates of a young planet lock into one or two and stand still for over a billion years.
+So young plates run at 50 to 80 mm a year here. That is possible, but not known: rocks in Western Australia drifted by at least
+[25 mm a year](https://par.nsf.gov/servlets/purl/10211928) before 3.2 billion years ago, and some models of such a hot planet stay
+[under 20](https://pmc.ncbi.nlm.nih.gov/articles/PMC11296345) (of both only excerpts were read).
+
+**Faults hold with a force, not with a drag.** Below 2 mm a year they give way in proportion to the push, so that plates pushed too weakly to slip come to a near standstill.
+The forces that decide where a plate tears are the same that move it. How the plates compare with those of the last 200 million years: [results](results.md#plates-through-time).
 
 **Break-up.** Trial cracks grow through weak ground: old sutures, rifts, plume scars, warm
 lithosphere. The program adds up the forces on each half. If tension exceeds strength and the halves
@@ -161,8 +169,8 @@ weakness and slab length.
 - **Trenches swallow half of the mud** that reaches them and scrape the rest off onto the plate above. At 43 stretches of real trench, 41,000 km in all, 48% goes down (worked out from the tables of
   [Lallemand and others 2024](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.252.pdf)). On Earth much of what is scraped off becomes new ground in front of the coast. Here it thickens the ground behind the trench:
   new ground was tried, and made planets [less like the Earth](results.md#mud-that-builds-new-ground-tried-and-left-out).
-- **Arcs** make continental crust in proportion to seafloor consumed. At today's rate that makes good these losses, about 1.3 km³ for each km²
-  of seafloor, as the crust has held steady for long. It was up to 40% more when slabs were hot enough to melt (**tuned** to how fast the crust grew).
+- **Arcs** make continental crust in proportion to seafloor consumed, about 1.1 km³ for each km² (**tuned**, so that the crust holds steady at the Earth's volume, as it has for long). That comes to 4.5 km³ a year, just what the losses
+  above add up to without the part that dissolves. A hot mantle once got up to 40% more here, tuned to how fast the crust grew. Plates that run as fast as real ones need no such help.
   Volcanoes stand 166 ± 60 km behind the trench (Gill 1981 †), where the slab is about 100 km deep, in groups some hundred km long with quieter stretches between.
 - **Thick early basalt** melts at its base to make the first felsic crust.
 - **Hot crust flows.** Archean plateaus stay below ~2 km until the lithosphere stiffens
@@ -832,37 +840,37 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1338–1349 |
-| Heat loss, TW | 46 | 39–44 |
-| Plate speed, mm/yr | 40 | 36–39 |
-| Continents, % of surface | 41 | 40–49 |
-| Continental crust volume | 1 | 0.91–1.16 |
-| Land, % of surface | 29 | 29–34 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 20–42 |
-| Continent under lakes, % | ~2 † | 1.2–4.3 |
-| Mean height of the ground on land, m | ~650 without the ice sheets | 490–590 |
-| Mean ocean depth, m | 3700 | 3590–3960 |
-| Surface temperature, °C | 14 | 13.0–14.1 |
-| CO₂, ppm | 280 | 330–410 |
+| Mantle temperature, °C | 1350 | 1331–1340 |
+| Heat loss, TW | 46 | 40–45 |
+| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 47–56 |
+| Continents, % of surface | 41 | 41–45 |
+| Continental crust volume | 1 | 0.96–0.99 |
+| Land, % of surface | 29 | 25–32 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 24–44 |
+| Continent under lakes, % | ~2 † | 1.0–2.8 |
+| Mean height of the ground on land, m | ~650 without the ice sheets | 490–700 |
+| Mean ocean depth, m | 3700 | 3350–3770 |
+| Surface temperature, °C | 14 | 12.6–15.5 |
+| CO₂, ppm | 280 | 360–590 |
 | Oxygen, today's air = 1 | 1 | about 1.0–1.3 |
-| Ice, % of surface | 10 | 5–8 |
-| Mean seafloor age, Myr | 64 | 40–95 |
-| Rain on land, m/yr | 0.8 | 0.59–0.91 |
-| River water to the sea, thousand km³/yr | 36–46 † | 35–48 |
-| Sediment to the sea, Gt/yr | 17.8 | 14–23 |
-| Forest, % of land | ~40 before farming † | 27–33 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 6–23 |
-| Land draining to closed lakes, % | ~18 † | 7–21 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 2.9–4.3 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 3.9–8.6 |
-| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.7–1.2 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 19–22 |
-| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 31–37 and 19–20 sand |
-| Water in plants, km³ (today) | 484 above ground | 580–890 |
-| Water in soil, thousand km³ (today) | 16.5 † | 11–17 |
+| Ice, % of surface | 10 | 5–11 |
+| Mean seafloor age, Myr | 64 | 45–74 |
+| Rain on land, m/yr | 0.8 | 0.65–0.92 |
+| River water to the sea, thousand km³/yr | 36–46 † | 34–45 |
+| Sediment to the sea, Gt/yr | 17.8 | 16–24 |
+| Forest, % of land | ~40 before farming † | 29–37 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 5–25 |
+| Land draining to closed lakes, % | ~18 † | 10–22 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.5–4.7 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.5–9.3 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.9–1.2 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 18–22 |
+| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 29–36 and 18–23 sand |
+| Water in plants, km³ (today) | 484 above ground | 540–1,010 |
+| Water in soil, thousand km³ (today) | 16.5 † | 11–21 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 61–71% of today's crust exists (published: 60–80%).
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 64–77% of today's crust exists (published: 60–80%).
 What follows was counted before trenches could spread along coasts. Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
 but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
@@ -873,18 +881,19 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 **What does not match:**
 
-- **Too much crust** on three of four planets, by 6 to 16%; the fourth has 9% too little. Rock is worn off at 44–82 m per million years, against the Earth's 50.
-- **Deserts** are still too rare on most planets: 6–23% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
+- **Rock is worn off** at 56–92 m per million years, against the Earth's 50.
+- **Trenches** are too long by a third, see [the plates of the last 200 million years](results.md#plates-through-time).
+- **Deserts** are still too rare on most planets: 5–25% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
 - **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway far too cold. [Salt was tried](#ocean-currents) and does not help. Ice sheets lack the thin layer of
   cold, heavy air that lies on them in winter, which may be part of it.
-- **Rivers** carry 1.4 to 2 times the dissolved rock (5.5–7.8 Gt a year against 4).
+- **Rivers** carry 1.5 to 2.1 times the dissolved rock (6.1–8.6 Gt a year against 4).
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Land is too low**, by a quarter to two fifths, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
+- **Land is too low**, by 15 to 25% on three of four planets, and by a fifth on two planets of the 120 km grid. Rivers and waves were tuned for
   sediment and shelves, not for height.
-- **Seafloor** is about the right age on average, 67 ± 4 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
+- **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
 - **Trenches** are half as long again as the Earth's and plates close there more slowly, so that about as much seafloor goes down. They also retreat at 4 mm a year where 11–15 are measured
   (see [results](results.md#quiet-coasts-and-trenches)).
 - **Plates** number 25–38, about 32 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 13 plates cover more than 2% of the surface each, against 11 on Earth (†): the missing ones are small.

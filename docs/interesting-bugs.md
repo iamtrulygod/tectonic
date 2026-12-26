@@ -669,3 +669,24 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** what counts is how thick the sand is, and dark rock shows only where it is steep or bare.
 - **Test:** `rock_sand_and_mud_have_their_own_colours`
 - **Lesson:** a share says nothing without the whole.
+
+### Faults that held back what they should let go
+- **Seen:** when the plates were measured as geologists measure the real ones of the last 200 million years. Trenches were too long, and plates closed there at 35 mm a year instead of 55.
+- **Cause:** friction grew with speed. Real faults hold with about the same force however fast they slip. So fast plates were held back, plates without a slab crept along all the same, and even plates that move apart held on to each other.
+  Bending the slab was charged as well, although the pull that was used is what is left after bending.
+- **Fix:** faults hold with a measured force, nothing holds plates that part, and bending is paid once.
+- **Test:** `faults_hold_as_hard_at_any_speed_and_not_where_plates_part`
+- **Lesson:** a model that matches one moment can still get there in the wrong way. Its history shows it.
+
+### Two sets of forces for one plate
+- **Seen:** while mending the friction. The test for where a plate tears had a copy of the forces of its own, and the copy had no friction.
+- **Cause:** 12 to 59% of the force on a plate was missing there. The pull on the plate above a trench had been set by looking at where plates tear, so it hid the gap: with friction in both places, not one strip in 864 tore off.
+- **Fix:** both ask the same function. The pull on the plate above is now given before friction, not after.
+- **Test:** `the_forces_that_tear_a_plate_are_those_that_move_it`. Its first version failed too, by 3%: either side of an edge measures it a little differently, so both now take the mean.
+
+### A young planet locked into two plates
+- **Seen:** in whole histories with the new friction. For the first 1 to 1.5 billion years two plates lay all but still, on sea floor up to 1.2 billion years old.
+- **Cause:** a hot mantle weakens slabs to a tenth here, but it left faults as strong as today. Nothing could pull plates past each other any more, and plates that stand still are welded.
+- **First guess, wrong:** faults that are weaker where the plate is thin. Planets froze just the same.
+- **Fix:** the warmth that weakens slabs weakens faults as much. New planets also start with their trenches at work, since their sea floor already has all ages.
+- **Lesson:** averages over the last 500 million years had all improved. Only a planet grown from the start showed the fault.

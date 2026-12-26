@@ -126,10 +126,9 @@ impl Sim {
         self.volc_total = self.area_new * oceanic_thickness(tp);
 
         // Arcs: wet melting above the slab. They make good the 4.5 km^3 of crust lost each year (Clift et al. 2009, without
-        // the 0.4 that dissolves, which is not lost here) while 3.4 km^2 of seafloor sink. That takes 1.3 km^3 per km^2. Young slabs
-        // feed no volcanoes yet, so ripe ones make more.
-        // Hot slabs themselves melted (tonalites). Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
-        let make = 1.75 * (1.0 + 0.4 * hot);
+        // the 0.4 that dissolves, which is not lost here). Here 4.1 km^2 of seafloor sink a year, so that takes 1.1 km^3 per km^2. Young slabs
+        // feed no volcanoes yet, so ripe ones make more. Subduction erosion takes back ~1.3 km^3/yr globally, ~0.4 per km^2.
+        let make = 1.6;
         let (share, around) = self.arcs();
         for (i, disc) in around {
             let slab = self.col[i].slab;
