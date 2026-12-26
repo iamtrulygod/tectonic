@@ -664,7 +664,28 @@ impl Sim {
         self.open_books();
         self.rebuild_polarity();
         self.refresh_feet();
+        self.start_trenches();
         self.isostasy();
+    }
+
+    /// Plates with sea floor of all ages have been moving, so their trenches are at work: wherever the first push closes two plates,
+    /// a slab of full length hangs. Without slabs hardly anything pulls, and faults that hold would lock all plates into one.
+    fn start_trenches(&mut self) {
+        let g = self.g.clone();
+        let np = self.plates.len();
+        self.forces();
+        for i in 0..g.n {
+            let sinks = g.nb(i).iter().zip(&g.dir[i]).any(|(&j, &d)| {
+                let j = j as usize;
+                let (a, b) = (self.own[i] as usize, self.own[j] as usize);
+                a != b && !self.col[j].cont() && Sim::beats(&self.over, np, a, &self.col[i], b, &self.col[j]) && (self.vel[i] - self.vel[j]).dot(d) > 0.0
+            });
+            if sinks {
+                self.col[i].slab = 660.0;
+                let k = self.plates[self.own[i] as usize].idx[i] as usize;
+                self.plates[self.own[i] as usize].cols[k].slab = 660.0;
+            }
+        }
     }
     fn new_plate(&mut self) -> Plate {
         self.next_id += 1;

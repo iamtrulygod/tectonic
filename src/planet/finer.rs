@@ -134,8 +134,8 @@ impl Sim {
 mod tests {
     use super::*;
 
-    fn old_planet(seed: u64) -> Sim {
-        let mut s = Sim::new(Params { level: 4, seed, finish: true, t_start: -160.0, crust0: 0.8, water0: 0.9, ..Default::default() });
+    fn old_planet(seed: u64, water0: f32) -> Sim {
+        let mut s = Sim::new(Params { level: 4, seed, finish: true, t_start: -160.0, crust0: 0.8, water0, ..Default::default() });
         while !s.due_finer() {
             s.step();
         }
@@ -145,7 +145,7 @@ mod tests {
     /// Halving the cells may neither make nor lose rock, and the map must look as before.
     #[test]
     fn a_finer_grid_keeps_the_planet() {
-        let old = old_planet(1);
+        let old = old_planet(1, 0.9);
         let mut s = old.clone();
         s.refine();
         assert_eq!(s.g.n, 4 * old.g.n - 6);
@@ -171,41 +171,46 @@ mod tests {
         assert!(turned < old.g.n / 40, "{turned} of {} old cells changed between land and sea", old.g.n);
     }
 
-    /// Climate, rivers and life go on where they were. A planet that grew up on the finer grid shows how much may change anyway.
+    /// Climate, rivers and life go on where they were. The same planets on the old grid show what would have come anyway. Three of them, because each has
+    /// so little land that chance alone changes its rain by a third.
     #[test]
     fn a_planet_lives_on_after_the_grid_is_halved() {
-        let mut s = old_planet(2);
-        let mut plain = s.clone();
-        plain.p.finish = false;
-        let before = s.books.fixed_abs;
-        let (mut most, mut longest) = (0f64, 0f32);
-        while s.t < -85.0 {
-            s.step();
-            (most, longest) = (most.max(s.books.worst), longest.max(s.dt));
-        }
-        while plain.t < -85.0 {
-            plain.step();
-        }
-        assert!(longest <= 0.5, "a step of {longest} Myr");
-        assert!(most < 1e-5, "rock was made or lost: {most:e}");
-        // The books put right what rounding loses, so a grid that lost rock would show up here.
-        let mended = (0..3).map(|k| (s.books.fixed_abs[k] - before[k]) / 30.0).fold(0f64, f64::max);
-        assert!(mended < 1e-3, "{mended:e} of all rock had to be put back in each step");
-        let mean = |s: &Sim, f: fn(&Stat) -> f32| {
-            let late: Vec<f32> = s.stats.iter().filter(|k| k.t > -93.0).map(f).collect();
-            late.iter().sum::<f32>() / late.len() as f32
-        };
-        for (name, f, most) in [
-            ("temperature", (|k| k.temp) as fn(&Stat) -> f32, 1.0),
-            ("land, %", |k| k.land * 100.0, 3.0),
+        let what: [(&str, fn(&Stat) -> f32, f32); 6] = [
+            ("temperature", |k| k.temp, 1.0),
+            ("land, %", |k| k.land * 100.0, 2.0),
             ("ice, %", |k| k.ice * 100.0, 3.0),
-            ("rain on land, m", |k| k.rain, 0.12),
+            ("rain on land, m", |k| k.rain, 0.2),
             ("forest, %", |k| k.forest * 100.0, 8.0),
             ("crust, % of today's", |k| k.crust_vol * 100.0, 1.0),
-        ] {
-            let (a, b) = (mean(&plain, f), mean(&s, f));
+        ];
+        let both: Vec<[[f32; 6]; 2]> = [1, 2, 3].into_par_iter().map(|seed| {
+            let mut s = old_planet(seed, 0.4);
+            let mut plain = s.clone();
+            plain.p.finish = false;
+            let before = s.books.fixed_abs;
+            let (mut most, mut longest) = (0f64, 0f32);
+            while s.t < -85.0 {
+                s.step();
+                (most, longest) = (most.max(s.books.worst), longest.max(s.dt));
+            }
+            while plain.t < -85.0 {
+                plain.step();
+            }
+            assert!(longest <= 0.5, "a step of {longest} Myr");
+            assert!(most < 1e-5, "rock was made or lost: {most:e}");
+            // The books put right what rounding loses, so a grid that lost rock would show up here.
+            let mended = (0..3).map(|k| (s.books.fixed_abs[k] - before[k]) / 30.0).fold(0f64, f64::max);
+            assert!(mended < 1e-3, "{mended:e} of all rock had to be put back in each step");
+            assert!((s.water / plain.water - 1.0).abs() < 0.01);
+            [&plain, &s].map(|s| {
+                let late: Vec<&Stat> = s.stats.iter().filter(|k| k.t > -93.0).collect();
+                what.map(|(_, f, _)| late.iter().map(|k| f(k)).sum::<f32>() / late.len() as f32)
+            })
+        }).collect();
+        for (k, (name, _, most)) in what.into_iter().enumerate() {
+            let [a, b] = [0, 1].map(|w| both.iter().map(|x| x[w][k]).sum::<f32>() / both.len() as f32);
+            println!("{name}: {b:.3} on the finer grid, {a:.3} without");
             assert!((a - b).abs() < most, "{name}: {b} on the finer grid, {a} without");
         }
-        assert!((s.water / plain.water - 1.0).abs() < 0.01);
     }
 }

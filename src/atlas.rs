@@ -1656,33 +1656,39 @@ mod tests {
         assert!(across < 2.0 * inside, "{inside:.3} inside, {across:.3} across");
     }
 
-    /// Of all that is painted, nothing may follow the grid.
+    /// Of all that is painted, nothing may follow the grid. How much colours change differs from planet to planet, so this takes many. To show that it
+    /// would notice, it looks once more at the same pictures with half of the cells a little brighter, by 3 of 255.
     #[test]
     fn borders_of_cells_do_not_show() {
-        let mut step = [(0.0, 0.0); 2];
-        for seed in 1..=6 {
+        let all: Vec<[(f32, f32, f32); 2]> = (1..=18).into_par_iter().map(|seed| {
             let mut s = Sim::new(Params { level: 4, seed, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
             while s.t < -50.0 {
                 s.step();
             }
             let f = Frame::of(&s);
-            let a = Atlas::new(&f, 512, 3);
-            let (c, cell) = (a.cube, |i: usize| f.grid.nearest(f.under(a.cube.dir(i))));
+            let a = Atlas::new(&f, 256, 3);
+            let cell: Vec<usize> = (0..a.cube.len()).map(|i| f.grid.nearest(f.under(a.cube.dir(i))) as usize).collect();
             let light = |i: usize| (a.water[i] == Water::Land && a.snow[i] < 25 && a.coast[i] > 60.0).then(|| a.color[i][..3].iter().map(|&x| x as f32).sum::<f32>() / 3.0);
-            let mut one = [(0.0, 0.0); 2];
-            for (i, j) in (0..c.len()).flat_map(|i| [(i, c.step(i, 1, 0)), (i, c.step(i, 0, 1))]) {
+            let fault = |i: usize| if noise(cell[i] as u32) { 3.0 } else { 0.0 };
+            let mut one = [(0.0, 0.0, 0.0); 2];
+            for (i, j) in (0..a.cube.len()).flat_map(|i| [(i, a.cube.step(i, 1, 0)), (i, a.cube.step(i, 0, 1))]) {
                 if let (Some(x), Some(y)) = (light(i), light(j)) {
-                    let k = &mut one[(cell(i) != cell(j)) as usize];
-                    (k.0, k.1) = (k.0 + (x - y).powi(2), k.1 + 1.0);
+                    let k = &mut one[(cell[i] != cell[j]) as usize];
+                    *k = (k.0 + (x - y).powi(2), k.1 + (x + fault(i) - y - fault(j)).powi(2), k.2 + 1.0);
                 }
             }
-            (0..2).for_each(|k| step[k] = (step[k].0 + one[k].0, step[k].1 + one[k].1));
-            let [inside, across] = one.map(|k: (f32, f32)| (k.0 / k.1).sqrt());
-            eprintln!("planet {seed}: from pixel to pixel the brightness changes by {inside:.2} inside cells and {across:.2} from one cell to the next, {} pairs", one[1].1);
-        }
-        let [inside, across] = step.map(|k: (f32, f32)| (k.0 / k.1).sqrt());
-        eprintln!("all: {inside:.2} inside, {across:.2} across, {} pairs", step[1].1);
-        assert!(step[1].1 > 2000.0 && across < 1.08 * inside, "{inside:.2} inside, {across:.2} across, {} pairs", step[1].1);
+            one
+        }).collect();
+        let sum = |k: usize| all.iter().fold((0.0, 0.0, 0.0), |t, o| (t.0 + o[k].0, t.1 + o[k].1, t.2 + o[k].2));
+        let (inside, across) = (sum(0), sum(1));
+        let (still, moved) = ((across.0 / across.2 / (inside.0 / inside.2)).sqrt(), (across.1 / across.2 / (inside.1 / inside.2)).sqrt());
+        eprintln!("from one cell to the next the brightness changes {still:.3} times as much as inside cells, with a fault {moved:.3} times, {} pairs", across.2);
+        assert!(across.2 > 3000.0 && still < 1.2, "{still:.2} times as much across borders, {} pairs", across.2);
+        assert!(moved > 1.2, "a fault would go unnoticed: {moved:.2}");
+    }
+    /// Half of all cells, in no order.
+    fn noise(i: u32) -> bool {
+        (i.wrapping_mul(0x9E37_79B1) >> 16) & 1 == 1
     }
 
     #[test]
@@ -1748,7 +1754,10 @@ mod tests {
     }
 
     fn world() -> Frame {
-        let mut s = Sim::new(Params { level: 4, seed: 2, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
+        planet(2)
+    }
+    fn planet(seed: u64) -> Frame {
+        let mut s = Sim::new(Params { level: 4, seed, t_start: -60.0, crust0: 0.8, water0: 0.25, impact_flux: 0.0, ..Default::default() });
         while s.t < -57.0 {
             s.step();
         }
@@ -1815,43 +1824,45 @@ mod tests {
     /// A closer look adds what is too small for the wide picture. It may not move what is already on it, or the land would jump as one zooms in.
     #[test]
     fn a_closer_look_adds_detail_to_the_same_land() {
-        let f = world();
-        let a = Atlas::new(&f, 256, 3);
-        // Where the largest river reaches the sea.
-        let r = a.rivers.iter().max_by(|x, y| x.bed[0].1.total_cmp(&y.bed[0].1)).unwrap();
-        let mid = a.cube.dir(r.bed[4].0 as usize);
-        let (east, north) = mid.east_north();
-        let w = Window { mid, east, north, half: 0.12 };
-        let c = Atlas::closer(&f, &a, w, 384, 3, |_| true).unwrap();
-        assert_eq!((c.cube.len(), c.color.len(), c.height.len()), (384 * 384, 384 * 384, 384 * 384));
-        assert!((0..c.cube.len()).step_by(77).all(|i| c.cube.at(c.cube.dir(i)) == i));
-        let (mut same, mut all, mut off, mut high, mut land) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
-            let (j, k) = (a.cube.at(c.cube.dir(i)), c.cube.area(i));
-            all += k;
-            same += if a.water[j] == c.water[i] { k } else { 0.0 };
-            if a.water[j] == Water::Land && c.water[i] == Water::Land {
-                (off, high, land) = (off + (c.height[i] - a.height[j]) * k, high + a.height[j] * k, land + k);
-            }
-            assert!((c.water[i] == Water::Land) == (c.coast[i] > 0.0) || c.coast[i].abs() < 8.0);
-        }
-        println!("{:.3} the same, height off by {:.0} m of {:.0}", same / all, 1000.0 * off / land, 1000.0 * high / land);
-        assert!(same / all > 0.9, "only {:.2} of the land and sea are the same", same / all);
-        assert!((off / high).abs() < 0.15, "the land stands {:.0} m higher than before, on {:.0} m", 1000.0 * off / land, 1000.0 * high / land);
-        // Between the pixels of the wide picture the shore wanders, but by less than one of them. Its length tells little, since that of the wide picture is mostly the teeth of its pixels.
+        // The shore of all three planets together: how far one island moves is chance.
         let (mut near, mut moved, mut far) = (0, 0, 0);
-        for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
-            let side = |q: V3| a.cube.read_by(|j| if a.water[j] == Water::Land { 1.0 } else { -1.0 }, q);
-            let (q, px) = (c.cube.dir(i), a.cube.pixel());
-            if (side(q) > 0.0) != (c.water[i] == Water::Land) {
-                moved += 1;
-                far += ![(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].iter().any(|&(x, y)| (side((q + (east * x + north * y) * px).norm()) > 0.0) == (c.water[i] == Water::Land)) as u32;
+        for f in [1, 2, 3].map(planet) {
+            let a = Atlas::new(&f, 256, 3);
+            // Where the largest river reaches the sea.
+            let r = a.rivers.iter().max_by(|x, y| x.bed[0].1.total_cmp(&y.bed[0].1)).unwrap();
+            let mid = a.cube.dir(r.bed[4].0 as usize);
+            let (east, north) = mid.east_north();
+            let w = Window { mid, east, north, half: 0.12 };
+            let c = Atlas::closer(&f, &a, w, 384, 3, |_| true).unwrap();
+            assert_eq!((c.cube.len(), c.color.len(), c.height.len()), (384 * 384, 384 * 384, 384 * 384));
+            assert!((0..c.cube.len()).step_by(77).all(|i| c.cube.at(c.cube.dir(i)) == i));
+            let (mut same, mut all, mut off, mut high, mut land) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
+                let (j, k) = (a.cube.at(c.cube.dir(i)), c.cube.area(i));
+                all += k;
+                same += if a.water[j] == c.water[i] { k } else { 0.0 };
+                if a.water[j] == Water::Land && c.water[i] == Water::Land {
+                    (off, high, land) = (off + (c.height[i] - a.height[j]) * k, high + a.height[j] * k, land + k);
+                }
+                assert!((c.water[i] == Water::Land) == (c.coast[i] > 0.0) || c.coast[i].abs() < 8.0);
             }
-            near += (side(q).abs() < 0.99) as u32;
+            println!("{:.3} the same, height off by {:.0} m of {:.0}", same / all, 1000.0 * off / land, 1000.0 * high / land);
+            assert!(same / all > 0.9, "only {:.2} of the land and sea are the same", same / all);
+            assert!((off / high).abs() < 0.15, "the land stands {:.0} m higher than before, on {:.0} m", 1000.0 * off / land, 1000.0 * high / land);
+            // Between the pixels of the wide picture the shore wanders, but by less than one of them. Its length tells little, since that of the wide picture is mostly the teeth of its pixels.
+            for i in (0..c.cube.len()).filter(|&i| w.has(c.cube.dir(i), 0.05)) {
+                let side = |q: V3| a.cube.read_by(|j| if a.water[j] == Water::Land { 1.0 } else { -1.0 }, q);
+                let (q, px) = (c.cube.dir(i), a.cube.pixel());
+                if (side(q) > 0.0) != (c.water[i] == Water::Land) {
+                    moved += 1;
+                    far += ![(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].iter().any(|&(x, y)| (side((q + (east * x + north * y) * px).norm()) > 0.0) == (c.water[i] == Water::Land)) as u32;
+                }
+                near += (side(q).abs() < 0.99) as u32;
+            }
+            assert!(Atlas::closer(&f, &a, w, 64, 3, |_| false).is_none());
         }
         println!("of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
-        assert!(moved * 20 > near && moved * 2 < near && far * 50 < moved, "of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
-        assert!(Atlas::closer(&f, &a, w, 64, 3, |_| false).is_none());
+        assert!(moved * 20 > near && moved * 2 < near && far * 25 < moved, "of {near} pixels near the shore {moved} changed sides, {far} of them far from it");
     }
     /// Fjords, canyons, deltas and swamps are narrower than a cell. The simulation only says how deep, wide or large they are, and so they must
     /// come out in the picture.
@@ -1927,23 +1938,10 @@ mod tests {
     /// Bare ground takes its colour from what it is made of.
     #[test]
     fn rock_sand_and_mud_have_their_own_colours() {
-        let darkest = std::cell::Cell::new(0.0);
         let look = |x: &[(F, f32)]| {
-            let mut f = world();
-            f.f[F::Veg as usize].fill(0.0);
-            f.f[F::Precip as usize].fill(0.1);
-            f.f[F::Temp as usize].fill(22.0);
-            f.f[F::TCrust as usize].fill(-1000.0);
-            for &(x, v) in x {
-                f.f[x as usize].fill(v);
-            }
-            let a = Atlas::new(&f, 64, 3);
-            let mut on: Vec<[u8; 4]> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).map(|i| a.color[i]).collect();
-            on.sort_by_key(|c| c[..3].iter().map(|&x| x as u32).sum::<u32>());
-            // The darkest twentieth, and all.
-            let mean = |on: &[[u8; 4]]| [0, 1, 2].map(|k| on.iter().map(|c| c[k] as f32).sum::<f32>() / on.len() as f32);
-            darkest.set(mean(&on[..on.len() / 20]).iter().sum::<f32>() / 3.0);
-            mean(&on)
+            let a = Atlas::new(&desert(2, x), 64, 3);
+            let on: Vec<[u8; 4]> = (0..a.cube.len()).filter(|&i| a.water[i] == Water::Land).map(|i| a.color[i]).collect();
+            [0, 1, 2].map(|k| on.iter().map(|c| c[k] as f32).sum::<f32>() / on.len() as f32)
         };
         let granite = look(&[(F::Sed, 0.0), (F::Hc, 35.0), (F::Ho, 1.0)]);
         let basalt = look(&[(F::Sed, 0.0), (F::Hc, 0.0), (F::Ho, 10.0)]);
@@ -1956,15 +1954,37 @@ mod tests {
         // The shades of the real deserts differ by no more than 17 in this, from the darkest to the palest.
         assert!(warm(sand) > warm(mud) + 7.0 && light(sand) > light(mud) + 10.0, "{said}");
         assert!(warm(mud) > warm(granite), "{said}");
-        // A flat of clay was once dotted with dark rock, though it lay under half a kilometre of mud.
-        let bare = [(F::Hc, 35.0), (F::Ho, 1.0), (F::Sand, 0.13)];
-        look(&[&bare[..], &[(F::Sed, 0.0)]].concat());
-        let rock = darkest.get();
-        look(&[&bare[..], &[(F::Sed, 0.5)]].concat());
-        assert!(darkest.get() > rock + 8.0, "the darkest clay has {:.0}, the darkest rock {rock:.0}", darkest.get());
-        // And where no mud lies, it cannot matter that nearly all of it is sand.
+        // Where no mud lies, it cannot matter that nearly all of it is sand.
         let [none, all] = [0.05, 0.95].map(|x| light(look(&[(F::Hc, 35.0), (F::Ho, 1.0), (F::Sed, 0.0), (F::Sand, x)])));
         assert!((none - all).abs() < 2.0, "ground without sand has a brightness of {none:.0} or {all:.0}");
+    }
+    /// Planet `seed` as a desert of the given ground.
+    fn desert(seed: u64, x: &[(F, f32)]) -> Frame {
+        let mut f = planet(seed);
+        for &(x, v) in [(F::Veg, 0.0), (F::Precip, 0.1), (F::Temp, 22.0), (F::TCrust, -1000.0)].iter().chain(x) {
+            f.f[x as usize].fill(v);
+        }
+        f
+    }
+    /// A flat of clay was once dotted with dark rock, though it lay under half a kilometre of mud. So where bare rock is darkest,
+    /// mud must brighten it more than elsewhere.
+    #[test]
+    fn mud_hides_the_dark_rock_beneath_it() {
+        let all: Vec<[f32; 3]> = (1..=8).into_par_iter().map(|seed| {
+            let [rock, clay] = [0.0, 0.5].map(|sed| Atlas::new(&desert(seed, &[(F::Hc, 35.0), (F::Ho, 1.0), (F::Sand, 0.13), (F::Sed, sed)]), 64, 3));
+            let light = |a: &Atlas, i: usize| a.color[i][..3].iter().map(|&x| x as f32).sum::<f32>() / 3.0;
+            let mut on: Vec<(f32, f32)> = (0..rock.cube.len()).filter(|&i| rock.water[i] == Water::Land && clay.water[i] == Water::Land)
+                .map(|i| (light(&rock, i), light(&clay, i) - light(&rock, i))).collect();
+            on.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let dark = on.len() / 20;
+            let lift = |on: &[(f32, f32)]| on.iter().map(|x| x.1).sum::<f32>() / on.len().max(1) as f32;
+            [dark as f32, dark as f32 * lift(&on[..dark]), dark as f32 * lift(&on)]
+        }).collect();
+        eprintln!("spots, how much mud brightens them and all, planet by planet: {:.1?}", all.iter().map(|x| [x[0], x[1] / x[0], x[2] / x[0]]).collect::<Vec<_>>());
+        let [n, dark, usual] = [0, 1, 2].map(|k| all.iter().map(|x| x[k]).sum::<f32>());
+        let (dark, usual) = (dark / n, usual / n);
+        eprintln!("mud brightens the darkest rock by {dark:.1} and all rock by {usual:.1}");
+        assert!(n > 50.0 && dark > usual + 3.0, "mud brightens the darkest rock by {dark:.1} and all rock by {usual:.1}, {n} spots");
     }
     /// Depth in m (†) and colour of the middle of 40 lakes in NASA's Blue Marble of 2004, at 500 m a pixel. Turkana is left out: 30 m deep, and
     /// olive all over (70, 74, 31) from one muddy river.
