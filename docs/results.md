@@ -48,6 +48,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Oceans green where algae really grow (28 seas), rivers as flooded ground instead of dark cracks, and no borders between cells | 211 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | A slider from a photograph of the sea to a chart of its floor, with lakes as blue as the sea | 213 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
 | Seas as deep as their waves keep them, and oxygen that follows the mud | 218 pass | 4.1 | 3.2 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.61 | 16 | 0.32 |
+| Polar ice that no longer jumps: open rings of sea cut off a pole little by little, and all water that sinks wells up again | 219 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -334,6 +335,7 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Ocean currents, soil water, seasonal rivers and hot ground behind trenches together | Whole history on 240 km cells ends near the Earth | Pass: all 34 quantities in range |
 | Seas as deep as their waves keep them, and oxygen that follows the mud | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range, now with the share of the sea less than 10 m deep |
+| Polar ice that no longer jumps | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
@@ -375,3 +377,13 @@ the coast lies within 100 m of sea level, and from half a cell to the next the h
 | Planets with a history | Land that changes | How far the coast moves, in cells | Islands that go |
 |---|---|---|---|
 | As it is | 16.7% | 0.18 | 216 of 883 |
+
+## Polar ice between stored moments
+
+Planet 1 from 4 billion years ago until today, 802 stored moments 5 million years apart. Changes of the ice at sea around one pole from each moment to the next. Which volcanoes erupt when differs between the runs.
+
+| Version | Mean change, million km² | Over 4 | Over 8 | Over 20 | One pole freezes as the other thaws (over 4 each) | Both freeze or both thaw |
+|---|---|---|---|---|---|---|
+| Old seas | 2.6 | 342 | 172 | 17 | 59 | 24 |
+| Seas as deep as their waves keep them | 1.8 | 236 | 97 | 5 | 36 | 16 |
+| Open rings of sea cut off a pole little by little | 1.05 | 112 | 29 | 0 | 1 | 22 |

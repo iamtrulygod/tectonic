@@ -713,3 +713,22 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **First fix, too weak:** burial went with the square root of the mud, as measured in rivers. Over 1.5 billion years all looked well. Over 3 billion, oxygen still ran away when life in the sea was a little richer.
 - **Test:** `less_mud_does_not_let_oxygen_run_away`
 - **Lesson:** when two flows balance, whatever drives one has to drive the other, unless there is a reason why not. And wait until a balance has settled before calling it stable.
+
+### Ice that jumped from pole to pole
+- **Seen:** in a timelapse. Ice caps of 20 to 50 million km² came and went within 5 million years, while the planet's warmth and CO₂ hardly changed. Often one pole froze as the other thawed.
+- **Cause:** the rule that warm water does not cross a sea that is open all the way round the planet (see "Antarctica bathed in warm water"). It was a matter of yes or no for each strip of 2 degrees. When a cape drifted into the last open strip,
+  the warmth of a whole ocean reached the pole in one step.
+- **Fix:** for each degree of latitude, how high the ground stands there says how much water gets past, and eddies carry a little across open rings. In the two stretches of history looked at, one ice cap changed by up to 39 million km² in a step before, and by up to 6 now.
+  Over the whole history of planet 1 an ice cap changed by more than 20 million km² between stored moments 5 times before and never now, and one pole froze as the other thawed 36 times before and once now.
+- **Two wrong guesses first:** missing seasons (a simple planet's ice grew and shrank smoothly without them), and the sinking water that overshoots from pole to pole (on a planet that did not change, the ice stood still). Both sounded right. A replay of two real jumps, step by step with
+  everything written down, showed the cause at once.
+- **A dip that was real:** one last dip remained in some replays. In that step a flood of lava had brought 300 ppm of CO₂.
+- **Test:** `an_open_ring_of_sea_cuts_off_the_pole`, `walls_stand_where_the_sea_is_shallow`
+- **Lesson:** look at the thing itself before testing ideas about it. And a rule that says yes or no about a whole latitude lets a single cell move an ocean.
+
+### Water that sank and never came up
+- **Seen:** by chance, when the numbers of the ice above were written down: 38.5 million m³/s sank and 34.9 came up.
+- **Cause:** the equations of the overturning were solved until each cell was nearly right. But all cells were off to the same side, and thousands of small errors made 9%.
+- **Fix:** solve them 40 times more closely. That takes 40 to 50 rounds instead of 8, too little time to measure.
+- **Test:** `no_water_crosses_a_coast_or_gets_lost` now adds up all the water.
+- **Lesson:** the error of a typical cell had been measured, and was called small. A budget has to be added up as a whole.

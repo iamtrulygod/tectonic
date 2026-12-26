@@ -71,7 +71,13 @@ pub(super) const PLACES: [(&str, f32, f32, f32, f32, f32, f32); 41] = [
 ];
 /// Whether this place is land, and how high it is, km.
 fn ground(lat: f32, lon: f32) -> Option<f32> {
-    let row = LAND[(((90.0 - lat) / 5.0) as usize).min(35)];
+    // Rows of 5 degrees are too coarse for the strait around Antarctica, whose width matters: South America ends at 56.0 S, and the peninsula across
+    // begins at 63.2 S (from memory).
+    let row: &[(f32, f32)] = match lat {
+        -63.2..=-56.0 => &[],
+        -65.0..-63.2 => &[(-62.0, -56.0)],
+        _ => LAND[(((90.0 - lat) / 5.0) as usize).min(35)],
+    };
     let high = HIGH.iter().filter(|h| (h.0..h.1).contains(&lat) && (h.2..h.3).contains(&lon)).map(|h| h.4).fold(0.25, f32::max);
     row.iter().any(|r| (r.0..=r.1).contains(&lon)).then_some(high)
 }

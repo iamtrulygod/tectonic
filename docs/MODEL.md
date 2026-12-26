@@ -258,6 +258,9 @@ Three kinds of flow (`currents.rs`), all driven by winds and temperatures that t
 - **Overturning.** Water sinks where the seas of each hemisphere are coldest, warm water flows in to replace it, and it wells up again over all seas. The hemisphere with the colder sea sinks more, however wide that sea is. Where the sea goes all the way round the planet,
   hardly any gets across, since a slope of the sea's surface can push water towards a pole only along a coast. This is
   [what Drake Passage does](https://wind.mit.edu/~jscott/AMOC/toggweiler_samuels_95.pdf) for Antarctica (Toggweiler & Samuels 1995, known from excerpts).
+  It is no matter of yes or no. For each degree of latitude the model looks how high the ground stands somewhere along it: land shuts the ring, a strait less than 1 km deep does so in part, and across an open ring only
+  eddies carry water, some 300 km far. The wider the ring, the less gets past. Measurements across the current around Antarctica
+  [find almost no heat in the steady flow](https://ueaeprints.uea.ac.uk/id/eprint/15916/1/DS_44.pdf), so eddies must carry most of what the sea there loses, about 0.3 PW, good to 0.15 (de Szoeke & Levine 1981, known from papers that cite it). In the model 0.14 PW get past 58° S.
 
 No water crosses a coast, and what a current takes from one cell it brings to the next. Heat carried north, in PW, against measurements from ships
 ([Trenberth & Caron 2001](https://zenodo.org/records/1234671), who collect them; the figures for 19° S, 47° N and for all seas at 14.5 and 55° N were read off their graphs):
@@ -265,11 +268,11 @@ No water crosses a coast, and what a current takes from one cell it brings to th
 | | 30° S | 19° S | 14.5° N | 24° N | 47° N | 55° N |
 |---|---|---|---|---|---|---|
 | All seas, measured | −0.6 | −0.8 | 1.8 | 1.83 | 0.6 | 0.3 |
-| All seas, model | −0.44 | −0.36 | 2.07 | 1.48 | 0.85 | 0.54 |
+| All seas, model | −0.54 | −0.49 | 1.98 | 1.42 | 0.84 | 0.52 |
 | Atlantic, measured | 0.35 | 0.8 | 1.22 | 1.3 | 0.6 | 0.28 |
-| Atlantic, model | 0.26 | 0.31 | 0.89 | 0.76 | 0.45 | 0.32 |
+| Atlantic, model | 0.24 | 0.26 | 0.85 | 0.74 | 0.44 | 0.31 |
 
-The RMS error is 0.32 PW; without currents it would be 1.0. The Atlantic carries about two thirds of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. How deep gyres reach was **fitted** to this.
+The RMS error is 0.31 PW; without currents it would be 1.0. The Atlantic carries about two thirds of what it should, and the southern seas too little. The measurements themselves are good to 0.15–0.6. How deep gyres reach was **fitted** to this.
 How much water overturns, 40 million m³/s, is about what is measured: some 18 sink in the North Atlantic and 20 around Antarctica (Lumpkin & Speer 2007, as [two](https://par.nsf.gov/servlets/purl/10523465)
 [papers](https://floats.pmel.noaa.gov/sites/default/files/atoms/files/gcj_4e.pdf) that cite them have it). Before, the sinking water was shared out by the area of cold sea, so that 70% sank in the south, and the error was 0.37 PW.
 
@@ -277,7 +280,8 @@ How much water overturns, 40 million m³/s, is about what is measured: some 18 s
 currents and eddies carry it) sent 87–98% of the water down in the south and raised the error to 0.74–0.83 PW, with every one of 18 settings and also when each ocean got its real sum of fresh water. Around Antarctica the model's sea is not thinned enough by rain and ice,
 and the Atlantic does not lose the vapour that it really sends over to the Pacific. There is little to gain, too: with the water sinking just where it really does, the error would still be 0.27 PW. So salt has to wait until the rain over the oceans is right.
 Currents that circle a whole continent, as around Antarctica, are left out as well. They run along the parallels and carry hardly any heat across them.
-To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst, and the overturning by 1–2% and 38%. No heat is lost by that.
+To save time the equations are not solved exactly. In a whole history on 480 km cells and the first 1.2 billion years on 240 km cells, the gyres were off by 2–3% in a typical step and by 21% in the worst. No heat is lost by that.
+The overturning is solved more closely. As loosely as the gyres it was off by only 1–2% in a typical cell, but always to the same side, so 9% of the water that sank never came up again. Now it is 0.7%, and the time that takes is too short to measure.
 
 ## Winds and the water cycle
 

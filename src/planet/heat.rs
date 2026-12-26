@@ -482,7 +482,7 @@ mod tests {
         let mut sea = Currents::default();
         let land: Vec<f32> = under.iter().map(|u| u.land).collect();
         let push: Vec<V3> = g.pos.iter().map(|&p| Belts::new(24.0, 14.0, 0.0).wind(p) * 0.015).collect();
-        sea.follow(&g, &e, &push, &warm, &land, 1.0);
+        sea.follow(&g, &e, &push, &warm, &land, &currents::walls(&g, |i| if land[i] > 0.5 { 0.0 } else { -4.0 }), 1.0);
         for season in [0.0, 1.0] {
             let t = Ties::new(&g, &e, &Belts::new(24.0, 14.0, season), &under, &warm, &storms(&g, &warm, 1.0), &sea);
             let gets: Vec<f64> = (0..g.n)

@@ -36,6 +36,11 @@ const DEEP: f32 = 40.0;
 const SINKS: f32 = 4.0;
 /// Distance over which water wells up again, km: nearly all over the seas.
 const REACH: f32 = 12000.0;
+/// Distance over which eddies carry warm water into a sea that is open all the way round the planet, km. Real ones mix water over some 100 to 300 km (from
+/// memory). At 300 currents bring 0.14 PW across 58 S on the map of the Earth; about 0.3 are measured there, good to 0.15.
+const EDDY: f32 = 300.0;
+/// Depth down to which warm water is on its way to where it sinks, km: about the upper kilometre of the Atlantic (from memory).
+const WARM: f32 = 1.0;
 
 /// Push of a wind on the sea, N/m^2. `gust` is its speed with gusts.
 pub(super) fn stress(wind: V3, gust: f32) -> V3 {
@@ -43,6 +48,33 @@ pub(super) fn stress(wind: V3, gust: f32) -> V3 {
 }
 pub(super) fn liquid(temp: f32) -> f32 {
     temp.max(FREEZES)
+}
+
+/// Latitudes looked at, one for each degree.
+const RINGS: usize = 180;
+/// How much stands in the way of water that would circle the planet, 0..1, at each degree of latitude from the south pole on. `height` is that of the
+/// ground above the sea, km. Beside a coast a slope of the sea's surface can push water towards a pole; where the sea is open all the way round, nothing
+/// holds such a slope. Over a shallow passage only the top of the water gets round.
+pub(super) fn walls(g: &Grid, height: impl Fn(usize) -> f32) -> Vec<f32> {
+    let mut wall = vec![0f32; RINGS];
+    let half = 0.5 * (g.dx / R_EARTH).to_degrees();
+    for i in 0..g.n {
+        let high = (1.0 + height(i) / WARM).clamp(0.0, 1.0);
+        if high > 0.0 {
+            let y = g.pos[i].y.clamp(-1.0, 1.0).asin().to_degrees() + 90.0;
+            for r in (y - 1.5 * half).max(0.0) as usize..=((y + 1.5 * half) as usize).min(RINGS - 1) {
+                // It fades out over a quarter of a cell beyond its edge, as land does not end in line with its cells.
+                let off = ((r as f32 + 0.5 - y).abs() - half) / (0.5 * half);
+                wall[r] = wall[r].max(high * (1.0 - off).clamp(0.0, 1.0));
+            }
+        }
+    }
+    wall
+}
+/// Water that overturns, 10^6 m^3/s, where the seas have `mean` warmth and sink at `cold`, C. Contrast drives it, but water must also be mixed down
+/// again elsewhere, which leaves the cube root (Bryan 1987). Today it is 19 C.
+fn overturns(mean: f32, cold: f32) -> f32 {
+    DEEP * ((mean - cold).max(0.0) / 19.0).cbrt()
 }
 
 #[derive(Clone, Default)]
@@ -62,7 +94,7 @@ pub struct Currents {
 crate::fields!(Currents { stream, pull, sinks, round, skim, deep, below });
 impl Currents {
     /// Follow the `push` of the wind on the sea (N/m^2) and the `warm`th above it (C). `land` is its share in each cell.
-    pub(super) fn follow(&mut self, g: &Grid, e: &Edges, push: &[V3], warm: &[f32], land: &[f32], spin: f32) {
+    pub(super) fn follow(&mut self, g: &Grid, e: &Edges, push: &[V3], warm: &[f32], land: &[f32], wall: &[f32], spin: f32) {
         if self.stream.len() != g.n {
             (self.stream, self.pull, self.sinks) = (vec![0.0; g.n], vec![0.0; g.n], vec![0.0; g.n]);
         }
@@ -135,38 +167,44 @@ impl Currents {
         let all = self.sinks.iter().sum::<f32>().max(1e-9);
         self.sinks.iter_mut().for_each(|w| *w /= all);
         self.below[1] = (0..g.n).map(|i| self.sinks[i] * liquid(warm[i])).sum::<f32>();
-        // Contrast drives it, but water must also be mixed down again elsewhere, which leaves the cube root (Bryan 1987). Today it is 19 C.
-        let flow = DEEP * ((mean - self.below[1]).max(0.0) / 19.0).cbrt();
+        let flow = overturns(mean, self.below[1]);
         let mut ties = Ties::spreading(g, e, 0.0);
         let own: Vec<f32> = g.area.iter().map(|a| a / (REACH * REACH)).collect();
-        // Latitudes, in steps of 2 degrees, at which some land stands in the way.
-        const RINGS: usize = 90;
-        let ring = |lat: f32| ((lat + 90.0) * 0.5).clamp(0.0, RINGS as f32 - 1.0) as usize;
+        // How far it is across all latitudes south of each, in degrees. Where the sea is open all the way round only eddies carry water, so that way counts for
+        // much more. This once was a matter of yes or no, for rings 2 degrees wide: a cape that drifted by froze one pole and thawed the other.
+        const STEP: f32 = 180.0 / RINGS as f32;
+        let mut far = [0f32; RINGS + 1];
+        (0..RINGS).for_each(|r| far[r + 1] = far[r] + STEP / lerp((EDDY / REACH).powi(2), 1.0, wall[r]));
         let lat = |i: usize| g.pos[i].y.clamp(-1.0, 1.0).asin().to_degrees();
-        let half = 0.5 * (g.dx / R_EARTH).to_degrees();
-        let mut coast = [false; RINGS];
-        for i in (0..g.n).filter(|&i| !sea[i]) {
-            coast[ring(lat(i) - half)..=ring(lat(i) + half)].fill(true);
-        }
-        let gate = |i: usize, j: usize| {
+        let upto = |y: f32| {
+            let r = ((y + 90.0) / STEP).clamp(0.0, RINGS as f32 - 1e-3);
+            lerp(far[r as usize], far[r as usize + 1], r.fract())
+        };
+        let ease = |i: usize, j: usize| {
             let (a, b) = (lat(i).min(lat(j)), lat(i).max(lat(j)));
-            // Along a parallel, or across latitudes that all have a coast.
-            b - a < 0.25 * half || coast[ring(a)..=ring(b)].iter().all(|c| *c)
+            if b - a < 1e-3 {
+                return 1.0;
+            }
+            // Along a parallel nothing stands in the way.
+            let across = ((b - a).to_radians() / (g.pos[j] - g.pos[i]).len()).min(1.0).powi(2);
+            1.0 / lerp(1.0, (upto(b) - upto(a)) / (b - a), across)
         };
         for i in 0..g.n {
             let mut here = 0.0;
             for (k, &j) in g.nb(i).iter().enumerate() {
-                if sea[i] && sea[j as usize] && gate(i, j as usize) {
-                    ties.add(i, k, shape(i, k));
-                    here += shape(i, k);
+                if sea[i] && sea[j as usize] {
+                    let x = ease(i, j as usize) * shape(i, k);
+                    ties.add(i, k, x);
+                    here += x;
                 }
             }
             ties.set_here(i, here);
         }
         let rhs: Vec<f32> = self.sinks.iter().map(|w| flow * w).collect();
-        heat::solve(g, &ties, &own, &rhs, &mut self.pull, 2e-2);
+        // Solved less closely, a tenth of the water never came up again: errors of single cells were small, but all of one sign.
+        heat::solve(g, &ties, &own, &rhs, &mut self.pull, 5e-4);
         let p = &self.pull;
-        self.deep = across(g, &sea, |i, j, k| if gate(i, j) { (p[j] - p[i]) * shape(i, k) } else { 0.0 });
+        self.deep = across(g, &sea, |i, j, k| (p[j] - p[i]) * ease(i, j) * shape(i, k));
     }
     /// Hand the heat that the water carries to `add(cell, neighbour, water that leaves, C below)`.
     pub(super) fn each(&self, i: usize, k: usize) -> [(f32, f32); 3] {
@@ -247,7 +285,7 @@ mod tests {
         let push: Vec<V3> = g.pos.iter().map(|&p| stress(belts.wind(p), 9.0)).collect();
         let mut c = Currents::default();
         for _ in 0..12 {
-            c.follow(g, &e, &push, &warm, &land, 1.0);
+            c.follow(g, &e, &push, &warm, &land, &walls(g, |i| if land[i] > 0.5 { 0.0 } else { -4.0 }), 1.0);
         }
         (c, warm, land)
     }
@@ -258,7 +296,7 @@ mod tests {
     #[test]
     fn no_water_crosses_a_coast_or_gets_lost() {
         let g = Grid::new(4);
-        let (c, _, land) = flow(&g, |lat, lon| basin(lat, lon) || (lat - 10.0).hypot(lon + 20.0) < 9.0);
+        let (c, warm, land) = flow(&g, |lat, lon| basin(lat, lon) || (lat - 10.0).hypot(lon + 20.0) < 9.0);
         let mut most = [0f32; 3];
         for i in 0..g.n {
             let out: f32 = c.round[i].iter().sum();
@@ -273,6 +311,11 @@ mod tests {
             }
         }
         assert!(most.iter().all(|m| (0.05..80.0).contains(m)), "strongest currents {most:?}");
+        // All the water that sinks wells up again.
+        let sea = |v: &dyn Fn(usize) -> f32| (0..g.n).filter(|&i| land[i] < 0.5).map(|i| (g.area[i] * v(i)) as f64).sum::<f64>();
+        let down = overturns((sea(&|i| liquid(warm[i])) / sea(&|_| 1.0)) as f32, c.below[1]) as f64;
+        let up = sea(&|i| c.pull[i]) / (REACH * REACH) as f64;
+        assert!((up / down - 1.0).abs() < 0.02, "{down} million m3/s sink and {up} well up");
     }
     /// Trade winds and westerlies set northern seas turning clockwise, and what drifts south over the whole basin comes back along its western coast.
     #[test]
@@ -323,7 +366,7 @@ mod tests {
             let warm: Vec<f32> = g.pos.iter().map(|p| 28.0 - (28.0 - if p.y > 0.0 { north_pole } else { -6.0 }) * p.y * p.y).collect();
             let mut c = Currents::default();
             for _ in 0..12 {
-                c.follow(&g, &e, &vec![V3::ZERO; g.n], &warm, &land, 1.0);
+                c.follow(&g, &e, &vec![V3::ZERO; g.n], &warm, &land, &walls(&g, |i| if land[i] > 0.5 { 0.0 } else { -4.0 }), 1.0);
             }
             assert!((c.sinks.iter().sum::<f32>() - 1.0).abs() < 1e-4);
             (0..g.n).filter(|&i| g.pos[i].y > 0.0).map(|i| c.sinks[i]).sum::<f32>()
@@ -331,15 +374,35 @@ mod tests {
         let (cold, mild, warm) = (north(-6.0), north(-2.0), north(8.0));
         assert!((cold - 0.5).abs() < 0.05 && (0.02..0.45).contains(&mild) && warm < 1e-3, "{cold}, {mild} and {warm} of the water sink in the north");
     }
-    /// Seas that run all the way round keep warm water from the pole, and a bridge of land lets it through.
+    /// Seas that run all the way round keep warm water from the pole, the wider they are the better, and a bridge of land lets it through. It must not take a
+    /// mere degree to shut the way: that once made the ice at the poles come and go.
     #[test]
     fn an_open_ring_of_sea_cuts_off_the_pole() {
         let g = Grid::new(4);
-        let far = |bridge: bool| {
-            let (c, warm, _) = flow(&g, |lat, lon| lat < -72.0 || lat > -50.0 && basin(lat, lon) || bridge && lat < 0.0 && (-75.0..-60.0).contains(&lon));
-            -c.north(&g, &warm, (-58f32).to_radians().sin(), |_| true)[2]
+        let e = Edges::new(&g);
+        let land: Vec<f32> = g.pos.iter().map(|&p| { let (lat, lon) = at(p); (lat < -72.0 || lat > -50.0 && basin(lat, lon) || lat < 0.0 && (-75.0..-60.0).contains(&lon)) as u8 as f32 }).collect();
+        let warm: Vec<f32> = g.pos.iter().map(|p| 28.0 - 34.0 * p.y * p.y).collect();
+        // Heat that overturning water brings across 50 S when there is no land over some degrees south of it, PW.
+        let past = |open: usize| {
+            let wall: Vec<f32> = (0..RINGS).map(|r| if (40 - open..40).contains(&r) { 0.0 } else { 1.0 }).collect();
+            let mut c = Currents::default();
+            for _ in 0..12 {
+                c.follow(&g, &e, &vec![V3::ZERO; g.n], &warm, &land, &wall, 1.0);
+            }
+            -c.north(&g, &warm, (-50f32).to_radians().sin(), |_| true)[2]
         };
-        let (open, closed) = (far(false), far(true));
-        assert!(open.abs() < 1e-3 && closed > 0.05, "{open} PW go south through open sea, {closed} beside land");
+        let heat = [0, 1, 2, 4, 8, 16].map(past);
+        eprintln!("heat past open rings of 0, 1, 2, 4, 8 and 16 degrees: {heat:.3?} PW");
+        assert!(heat.windows(2).all(|w| w[1] < w[0]) && heat[0] > 0.05, "{heat:?}");
+        assert!(heat[1] > 0.2 * heat[0] && heat[5] < 0.1 * heat[0], "{heat:?}");
+    }
+    /// Shallow straits let little water round the planet, and land shuts the way only at its own latitudes.
+    #[test]
+    fn walls_stand_where_the_sea_is_shallow() {
+        let g = Grid::new(5);
+        let wall = |deep: f32| walls(&g, |i| if g.pos[i].y > 0.0 { -4.0 } else if g.pos[i].z > 0.0 && g.pos[i].x.abs() < 0.07 { -deep } else { -4.0 });
+        let (dry, shallow, deep) = (wall(0.0), wall(0.3), wall(2.0));
+        assert!(dry[5..88].iter().all(|&w| w > 0.7) && dry[93..].iter().all(|&w| w == 0.0), "{dry:?}");
+        assert!(shallow[5..88].iter().zip(&dry[5..88]).all(|(s, d)| (s - 0.7 * d).abs() < 1e-3) && deep.iter().all(|&w| w == 0.0), "{shallow:?} {deep:?}");
     }
 }
