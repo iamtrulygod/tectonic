@@ -469,7 +469,37 @@ So the weaker waves leave 6% more crust and bring a seventh less mud to the sea.
 
 **In the replay** of a full-size planet (120 km cells, the last 100 million years on 60) nothing jumps when the cells are halved, and 0.012% of the map flickers from one frame to the next, against 0.021% before.
 
-**Still open: land is lost all the same.** Ground between 300 m below the sea and 300 m above holds 60 to 85 m less mud 10 million years after the halving, so it stands lower, and 1.7 to 2.0% of the planet goes under. That is most of the loss there was before. It has nothing to do with the height of the sea.
+### Low land when the cells are halved
+
+With the sea in place, land was still lost whenever the app halved its cells. An earlier version of this page put that down to 60 to 85 m less mud on low ground. That was wrong: places had been sorted by their height on one of the two planets, and places picked for being
+low there are higher on any other. Counting whole planets instead showed two faults. Halved less not halved, before and now (± one standard error):
+
+| | | After 1 Myr | After 4 | After 10 |
+|---|---|---|---|---|
+| **240 to 120 km cells**, 32 pairs | Land, % of the surface, before | 0.0 ± 0.2 | −0.9 ± 0.1 | −2.1 ± 0.2 |
+| | **now** | +0.5 ± 0.2 | −0.1 ± 0.1 | −0.9 ± 0.1 |
+| | Mean height of continental crust, m, before | −26 ± 2 | −26 ± 2 | −35 ± 2 |
+| | **now** | +5 ± 2 | +3 ± 2 | +1 ± 2 |
+| | Height of the sea, m, before | +9 ± 1 | +8 ± 1 | +10 ± 2 |
+| | **now** | +2 ± 1 | 0 ± 1 | −1 ± 1 |
+| **120 to 60 km cells, as in the app**, 16 pairs | Land, % of the surface, before | 0.0 ± 0.1 | −0.6 ± 0.1 | −0.7 ± 0.1 |
+| | **now** | +0.3 ± 0.1 | 0.0 ± 0.1 | −0.2 ± 0.1 |
+| | Mean height of continental crust, m, before | −9 ± 1 | −13 ± 2 | −12 ± 3 |
+| | **now** | −4 ± 1 | −2 ± 1 | −4 ± 3 |
+
+**The ground was smoothed twice.** A new cell is the mean of the two old ones beside it, which smooths the ground, and then the bending of the plates smoothed it as much as ever. Continents slumped into the sea at that moment. Now bending leaves out what the halving has done.
+This alone brings the continents back up by 28 ± 1 m, but only 0.2 ± 0.1% of the surface as land after 10 million years (16 pairs).
+
+**Waves washed away too much mud on small cells.** Mud spreads over the whole shelf, so a cell a quarter the size gets a quarter of the mud. What waves can carry off was counted by the width of the cell, so it only halved. On cells of 120 km it took twice as much mud to build land as on 240 km cells, on 60 km cells four times as much.
+Now it is counted by the area. This alone brings back 0.40 ± 0.04% of the surface (48 pairs). It also changes planets that keep their cells, if these are finer than 240 km.
+
+Ordinary planets on 120 km cells change no more than by chance, twelve of them over 150 million years: land +0.6 ± 1.1% of the surface, continents under the sea −1.7 ± 2.4%, ground worn off −1 ± 3 m per million years, mud to the sea +0.4 ± 0.5 Gt a year.
+
+**Looked right but was not:** counting the mud that a river leaves on plains by the km of its course brought back about as much land. But plains already get the same mud per km² on any grid: 47% of what is worn off stays on land on the coarse cells and 45% on the fine ones. With the change it was 54%.
+
+**The sea in the table further up** was measured without the rock that goes down the trench at the halving: these runs halved the cells between two steps, and the next step forgot what had been scraped off. The app never did. With that rock the sea rose by 8 to 10 m, and the smoothing accounts for that.
+
+**Still open:** 0.9% of the surface is lost from 240 to 120 km cells. Finer cells also wear the land down more slowly, by a sixth.
 
 ### Seas, old and new
 
@@ -567,6 +597,8 @@ Run by hand, because each takes from a minute to hours.
 | The same with the new faults | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range |
 | A sea that stays where it is when the cells are halved | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range, now as the mean of four planets. The first of them alone missed two: its trenches are 98.5 thousand km long (limit 95), its oxygen is 1.59 times today's (limit 1.58). On twelve histories trenches are as long as before |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, one planet |
+| Low land that stays when the cells are halved | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range, mean of four planets. 29% of the continents lie under the sea (Earth 30) |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, one planet. Only 11% of its continents lie under the sea (limit 8) |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
@@ -585,6 +617,7 @@ The share of the map that turns from land to water, or the other way, and is bac
 | A satellite view that gets finer as one zooms in, seed 2 | 0.006 | 0.001 to 0.018 |
 | Faults hold with a force, not a drag, seed 1 | 0.020 | 0.001 to 0.101 |
 | The same with the new seas and the calmer polar ice, seed 1 | 0.021 | 0.001 to 0.067 |
+| Low land that stays when the cells are halved, seed 1 | 0.015 | 0.006 to 0.048 |
 
 For seed 2 the most in a single frame was 0.21%, some 2.1 billion years ago. That was sea ice: thin ice looks like water to the measurement. Lakes and islands held still there.
 For seed 1 it was 0.80% with the new faults, when the ice around the south pole jumped, and is 0.48% since polar ice no longer does. What is left are edges of the ice at sea that move by a pixel or two, and once a northern cap that shrinks for a moment.

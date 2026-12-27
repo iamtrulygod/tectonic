@@ -183,6 +183,7 @@ weakness and slab length.
   a furrow about 0.5 km deep.
   Reading a moving plate between its cells blurs it a little; the bending step makes up the difference, so that
   hollows do not come and go as the plate slides over the grid.
+  Halving the cells smooths the ground too, so afterwards bending leaves that much out ([why](results.md#low-land-when-the-cells-are-halved)).
   A load spreads over the same distance in km on any grid: a test gives 1.000 times as much on the 120 and 60 km grids as on the 240 km grid.
 
 Checks: 60–80% of today's crust by 3 Ga
@@ -622,7 +623,7 @@ stays. So for each cell the model works out, one after the other:
 - *How deep they stir,* from the theory of small waves. An ocean's storms of 15 m/s reach 110 m, those of a sea 500 km across about 50 m.
 
 On the map of the Earth, with its simulated winds, nine shallow seas come out as deep as they are within a factor of 1.33, from the Baltic to the Java Sea. One number is fitted for that: storms blow 1.3 times as fast as the wind that
-makes water evaporate. The Bohai is shallower than its waves would keep it, because the Yellow River fills it. That is in the model, too: where a river brings much more mud than the waves carry off, 50 Mt a year on an ocean's coast (assumed) and
+makes water evaporate. The Bohai is shallower than its waves would keep it, because the Yellow River fills it. That is in the model, too: where a river brings much more mud than the waves carry off, 50 Mt a year for every 50,000 km² of an ocean's shelf (assumed) and
 less in a small sea, it builds land. Mud counts where it ends up after drifting along the shelf, not only at the river's mouth. Shells need as much water above them as mud does, so the model has no reefs that grow up to the surface. Left out, too: tides, and the falls of the sea in ice ages, when rivers cut into the dry shelf.
 
 Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 31% of the Earth's continents that lie under the sea (30% on four planets, 10 to 42 on single ones). No grid shows all of the shore, because bays have bays of their own. A coast gets
@@ -940,7 +941,7 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Continents** are flooded as much as on Earth on average, but single planets range from 10 to 42%.
 - **CO₂** is higher than before people burnt coal, 554 ppm on average against 280, and ice covers 7% of the planet instead of 10. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
-- **Low land goes under on finer cells**, about 1.8% of the planet when the app halves them ([open](ROADMAP.md#also-open-low-land-that-goes-under-on-finer-cells)).
+- **Finer cells wear land down more slowly**, by a sixth on 120 km cells against 240 km, and 0.9% of the planet goes under when 240 km cells are halved ([open](ROADMAP.md#also-open-finer-cells-wear-land-down-more-slowly)). From 120 to 60 km, as in the app, it is 0.2 ± 0.1%.
 - **Swamps and deltas** are too small: 4.3–4.7% of land against 6–10, and 0.4–0.6 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
 - **Plates** number 19–30, about 26 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.

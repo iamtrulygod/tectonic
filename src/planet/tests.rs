@@ -209,15 +209,22 @@ fn young_planet_keeps_its_plates_moving() {
 #[test]
 fn island_arcs_do_not_hide_flooded_continents() {
     let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
-    while s.t < -3700.0 {
+    let sum = |s: &Sim, f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| f(i)).map(|i| s.g.area[i]).sum::<f32>();
+    // Look at ten moments with an arc above the sea. At any single one there may be none.
+    let mut shown = 0;
+    while shown < 10 {
         s.step();
+        assert!(s.t < -3300.0, "an arc stood above the sea at only {shown} moments, so this shows little");
+        let cont = |i: usize| s.col[i].cont();
+        if s.t < -3800.0 || sum(&s, &|i| !cont(i) && !s.sea[i]) == 0.0 {
+            continue;
+        }
+        shown += 1;
+        let k = s.stats.last().unwrap();
+        let real = sum(&s, &|i| cont(i) && s.sea[i]) / sum(&s, &cont);
+        assert!((k.flooded - real).abs() < 1e-3, "{} is not {real}", k.flooded);
     }
-    let sum = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| f(i)).map(|i| s.g.area[i]).sum::<f32>();
-    let cont = |i: usize| s.col[i].cont();
-    let k = s.stats.last().unwrap();
-    let real = sum(&|i| cont(i) && s.sea[i]) / sum(&cont);
-    assert!((k.flooded - real).abs() < 1e-3, "{} is not {real}", k.flooded);
-    assert!(sum(&|i| !cont(i) && !s.sea[i]) > 0.0, "no arc stands above the sea, so this shows nothing");
+    println!("ten moments with an arc above the sea by {:.0} Myr", s.t);
 }
 
 /// Welding once scaled a whole plate up to make good the rock its rim lost in the move to the other plate's grid,

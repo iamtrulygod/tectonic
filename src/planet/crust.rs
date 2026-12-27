@@ -356,7 +356,7 @@ impl Sim {
                 z
             })
             .collect();
-        self.z = bend(&g, raw, |i| col[i].lith, &self.blur);
+        self.z = bend(&g, raw, |i| col[i].lith, &self.blur, if self.finer() { HALVED } else { 0.0 });
         self.flood();
     }
 
@@ -401,14 +401,19 @@ impl Sim {
     }
 }
 
+/// Three of four cells of a halved grid are new, and each is the mean of two old ones that lie one new cell away. That blurs the ground as much as
+/// if every cell took this share of its neighbours' mean, see `blur`.
+const HALVED: f32 = 0.75;
+
 /// Elastic plates share loads with their surroundings: stiffer where the lithosphere is thick. They do so over the same distance
 /// in km on any grid, so finer grids take more rounds of sharing between neighbours. The view of a moving
 /// plate is blurred by up to a third of a cell already, depending on how its cells line up with the grid. Smoothing
 /// by the rest keeps the ground as rough from step to step; hollows, and the lakes in them, once came and went.
-fn bend(g: &Grid, mut z: Vec<f32>, lith: impl Fn(usize) -> f32 + Sync, blur: &[f32]) -> Vec<f32> {
+/// `done` is what halving the cells has smoothed for good, in the same measure as `blur`. Without it continents sank by 25 m at that moment.
+fn bend(g: &Grid, mut z: Vec<f32>, lith: impl Fn(usize) -> f32 + Sync, blur: &[f32], done: f32) -> Vec<f32> {
     let cells = (240.0 / g.dx).powi(2);
     let rounds = cells.round().max(1.0);
-    let share: Vec<f32> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| ((0.11 * (lith(i) / 110.0).min(1.2) * cells / rounds + 1.0 / 6.0).max(1.0 / 3.0) - blur[i] / rounds).max(0.0)).collect();
+    let share: Vec<f32> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| ((0.11 * (lith(i) / 110.0).min(1.2) * cells / rounds + 1.0 / 6.0).max(1.0 / 3.0) - (blur[i] + done) / rounds).max(0.0)).collect();
     let mut from = vec![0f32; g.n];
     for _ in 0..rounds as usize {
         std::mem::swap(&mut z, &mut from);
@@ -447,6 +452,42 @@ pub(super) fn reached(g: &Grid, z: &[f32], sl: f32) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Halving the cells smooths the ground. Bending once smoothed it as much as ever on top of that, and continents sank into the sea.
+    #[test]
+    fn halving_the_cells_leaves_continents_as_high() {
+        let ground = |p: V3| if fbm(p * 3.0, 11, 4) > 0.02 { 0.4 } else { -4.0 };
+        // A plate has turned away from the grid of the map, which reads its columns from between their cells.
+        let turn = Quat::from_rotvec([0.31, 0.17, 0.23]).mat();
+        let seen = |g: &Grid, plate: &[f32]| -> (Vec<f32>, Vec<f32>) {
+            g.pos.iter().enumerate().map(|(i, &x)| {
+                let q = turn.tmul(x);
+                let (id, w) = g.bary(q);
+                let ring = g.dist[i][..g.nn[i] as usize].iter().map(|d| d * d).sum::<f32>() / g.nn[i] as f32;
+                let off = (0..3).map(|k| w[k] * (g.pos[id[k] as usize] - q).len().powi(2)).sum::<f32>() * R_EARTH * R_EARTH;
+                ((0..3).map(|k| w[k] * plate[id[k] as usize]).sum::<f32>(), off / ring)
+            }).unzip()
+        };
+        for level in [5, 6] {
+            let (old, new) = (Grid::new(level), Grid::new(level + 1));
+            let plate: Vec<f32> = old.pos.iter().map(|&p| ground(p)).collect();
+            let mut halved = plate.clone();
+            for i in old.n..new.n {
+                let of: Vec<f32> = new.nb(i).iter().filter(|&&j| (j as usize) < old.n).map(|&j| plate[j as usize]).collect();
+                halved.push(0.5 * (of[0] + of[1]));
+            }
+            // Mean height of the continents, m.
+            let high = |g: &Grid, plate: &[f32], done: f32| {
+                let (z, blur) = seen(g, plate);
+                let z = bend(g, z, |_| 110.0, &blur, done);
+                let on: Vec<usize> = (0..g.n).filter(|&i| ground(turn.tmul(g.pos[i])) > 0.0).collect();
+                1e3 * on.iter().map(|&i| z[i] * g.area[i]).sum::<f32>() / on.iter().map(|&i| g.area[i]).sum::<f32>()
+            };
+            let (a, b) = (high(&old, &plate, 0.0), high(&new, &halved, HALVED));
+            println!("cells of {:.0} km: {a:.0} m, halved: {b:.0} m", old.dx);
+            assert!((b - a).abs() < 40.0, "continents on cells of {:.0} km stood {a:.0} m high, and {b:.0} m once these were halved", old.dx);
+        }
+    }
 
     /// Trenches were once one cell wide and as deep on any grid. On 240 km cells they held nine times as much water as real ones.
     #[test]
@@ -544,7 +585,7 @@ mod tests {
                 s / m
             };
             let raw: Vec<f32> = (0..g.n).map(|i| 4.0 * (-(far(i) / 400.0).powi(2)).exp()).collect();
-            (spread(&bend(&g, raw.clone(), |_| lith, &vec![0.0; g.n])) - spread(&raw)) as f32
+            (spread(&bend(&g, raw.clone(), |_| lith, &vec![0.0; g.n], 0.0)) - spread(&raw)) as f32
         };
         for lith in [60.0, 250.0] {
             let coarse = wider(5, lith);

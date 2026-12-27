@@ -39,13 +39,12 @@ Still off, on twelve histories of 500 million years with 240 km cells:
   - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
   - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
 
-## Also open: low land that goes under on finer cells
+## Also open: finer cells wear land down more slowly
 
-The sea no longer rises when the app halves its cells ([what it was](results.md#the-sea-when-the-cells-are-halved)). Land is still lost then: about 1.8% of the planet's surface within 10 million years.
+When the app halves its cells from 120 to 60 km, land no longer goes under ([what it was](results.md#low-land-when-the-cells-are-halved)). From 240 to 120 km, 0.9% of the planet's surface still does within 10 million years.
 
-- **What happens:** ground between 300 m below the sea and 300 m above holds 60 to 85 m less mud on the finer cells. It stands lower for it, and much land lies just above the sea.
-- **Not known yet:** why it holds less. The mud must go somewhere, most likely further out to sea. Rivers that fill lowlands, waves at the coast and mud that drifts along shelves all look at neighbouring cells.
-- **Why it matters:** planets on 120 km cells had 4 to 6 points less land than on 240 km cells before the sea was put right. Part of that is probably this.
+- **What is known:** the lost ground is low, less than 300 m above the sea, while high ground gains. Rivers, slopes and waves together take a sixth less rock from the land on 120 km cells than on 240 km cells, so less mud builds plains.
+- **What is not:** whether that slower wear is the reason. Making rivers cut half as much again did not bring the land back, but that was tried on four planets only. It takes 16 pairs of planets or more to see half a percent.
 
 Trenches are also drawn as shallow furrows now, a cell wide, since they hold only as much water as real ones. The pictures could give them their true narrow, deep axis.
 

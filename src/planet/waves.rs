@@ -16,7 +16,7 @@ const STIRS: f32 = 0.14;
 /// Distance over which waves lose two thirds of their force on a shelf, km. Tuned so that about a quarter of the
 /// continents lies under the sea; at 300 km shelves silted up and less than a sixth did.
 pub(super) const SHELF_LOSS: f32 = 500.0;
-/// Mud that waves carry off from the mouth of a river on an open coast, Gt/yr (assumed). Waves are one of the four things
+/// Mud that waves carry off from a cell 240 km across on an open shelf, Gt/yr (assumed). Waves are one of the four things
 /// that decide whether a river has a delta (Caldwell et al. 2019).
 pub(super) const WASHED: f32 = 0.05;
 /// Rivers build land up to this height above the water, km.
@@ -58,10 +58,13 @@ impl Waves {
         let sea = Waves::ocean();
         self.high * self.high * self.long / (sea.high * sea.high * sea.long)
     }
-    /// Depth of water, km, that they keep open where `mud` Gt/yr arrive on a front `wide` km long. The more of their power goes into carrying it off, the shallower
-    /// they leave the sea, and what is more than they can carry builds land.
+    /// Depth of water, km, that they keep open where `mud` Gt/yr arrive in a cell `wide` km across. The more of their power goes into carrying it off, the
+    /// shallower they leave the sea, and what is more than they can carry builds land.
+    ///
+    /// Mud has spread over the shelf before, so a cell gets some in proportion to its area, and so must the waves carry it off. They once did in proportion to
+    /// its width. On cells half as wide it then took twice as much mud to build land.
     pub(super) fn open(self, mud: f32, wide: f32) -> f32 {
-        let washed = WASHED * self.power() * wide / 240.0;
+        let washed = WASHED * self.power() * (wide / 240.0).powi(2);
         lerp(self.reach(), -BUILT, (mud / washed.max(1e-9)).min(1.0))
     }
 }
@@ -211,6 +214,34 @@ mod tests {
         }
     }
 
+    /// The same river once built land on cells of 240 km and none on finer ones.
+    #[test]
+    fn a_river_silts_up_as_much_sea_on_any_grid() {
+        let at = V3::from_lat_lon(0.0, 0.0);
+        // Depth that waves keep open at some distances from the mouth, m.
+        let open = |level: u32, mud: f64| -> Vec<f32> {
+            let g = Grid::new(level);
+            let shelf: Vec<bool> = g.pos.iter().map(|p| p.y.asin().abs() * R_EARTH < 1500.0).collect();
+            // The river has several mouths, as far apart on any grid.
+            let mut load = vec![0f64; g.n];
+            let near: Vec<usize> = (0..g.n).filter(|&i| shelf[i] && (g.pos[i] - at).len() * R_EARTH < 500.0).collect();
+            let all: f64 = near.iter().map(|&i| g.area[i] as f64).sum();
+            near.iter().for_each(|&i| load[i] = mud * g.area[i] as f64 / all);
+            super::super::offshore::along_shelf(&g, &shelf, [&mut load]);
+            [0.0, 400.0, 800.0].iter().map(|km| {
+                let ring: Vec<usize> = (0..g.n).filter(|&i| shelf[i] && ((g.pos[i] - at).len() * R_EARTH - km).abs() < 200.0).collect();
+                1e3 * ring.iter().map(|&i| Waves::ocean().open(load[i] as f32, g.dx)).sum::<f32>() / ring.len() as f32
+            }).collect()
+        };
+        for mud in [0.1, 0.5, 1.5] {
+            let coarse = open(5, mud);
+            for level in [6, 7] {
+                let fine = open(level, mud);
+                println!("{mud} Gt a year, level {level} against 5: {fine:.0?} and {coarse:.0?} m");
+                assert!(fine.iter().zip(&coarse).all(|(a, b)| (a - b).abs() < 10.0), "with {mud} Gt a year waves keep {fine:.0?} m of water open on level {level}, {coarse:.0?} on 5");
+            }
+        }
+    }
     /// Mud could once fill any sea far from the open ocean up to its surface.
     #[test]
     fn enclosed_seas_stay_open_except_where_much_mud_comes() {
@@ -227,7 +258,9 @@ mod tests {
                 let start = std::time::Instant::now();
                 let w = ways.storms(&g, &sea, |_| if r > 5000.0 { 4.0 } else { 0.05 }, |_| 11.5, |_| true)[i].unwrap();
                 let took = start.elapsed().as_secs_f32() * 1e3;
-                let (small, great) = (w.open(0.002, g.dx), w.open(1.0, g.dx));
+                // As much mud for every km2 on both grids.
+                let cell = (g.dx / 240.0).powi(2);
+                let (small, great) = (w.open(0.002 * cell, g.dx), w.open(cell, g.dx));
                 eprintln!("level {level}, {r} km: {:.0} m, power {:.2}, with a small river {:.0} m, with a great one {:.0} m, worked out in {took:.1} ms", w.reach() * 1e3, w.power(), small * 1e3, great * 1e3);
                 assert!(small > last && great < 0.02 && (r > 5000.0 || great < 0.0));
                 last = small;

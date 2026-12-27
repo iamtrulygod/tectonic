@@ -770,6 +770,16 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `trenches_hold_as_much_water_on_any_grid`, `a_finer_grid_keeps_the_planet`, `halving_the_cells_does_not_lift_the_sea`
 - **Lesson:** a factor that repairs a sum should be looked at. If it is 2% off 1, it hides something.
 
+### Land that sank because it was smoothed twice
+- **Seen:** whenever the cells were halved, 2% of the planet went under within 10 million years, though the sea stood still.
+- **First explanation, wrong:** "60 to 85 m less mud on low ground". Places had been sorted by their height on one planet and then looked up on the other. Places picked for being low are higher elsewhere, whatever happens.
+- **First cause:** each new cell is the mean of two old ones, which smooths the ground. The bending of the plates then smoothed it as much as ever. Continents slumped by 29 m.
+- **Second cause:** mud spreads over the shelf by area, but what waves can carry off was counted by the width of a cell. On cells half as wide it took twice as much mud to build land.
+- **On the way, a fault in the measuring:** cells were halved between two steps, and the next step began by forgetting all changes, among them the rock just scraped off a sinking plate. The app halves within a step and never lost any. Now a step forgets at its end, so it cannot happen.
+- **First fix, wrong:** plates bent less on every fine grid. An older test said no: they should bend over the same distance on any grid. Only halved planets needed anything.
+- **Test:** `halving_the_cells_leaves_continents_as_high`, `a_river_silts_up_as_much_sea_on_any_grid`
+- **Lesson:** on four planets the first fix seemed to bring back half the land, on sixteen it was a tenth. When planets differ this much, count how many it takes before believing any of it.
+
 ### Test planets as hot as the young Earth
 - **Seen:** the sea looked put right on planets with a whole history, but on quickly made test planets it fell by 20 to 45 m when the cells were halved. A test of blinking coasts failed as well.
 - **Cause:** these planets started 500 million years ago, but with the mantle of 4 billion years ago, because that is the default. Their sea floor was more than twice as thick as today's, and the sea covered 99% of them. Nothing that the app grows looks like that.

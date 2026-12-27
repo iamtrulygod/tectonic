@@ -712,7 +712,6 @@ impl Sim {
             s.prof[k] += clock.elapsed().as_secs_f64();
             clock = std::time::Instant::now();
         };
-        self.d.par_iter_mut().for_each(|d| *d = Delta::default());
         if self.due_finer() {
             self.refine();
         }
@@ -753,6 +752,8 @@ impl Sim {
             self.reorganise();
         }
         lap(self, 9);
+        // Only now, since halving the cells leaves rock for the next step to put back.
+        self.d.par_iter_mut().for_each(|d| *d = Delta::default());
         self.steps += 1;
         self.record();
     }
