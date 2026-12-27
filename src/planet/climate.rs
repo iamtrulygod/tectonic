@@ -757,7 +757,9 @@ mod tests {
         // Worse than anything real: ground that once lost all the heat it could.
         s.warmth.iter_mut().for_each(|w| *w = -0.9);
         s.pending_impacts.push((s.g.pos[0], 180.0));
-        let mut last = f32::MAX;
+        // What the inner heat alone would keep up, without any air.
+        let floor = |s: &Sim| (s.clim.inner / 5.67e-8).powf(0.25);
+        let mut seen = vec![];
         for k in 0..250 {
             s.step();
             for i in 0..s.g.n {
@@ -768,15 +770,18 @@ mod tests {
             if k % 50 == 49 {
                 let now = s.clim.gmst + KELVIN;
                 eprintln!("{k} {now} K, inner heat {} W/m2", s.clim.inner);
-                assert!(now < last, "it stopped cooling at {now} K");
-                last = now;
+                seen.push((now, now / floor(&s)));
             }
         }
+        // It cools as its inside does. That heat now and then rises a little, and the planet with it, so not every reading is below the one before.
+        assert!(seen[4].0 < seen[0].0 - 1.0, "it stopped cooling: {seen:?}");
+        assert!(seen.iter().all(|x| (x.1 / seen[0].1 - 1.0).abs() < 0.01), "it does not follow its inner heat: {seen:?}");
+        let last = seen[4].0;
         // The same shock, now that there is little left to lose.
         s.warmth.iter_mut().for_each(|w| *w = -0.9);
         s.step();
         assert!(s.temp.iter().zip(&s.swing).all(|(t, w)| t - w + KELVIN > 0.0), "a cold planet's ground fell below absolute zero");
-        let floor = (s.clim.inner / 5.67e-8).powf(0.25);
+        let floor = floor(&s);
         assert!(last > floor && last < 2.0 * floor, "{last} K, where inner heat alone keeps up {floor} K");
         assert!(s.precip.iter().chain(&s.evap).chain(&s.ice).all(|x| x.is_finite() && *x >= 0.0));
     }
