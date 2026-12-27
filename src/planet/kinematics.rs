@@ -293,7 +293,7 @@ impl Sim {
     }
 
     /// A column went down beneath world cell `i`.
-    fn consume(&mut self, c: Col, area: f32, i: usize) {
+    pub(super) fn consume(&mut self, c: Col, area: f32, i: usize) {
         let own = self.own[i];
         // The whole column leaves the surface; what is scraped off returns through the deltas.
         for (k, h) in [(books::FELSIC, c.hc), (books::BASALT, c.ho), (books::SEDIMENT, c.sed)] {

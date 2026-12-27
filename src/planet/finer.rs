@@ -54,33 +54,46 @@ impl Sim {
         self.ways = Arc::new(waves::Ways::new(&g));
 
         // Plates. A new column at a plate's edge has one neighbour in it and one beyond. It belongs to the plate if the map shows the plate there.
+        // Under another plate there is none, so what has slid under is a narrower strip than before. The rest of it goes down now.
         let own = &self.own;
-        self.plates = self
+        let (plates, lost): (Vec<Plate>, Vec<Vec<(u32, f32)>>) = self
             .plates
             .par_iter()
             .enumerate()
             .map(|(k, p)| {
                 let mut q = Plate { idx: vec![NONE; g.n], loc: vec![], cols: vec![], ..p.clone() };
                 p.loc.iter().zip(&p.cols).for_each(|(&l, &c)| q.insert(l, c));
+                // Ground that the new columns take over from each old one, km2.
+                let mut held: Vec<f32> = p.loc.iter().map(|&l| g.area[l as usize]).collect();
                 for (i, &[a, b]) in of.iter().enumerate() {
                     let l = old.n + i;
-                    let c = match (p.get(a), p.get(b)) {
-                        (Some(a), Some(b)) => Col::mix(&[(a, 1.0), (b, 1.0)]),
-                        (Some(&c), None) | (None, Some(&c)) if own[old.nearest(p.m.mul(g.pos[l])) as usize] as usize == k => c,
+                    let (c, share) = match (p.get(a), p.get(b)) {
+                        (Some(a), Some(b)) => (Col::mix(&[(a, 1.0), (b, 1.0)]), 0.5),
+                        (Some(&c), None) | (None, Some(&c)) if own[old.nearest(p.m.mul(g.pos[l])) as usize] as usize == k => (c, 1.0),
                         _ => continue,
                     };
                     q.insert(l as u32, c);
+                    [a, b].iter().map(|&y| p.idx[y as usize]).filter(|&s| s != NONE).for_each(|s| held[s as usize] += share * g.area[l]);
                 }
-                q
+                // Where plates only touch, columns at the edge read as covered too, but then others in sight take over as much ground as these lose.
+                let hidden = |l: u32| own[old.nearest(p.m.mul(old.pos[l as usize])) as usize] as usize != k;
+                let less: Vec<(u32, f32)> = p.loc.iter().zip(&held).map(|(&l, &h)| (l, old.area[l as usize] - h)).collect();
+                let net = less.iter().map(|x| x.1).sum::<f32>().max(0.0);
+                let mut lost: Vec<(u32, f32)> = less.into_iter().filter(|&(l, a)| a > 0.0 && hidden(l)).collect();
+                let all = lost.iter().map(|x| x.1).sum::<f32>();
+                lost.iter_mut().for_each(|x| x.1 *= net / all);
+                (q, lost)
             })
-            .collect();
-        // Edges are drawn a little differently now, so each kind of rock is off by a trifle.
+            .unzip();
+        let lost: Vec<(Col, f32, V3)> = self.plates.iter().zip(&lost).flat_map(|(p, v)| v.iter().map(|&(l, a)| (*p.get(l).unwrap(), a, p.m.mul(g.pos[l as usize])))).collect();
+        self.plates = plates;
+        // Edges in sight are drawn a little differently, so each kind of rock is off by a trifle.
         let now = self.mass();
+        let down = |k: usize| lost.iter().map(|(c, a, _)| (*ROCK[k](&mut c.clone()) * a) as f64).sum::<f64>() * books::RHO[k];
+        let trifle: [f32; 3] = std::array::from_fn(|k| ((have[k] - down(k)) / now[k].max(1.0)) as f32);
         for p in &mut self.plates {
             for c in &mut p.cols {
-                for (k, h) in ROCK.iter().enumerate() {
-                    *h(c) *= (have[k] / now[k].max(1.0)) as f32;
-                }
+                ROCK.iter().zip(trifle).for_each(|(h, f)| *h(c) *= f);
             }
         }
 
@@ -126,6 +139,9 @@ impl Sim {
         self.flow = vec![6; g.n];
         self.d = vec![Delta::default(); g.n];
         self.refresh_view();
+        for (c, area, at) in lost {
+            self.consume(c, area, g.nearest(at) as usize);
+        }
         self.isostasy();
     }
 }
@@ -150,8 +166,16 @@ mod tests {
         s.refine();
         assert_eq!(s.g.n, 4 * old.g.n - 6);
         assert!(s.finer() && !s.due_finer());
-        for (a, b) in old.mass().iter().zip(s.mass()) {
-            assert!((b / a - 1.0).abs() < 1e-6, "{a} Gt of rock became {b}");
+        // What had slid under another plate by more than half a new cell has gone down or been scraped off. The books know of it.
+        for k in 0..3 {
+            let (a, b, booked) = (old.mass()[k], s.mass()[k], old.books.due[k] - s.books.due[k]);
+            assert!(((b + booked) / a - 1.0).abs() < 1e-6, "{a} Gt of rock became {b}, and {booked} went down");
+            assert!((0.0..0.05).contains(&(booked / a)), "{booked} of {a} Gt went down at once");
+        }
+        // All that was in sight still is, and no more. The rock that went down was once spread over the whole planet.
+        for rock in ROCK {
+            let seen = |s: &Sim| (0..s.g.n).map(|i| *rock(&mut s.col[i].clone()) as f64 * s.g.area[i] as f64).sum::<f64>();
+            assert!((seen(&s) / seen(&old) - 1.0).abs() < 0.01, "{:.4} times as much rock in sight", seen(&s) / seen(&old));
         }
         // Every plate still covers what it covered.
         let area = |s: &Sim, k: usize| s.plates[k].loc.iter().map(|&l| s.g.area[l as usize]).sum::<f32>();
@@ -169,6 +193,32 @@ mod tests {
         let turned = (0..old.g.n).filter(|&i| s.sea[i] != old.sea[i]).count();
         assert!(off < 0.12, "the ground moved by {off:.3} km on average");
         assert!(turned < old.g.n / 40, "{turned} of {} old cells changed between land and sea", old.g.n);
+    }
+
+    /// The sea once rose by 70 m, since trenches became half as wide and held half as much water, and rock from under other plates came back into sight.
+    /// With either fault these planets miss by about 20 m, without them by 2. They need a mantle as cool as today's: a hot one makes sea floor twice as thick.
+    #[test]
+    fn halving_the_cells_does_not_lift_the_sea() {
+        let rise: Vec<f32> = (1..=4).into_par_iter().map(|seed| {
+            let mut s = Sim::new(Params { level: 5, seed, finish: true, t_start: -500.0, tp0: 1350.0, crust0: 1.0, impact_flux: 0.0, ..Default::default() });
+            while !s.due_finer() {
+                s.step();
+            }
+            let mut plain = s.clone();
+            plain.p.finish = false;
+            let (mut sum, mut n) = (0.0, 0.0);
+            while plain.t < -92.0 {
+                plain.step();
+                while s.t < plain.t - 0.01 {
+                    s.step();
+                }
+                sum += s.sea_level - plain.sea_level;
+                n += 1.0;
+            }
+            1000.0 * sum / n
+        }).collect();
+        let miss = (rise.iter().map(|x| x * x).sum::<f32>() / rise.len() as f32).sqrt();
+        assert!(miss < 10.0, "halving the cells moves the sea by {miss:.0} m: {rise:.0?}");
     }
 
     /// Climate, rivers and life go on where they were. The same planets on the old grid show what would have come anyway. Three of them, because each has

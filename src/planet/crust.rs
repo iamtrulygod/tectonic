@@ -23,6 +23,10 @@ const DENT_LASTS: f32 = 150.0;
 /// Seafloor under water sinks by rho_w / (rho_m - rho_w) of the depth measured in air.
 pub const LOAD: f32 = 1.454;
 
+/// A plate that goes down is bent below the level at which it would float. How much water a trench holds below the floor of the sea around it,
+/// km3 for each km of its length. The same on any grid, or the sea would rise as cells get narrower.
+const TRENCH: f32 = 60.0;
+
 /// Per-column ageing that needs no neighbours.
 #[inline(always)]
 pub fn evolve(c: &mut Col, dt: f32, lith_max: f32, f: &Fades) {
@@ -337,6 +341,7 @@ impl Sim {
         let (col, bt, over) = (&self.col, &self.btype, &self.overriding);
         let (c2f, m) = (&self.c2f, &self.mantle);
         let buried = self.buried();
+        let dip = TRENCH / LOAD / g.dx;
         let raw: Vec<f32> = (0..g.n)
             .into_par_iter()
             .with_min_len(512)
@@ -345,9 +350,8 @@ impl Sim {
                 let (id, w) = &c2f[i];
                 let a: f32 = (0..3).map(|k| w[k] * (m.up[id[k] as usize] + 0.6 * m.lo[id[k] as usize])).sum();
                 let mut z = float(c) - c.dent + 0.1303 * buried[i] + (a * 0.0042).clamp(-1.0, 1.0);
-                // Trench: the downgoing plate is bent below its isostatic level.
                 if bt[i] == B_TRENCH && !over[i] {
-                    z -= 1.6;
+                    z -= dip;
                 }
                 z
             })
@@ -443,6 +447,31 @@ pub(super) fn reached(g: &Grid, z: &[f32], sl: f32) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Trenches were once one cell wide and as deep on any grid. On 240 km cells they held nine times as much water as real ones.
+    #[test]
+    fn trenches_hold_as_much_water_on_any_grid() {
+        for level in [4, 5, 6] {
+            let mut s = Sim::new(Params { level, impact_flux: 0.0, ..Default::default() });
+            while s.t < -3990.0 {
+                s.step();
+            }
+            let g = s.g.clone();
+            let sinks = |i: usize| s.btype[i] == B_TRENCH && !s.overriding[i];
+            // Edges of cells run in zigzags, 1.273 times as long as the line that they follow.
+            let long = |i: usize| (0..g.nb(i).len()).filter(|&k| s.own[g.nb(i)[k] as usize] != s.own[i] && s.overriding[g.nb(i)[k] as usize]).map(|k| g.elen[i][k] / 1.273).sum::<f32>();
+            let length: f32 = (0..g.n).filter(|&i| sinks(i)).map(long).sum();
+            // The ground as it would stand without the weight of the sea.
+            let bare = |s: &Sim| (0..g.n).map(|i| (g.area[i] * if s.sea[i] { s.sea_level + (s.z[i] - s.sea_level) / LOAD } else { s.z[i] }) as f64).sum::<f64>();
+            let mut flat = s.clone();
+            flat.btype.fill(B_NONE);
+            flat.isostasy();
+            s.isostasy();
+            let holds = (bare(&flat) - bare(&s)) as f32 * LOAD / length;
+            println!("{:.0} km cells: {length:.0} km of trench hold {holds:.0} km3 a km", g.dx);
+            assert!((holds / TRENCH - 1.0).abs() < 0.15, "level {level}: {holds} km3 for each km");
+        }
+    }
 
     /// Magma was once thickest at the trench, and a smooth rim stood on every coast beside one.
     #[test]

@@ -712,10 +712,10 @@ impl Sim {
             s.prof[k] += clock.elapsed().as_secs_f64();
             clock = std::time::Instant::now();
         };
+        self.d.par_iter_mut().for_each(|d| *d = Delta::default());
         if self.due_finer() {
             self.refine();
         }
-        self.d.par_iter_mut().for_each(|d| *d = Delta::default());
         self.impact_energy = 0.0;
         self.forces();
         let vmax = self.vel.par_iter().map(|v| v.dot(*v)).reduce(|| 0.0, f32::max).sqrt();

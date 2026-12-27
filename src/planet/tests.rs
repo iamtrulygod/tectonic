@@ -416,20 +416,37 @@ fn glaciers_give_back_their_snow() {
 
 /// Four billion years must end near Earth: `cargo test --release --lib -- --ignored`
 #[test]
-#[ignore = "runs the full history, 2 minutes"]
+#[ignore = "runs four full histories, 10 minutes"]
 fn full_history_ends_near_earth() {
-    ends_near_earth(5);
+    ends_near_earth(5, 4);
 }
 
 /// The app starts with this grid. It once lost a third of its continents while only the 240 km grid was checked.
 #[test]
 #[ignore = "runs the full history on the fine grid, 10 minutes"]
 fn full_history_on_the_fine_grid_ends_near_earth() {
-    ends_near_earth(6);
+    ends_near_earth(6, 1);
 }
 
-fn ends_near_earth(level: u32) {
-    let mut s = Sim::new(Params { level, ..Default::default() });
+/// Planets differ by luck: the length of trenches spreads by 8,000 km around a mean of 78,000. So the limits hold for the mean of `many` planets,
+/// and a single one may miss them by half of what lies between them.
+fn ends_near_earth(level: u32, many: u64) {
+    let all: Vec<Vec<(&str, f32, f32, f32)>> = (1..=many).into_par_iter().map(|seed| history_against_earth(level, seed)).collect();
+    let mut bad = vec![];
+    for (k, &(what, _, low, high)) in all[0].iter().enumerate() {
+        let each: Vec<f32> = all.iter().map(|c| c[k].1).collect();
+        let (mean, spare) = (each.iter().sum::<f32>() / many as f32, 0.5 * (high - low));
+        println!("{mean:>9.3}  {what} [{low} to {high}] {each:.3?}");
+        if !(low..=high).contains(&mean) || each.iter().any(|x| !(low - spare..=high + spare).contains(x)) {
+            bad.push(format!("{what}: {mean:.2} not in {low}..{high}, or one of {each:.2?} far off"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// What it is and is on Earth, what it is here, and between which limits it should lie.
+fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, f32)> {
+    let mut s = Sim::new(Params { level, seed, ..Default::default() });
     // How high crust 15-22 km thick stands, every 10 Myr: a sea that falls for a while lifts all land above it for a while.
     let (mut heights, mut next) = (vec![], -250.0);
     // Share of land with a deep valley, just as often.
@@ -485,7 +502,8 @@ fn ends_near_earth(level: u32) {
     let cleared = under(Cover { wood: 0.0, herb: 1.0, ..forest }) - under(forest);
     let sea_where = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
     let shoal = sea_where(&|i| s.sea_level - s.z[i] < 0.01) / sea_where(&|_| true);
-    let checks = [
+    assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
+    vec![
         ("steepest climb of a river, m (0)", rise, 0.0, 3.0),
         // Ground rises by over 1.1 km within half a degree on 21% of land (over 40 per mille of half a cell, Meybeck et al. 2001). At one moment it was
         // 10 to 29% on 28 planets, so this is a mean over time.
@@ -532,11 +550,7 @@ fn ends_near_earth(level: u32) {
         // Land that the sea had flooded once stayed as shallow for good: 0.039 and 0.056 at the end of two planets.
         ("sea less than 10 m deep, share of the sea (roughly 0.01)", shoal, 0.0, 0.02),
         ("continent under inland sea (< 0.01)", part(&|i| s.sea[i] && s.shelter[i] > 0.65), 0.0, 0.03),
-    ];
-    checks.iter().for_each(|c| println!("{:>8.3}  {} [{} to {}]", c.1, c.0, c.2, c.3));
-    let bad: Vec<String> = checks.iter().filter(|c| !(c.2..=c.3).contains(&c.1)).map(|c| format!("{}: {:.2} not in {}..{}", c.0, c.1, c.2, c.3)).collect();
-    assert!(bad.is_empty(), "{bad:#?}");
-    assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
+    ]
 }
 
 /// The stretched, drowned rims of continents once counted as sea floor. They are far older, and raised its mean age by a third.

@@ -11,9 +11,9 @@ use super::*;
 /// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022), 4 Gt/yr in solution. Four planets bring 17.
 const K_RIVER: f32 = 1.65;
 /// Loose rock that waves of the open ocean take from every km of real shore, km^3/Myr. Tuned for the share of continents
-/// under shallow seas, 30% on Earth and 24% on four planets (14 to 36). Where the rock face is 50 m high (assumed) loose ground retreats by 14 cm a
-/// year and hard rock by 3; real cliffs by 23 and 3 (medians in Premaillon et al. 2018). With 9.4 two of the four lose most of their land to the sea.
-const WAVES: f32 = 7.0;
+/// under shallow seas, 31% on Earth and 30% on four planets (10 to 42). Where the rock face is 50 m high (assumed) loose ground retreats by 9 cm a
+/// year and hard rock by 2; real cliffs by 23 and 3 (medians in Premaillon et al. 2018). With 7.0 the sea covers 44%, and one of the four keeps 19% land.
+const WAVES: f32 = 4.7;
 /// Bays have bays of their own, so no grid shows all of the shore. A coast is longer by this power less one of how much
 /// finer one looks: 1.02 for South Africa, 1.25 for the west of Britain (Mandelbrot 1967).
 const RAGGED: f32 = 1.25;

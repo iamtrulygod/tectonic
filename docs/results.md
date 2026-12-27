@@ -55,6 +55,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | All of the above together, with the waves tuned once more, and two tests of drawing that look at many planets instead of one | 227 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Ways of the waves are found once and kept: the same planets, faster | 224 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Both of the above together: the faster waves with the new faults | 228 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| A sea that stays where it is when the cells are halved: trenches as wide as real ones on any grid, and rock that has slid under goes down ([figures](#the-sea-when-the-cells-are-halved)) | 230 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -90,6 +91,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Faults hold with a force, not a drag | 13.9 | 446 | 8 | 30 | 0.97 | 0.78 | 13 | 32 | 73 | 56 |
 | The faster program with the new seas and the calmer ice, faults as before | 13.9 | 494 | 8 | 33 | 1.12 | 0.74 | 15 | 28 | 48 | 51 |
 | All together: faults that hold with a force, new seas, calmer ice, and waves tuned again | 12.9 | 427 | 10 | 33 | 0.98 | 0.84 | 19 | 28 | 53 | 56 |
+| Trenches as wide as real ones, and waves tuned to the higher sea | 14.6 | 554 | 7 | 32 | 1.06 | 0.78 | 21 | 31 | 48 | 55 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -297,7 +299,8 @@ Four whole planets each, the last 250 million years:
 | Mud to the sea, Gt a year | 17.8 | 15.5 | 15.8 | 17.0 | 17.1 |
 | Loose cliffs retreat by, cm a year | 23 | 9 | 9 | 14 | 19 |
 
-Stronger waves than 7.0 are nearer to real cliffs, but at 9.4 two planets lost most of their land.
+Stronger waves than 7.0 are nearer to real cliffs, but at 9.4 two planets lost most of their land. All of this was with trenches that held too much water. Since they [hold as much as real ones](#the-sea-when-the-cells-are-halved),
+the sea stands higher, and the waves are back at 4.7.
 
 **[PLATO](https://github.com/thomas-schouten/plato)**, which works out the forces behind the real plates, was read as well (its [paper](https://par.nsf.gov/servlets/purl/10438988), no code). It finds that a fifth to a quarter of a slab's weight reaches its plate
 (here 6 of 33 TN/m, 18%), and that bending changes the sum of forces by less than a tenth, which fits leaving it out.
@@ -413,6 +416,61 @@ and decides whether they last. What hangs on a number that nobody knows that wel
 
 The first version of the trial, which took the rock back from the ground behind the coast and lowered it by hundreds of metres at once, is on the branch `coasts-move-out`, the one measured here on `new-ground`. Neither is on GitHub. Together with squeezing it takes 7% longer a step.
 
+### The sea when the cells are halved
+
+When the app halved its cells 100 million years before the present, the sea rose by 60 to 70 m. The height of the sea was split into parts that add up exactly: water, each kind of rock, the thickness of plates, trenches, and land above the sea.
+Four planets that had run on 240 km cells went on both with halved cells and without. Halved less not halved:
+
+| | At once | After 1 Myr | After 4 | After 10 | After 16 |
+|---|---|---|---|---|---|
+| Height of the sea, m, before | +39 ± 5 | +70 ± 9 | +65 ± 7 | +62 ± 8 | +55 ± 10 |
+| with trenches as wide on any grid | +31 ± 4 | +31 ± 4 | +32 ± 4 | +28 ± 4 | +27 ± 5 |
+| with rock that goes down (first version) | +12 ± 3 | +42 ± 7 | +39 ± 5 | +39 ± 4 | +36 ± 7 |
+| **with both, as built** | −1 ± 1 | 0 ± 1 | +2 ± 3 | −3 ± 2 | −6 ± 6 |
+| Land, % of the surface, before | +1.3 ± 0.3 | −1.7 ± 0.4 | −2.4 ± 0.5 | −2.4 ± 0.6 | −2.3 ± 1.1 |
+| **as built** | +0.8 ± 0.2 | −0.3 ± 0.3 | −1.1 ± 0.3 | −1.8 ± 0.5 | −1.7 ± 0.6 |
+
+**Trenches were one cell wide.** Each was a row of cells pushed down by 1.6 km, or 2.3 km once the weight of the water is added, whatever the size of the cells. On 240 km cells a trench held about 560 km³ of water for each km of its length, and half of that after the halving.
+Real ones hold about 60, by two estimates that agree. A bent plate has a trench of about a third of its depth times its width, and that is 63 km³ for one 3.3 km deep and 60 km wide, between the Manila trench (1.0 km by 37 km) and the Mariana trench (3.5 by 72;
+[Zhang and others 2018](https://academic.oup.com/gji/article/212/2/1429/4604782)). And [1.9 million km²](https://en.wikipedia.org/wiki/Oceanic_trench) of trenches, half as deep on average as at their axis, along 56,000 km make 59. Even with twice as much in them, the sea would move by about 6 m.
+
+**Rock came back from under other plates.** A plate that sinks keeps a strip about one cell wide under its neighbour, which no map shows. Halved cells hold only half of it. The rest was made up for by thickening all rock on the planet: felsic rock by 0.4 to 0.8%, basalt by 1.3 to 2.0%, mud by 1.5 to 2.6%.
+Now that rock goes down the trench, booked like any other.
+
+**The higher sea on every planet.** Since trenches hold less water, the sea stands about 50 m higher on 240 km cells, 24 on 120 and 9 on 60, all through a planet's life. The waves had been tuned to a sea that stood too low, and with them 44% of the continents were flooded. So they were tuned again.
+Four whole planets each, 240 km cells, the last 250 million years:
+
+| | Earth | Before | Trenches as built, waves 7.0 | Waves 4.7, as built |
+|---|---|---|---|---|
+| Continents under the sea, % (single planets) | 31 | 24 (14–36) | 44 (33–61) | 30 (10–42) |
+| Land, % | 29 | 33 | 25 | 32 |
+| Times in the last billion years, looked at every 10 million, with less than 15% land, % | – | 6 | 16 | 2 |
+| Least land at any of them, % | – | 7 | 8 | 13 |
+| Continental crust, the Earth's = 1 | 1 | 0.98 | 1.02 | 1.06 |
+| Ground worn off, m per million years | 50 | 53 | 74 | 48 |
+| Mud to the sea, Gt a year | 17.8 | 17.0 | – | 14.9 |
+| Surface temperature, °C | 14 | 12.9 | 14.2 | 14.6 |
+| CO₂, ppm | 280 | 427 | 472 | 554 |
+
+Four planets are few. With seeds 5 to 8 as well, before and as built:
+
+| Eight planets | Earth | Before | As built | Change, planet by planet |
+|---|---|---|---|---|
+| Continents under the sea, % | 31 | 32 ± 5 | 32 ± 4 | 0 ± 6 |
+| Land, % | 29 | 29.6 ± 1.9 | 31.2 ± 1.4 | +1.6 ± 2.4 |
+| Continental crust, the Earth's = 1 | 1 | 1.00 ± 0.02 | 1.06 ± 0.02 | **+0.06 ± 0.02** |
+| Ground worn off, m per million years | 50 | 60 ± 5 | 48 ± 2 | −13 ± 6 |
+| Mud to the sea, Gt a year | 17.8 | 17.0 ± 0.7 | 14.7 ± 0.6 | **−2.3 ± 0.8** |
+| Surface temperature, °C | 14 | 13.4 ± 0.3 | 13.7 ± 0.5 | +0.3 ± 0.6 |
+| CO₂, ppm | 280 | 436 ± 18 | 483 ± 40 | +47 ± 34 |
+| Oxygen, today's = 1 | 1 | 1.16 | 1.29 | log +0.05 ± 0.03 |
+
+So the weaker waves leave 6% more crust and bring a seventh less mud to the sea. The rest is within chance. Plates move as before: on twelve histories of 500 million years trenches are 77.8 ± 2.4 thousand km long, 79.4 ± 2.7 before, and close at 44.8 ± 0.5 mm a year, 45.6 ± 0.6 before.
+
+**In the replay** of a full-size planet (120 km cells, the last 100 million years on 60) nothing jumps when the cells are halved, and 0.012% of the map flickers from one frame to the next, against 0.021% before.
+
+**Still open: land is lost all the same.** Ground between 300 m below the sea and 300 m above holds 60 to 85 m less mud 10 million years after the halving, so it stands lower, and 1.7 to 2.0% of the planet goes under. That is most of the loss there was before. It has nothing to do with the height of the sea.
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -507,6 +565,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, once the share of land with deep valleys was a mean over 250 million years, with the real 21% inside its limits. It had been 29% at the last moment, with a limit of 25% |
 | Ways of the waves are found once and kept | Whole history on 240 km cells ends near the Earth | Pass: all 35 quantities in range, the same figures as before |
 | The same with the new faults | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range |
+| A sea that stays where it is when the cells are halved | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range, now as the mean of four planets. The first of them alone missed two: its trenches are 98.5 thousand km long (limit 95), its oxygen is 1.59 times today's (limit 1.58). On twelve histories trenches are as long as before |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, one planet |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

@@ -46,8 +46,10 @@ time the cells are halved, and so is the longest time step, to 0.5 Myr. A histor
 (`--coarse` in the programs without a window, and off in most tests).
 
 Every cell of the coarse grid is also a cell of the finer one, and each new cell lies midway between two old ones. So all columns stay where they are, and those in between
-are the mean of their two neighbours. At a plate's edge, where one neighbour is missing, the new column goes to the plate that the map shows there. That draws the edges a little differently,
-so each kind of rock is multiplied by a factor very close to 1 to keep its mass exactly. The sea level is found again for the same water. The mantle and the balance of heat stay on their 480 km grid.
+are the mean of their two neighbours. At a plate's edge, where one neighbour is missing, the new column goes to the plate that the map shows there.
+A plate that sinks keeps a strip about a cell wide under its neighbour before the trench swallows it. With narrower cells that strip is narrower, so what it can no longer hold, 1 to 2% of all rock, goes down at once,
+as it does at any trench: mud is scraped off, and continents pile up. The edges in sight are drawn a little differently, so each kind of rock is multiplied by a factor within about 0.2% of 1 to keep its mass exactly.
+The sea level is found again for the same water, and stays where it was ([figures](results.md#the-sea-when-the-cells-are-halved)). The mantle and the balance of heat stay on their 480 km grid.
 
 The archive keeps the last moment on the old grid and the first on the new one. No picture blends the two.
 
@@ -177,6 +179,8 @@ weakness and slab length.
   ([Rey & Coltice 2008](https://www.earthbyte.org/Resources/Pdf/ReyColtice-Geology08.pdf)).
 - **Elevation** comes from floating each column on the mantle, bending the plate under narrow loads,
   then adding mantle support and the weight of water. Sea level is whatever holds the ocean's volume.
+  A plate is bent down where it sinks. A trench holds 60 km³ of water for each km of its length, as real ones do ([how that was found](results.md#the-sea-when-the-cells-are-halved)). Real trenches are narrower than a cell, so on 120 km cells that is
+  a furrow about 0.5 km deep.
   Reading a moving plate between its cells blurs it a little; the bending step makes up the difference, so that
   hollows do not come and go as the plate slides over the grid.
   A load spreads over the same distance in km on any grid: a test gives 1.000 times as much on the 120 and 60 km grids as on the 240 km grid.
@@ -621,13 +625,13 @@ On the map of the Earth, with its simulated winds, nine shallow seas come out as
 makes water evaporate. The Bohai is shallower than its waves would keep it, because the Yellow River fills it. That is in the model, too: where a river brings much more mud than the waves carry off, 50 Mt a year on an ocean's coast (assumed) and
 less in a small sea, it builds land. Mud counts where it ends up after drifting along the shelf, not only at the river's mouth. Shells need as much water above them as mud does, so the model has no reefs that grow up to the surface. Left out, too: tides, and the falls of the sea in ice ages, when rivers cut into the dry shelf.
 
-Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 30% of the Earth's continents that lie under the sea (24% on four planets, 14 to 36 on single ones). No grid shows all of the shore, because bays have bays of their own. A coast gets
+Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 31% of the Earth's continents that lie under the sea (30% on four planets, 10 to 42 on single ones). No grid shows all of the shore, because bays have bays of their own. A coast gets
 longer by the power D − 1 of how much finer one looks, with D from 1.02 for South Africa to 1.25 for the west of Britain
 ([Mandelbrot 1967](https://gsp.humboldt.edu/olm_2021/Courses/GSP_510/Articles/Mandelbrot1967.pdf)). So every grid looks at the open sea from the same 240 km away, and the shore hidden below that is added
 with D = 1.25, down to bends of 100 m (assumed: about the length of an ocean wave). That makes 7 km of real shore for every km found. If the rock face is 50 m high (assumed), loose ground
-retreats by 14 cm a year and hard rock by 3. Real cliffs retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
+retreats by 9 cm a year and hard rock by 2. Real cliffs retreat by 23 and 3 ([medians of Prémaillon et al. 2018](https://esurf.copernicus.org/articles/6/651/2018/)). On a ragged coast
 that is 1.4 and 1.9 times as long on the 120 and 60 km grids as on the 240 km grid, waves take 0.98 and 0.96 times as much. Waves lose two thirds of their force for every 500 km of
-shelf they cross (**tuned** so that about a quarter of the continents lies under the sea), so a coast behind a wide shelf stops retreating. For the same reason shelves get shallower
+shelf they cross (**tuned** so that about as much of the continents lies under the sea as on Earth), so a coast behind a wide shelf stops retreating. For the same reason shelves get shallower
 towards the coast. Eroded mountains rebound.
 
 ## Canyons, fjords, deltas and swamps
@@ -883,37 +887,37 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1330–1343 |
-| Heat loss, TW | 46 | 40–46 |
-| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 44–58 |
-| Continents, % of surface | 41 | 38–43 |
-| Continental crust volume | 1 | 0.93–1.02 |
-| Land, % of surface | 29 | 28–37 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 14–36 |
-| Continent under lakes, % | ~2 † | 2.4–2.7 |
-| Mean height of the ground on land, m | ~650 without the ice sheets | 640–850 |
-| Mean ocean depth, m | 3700 | 3570–4050 |
-| Surface temperature, °C | 14 | 11.6–13.6 |
-| CO₂, ppm | 280 | 320–490 |
-| Oxygen, today's air = 1 | 1 | about 1.2 |
-| Ice, % of surface | 10 | 9–11 |
-| Mean seafloor age, Myr | 64 | 48–71 |
-| Rain on land, m/yr | 0.8 | 0.71–0.92 |
-| River water to the sea, thousand km³/yr | 36–46 † | 42–49 |
-| Sediment to the sea, Gt/yr | 17.8 | 14–21 |
-| Forest, % of land | ~40 before farming † | 24–32 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 4–30 |
-| Land draining to closed lakes, % | ~18 † | 15–25 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.1–4.1 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 2.5–5.6 |
-| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.5–0.7 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 20–23 |
-| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 31–36 and 18–21 sand |
-| Water in plants, km³ (today) | 484 above ground | 640–880 |
-| Water in soil, thousand km³ (today) | 16.5 † | 13–18 |
+| Mantle temperature, °C | 1350 | 1324–1336 |
+| Heat loss, TW | 46 | 39–48 |
+| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 39–58 |
+| Continents, % of surface | 41 | 41–49 |
+| Continental crust volume | 1 | 1.02–1.13 |
+| Land, % of surface | 29 | 26–38 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 10–42 |
+| Continent under lakes, % | ~2 † | 1.7–4.2 |
+| Mean height of the ground on land, m | ~650 without the ice sheets | 490–1000 |
+| Mean ocean depth, m | 3700 | 3400–3950 |
+| Surface temperature, °C | 14 | 13.5–16.6 |
+| CO₂, ppm | 280 | 410–690 |
+| Oxygen, today's air = 1 | 1 | 1.2–1.6 |
+| Ice, % of surface | 10 | 3–10 |
+| Mean seafloor age, Myr | 64 | 39–72 |
+| Rain on land, m/yr | 0.8 | 0.73–0.86 |
+| River water to the sea, thousand km³/yr | 36–46 † | 43–50 |
+| Sediment to the sea, Gt/yr | 17.8 | 12–16 |
+| Forest, % of land | ~40 before farming † | 27–33 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 17–27 |
+| Land draining to closed lakes, % | ~18 † | 10–17 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.3–3.9 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.3–4.7 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.4–0.6 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 20–25 |
+| Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 32–35 and 18–22 sand |
+| Water in plants, km³ (today) | 484 above ground | 610–970 |
+| Water in soil, thousand km³ (today) | 16.5 † | 12–20 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 64–85% of today's crust exists (published: 60–80%).
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 73–84% of today's crust exists (published: 60–80%).
 What follows was counted before trenches could spread along coasts. Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
 but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
@@ -926,18 +930,20 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 - **Trenches** are too long by a third, and plates close there at 45 mm a year instead of 55. They retreat by 7 mm a year on average where 11–15 are measured
   (see [the plates of the last 200 million years](results.md#plates-through-time)).
-- **Deserts** are still too rare on most planets: 4–30% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
+- **Deserts** are still a little too rare: 17–27% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
 - **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway far too cold. [Salt was tried](#ocean-currents) and does not help. Ice sheets lack the thin layer of
   cold, heavy air that lies on them in winter, which may be part of it.
-- **Rivers** carry 1.3 to 1.9 times the dissolved rock (5.2–7.5 Gt a year against 4).
+- **Rivers** carry 1.2 to 1.6 times the dissolved rock (4.6–6.4 Gt a year against 4), and a sixth too little mud.
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Continents** are flooded a little too seldom, 24% of them on average against 31, and by how much differs a lot from planet to planet.
-- **Swamps and deltas** are too small: 2.5–5.6% of land against 6–10, and 0.5–0.7 million km² against 0.85.
+- **Continents** are flooded as much as on Earth on average, but single planets range from 10 to 42%.
+- **CO₂** is higher than before people burnt coal, 554 ppm on average against 280, and ice covers 7% of the planet instead of 10. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
+- **Low land goes under on finer cells**, about 1.8% of the planet when the app halves them ([open](ROADMAP.md#also-open-low-land-that-goes-under-on-finer-cells)).
+- **Swamps and deltas** are too small: 4.3–4.7% of land against 6–10, and 0.4–0.6 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
-- **Plates** number 22–29, about 25 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.
+- **Plates** number 19–30, about 26 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.
 
 ## Limits
 

@@ -760,9 +760,27 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Fix:** measure the two together on four whole planets, and tune the waves once more. They are now half as strong again as after the halving.
 - **Lesson:** changes made side by side need a test side by side, even when their code does not touch.
 
+### A sea that rose when the cells were halved
+- **Seen:** 100 million years before the present, when the app halves its cells, the sea rose by 60 to 70 m and 3% of the planet flooded.
+- **Search:** the height of the sea was split into parts that add up exactly: water, each kind of rock, the thickness of plates, trenches, land above the water. Two of them jumped.
+- **First cause:** every trench was one cell wide and equally deep. On 240 km cells trenches held nine times as much water as real ones, and half as much of that after the halving. That was 26 m.
+- **Second cause:** a plate that sinks keeps a strip one cell wide under its neighbour, which no map shows. Halved cells hold half of it, and the other half was "put back" by thickening all rock on the planet by 1 to 2%. The comment there called it a trifle. That was 39 m.
+- **Fix:** a trench holds 60 km³ of water for each km of its length on any grid, as real ones do. What the strip can no longer hold goes down the trench.
+- **First try, wrong:** too much went down on young planets, because columns at the edge of plates that only touch read as covered. Now each plate loses exactly the ground it really lost.
+- **Test:** `trenches_hold_as_much_water_on_any_grid`, `a_finer_grid_keeps_the_planet`, `halving_the_cells_does_not_lift_the_sea`
+- **Lesson:** a factor that repairs a sum should be looked at. If it is 2% off 1, it hides something.
+
+### Test planets as hot as the young Earth
+- **Seen:** the sea looked put right on planets with a whole history, but on quickly made test planets it fell by 20 to 45 m when the cells were halved. A test of blinking coasts failed as well.
+- **Cause:** these planets started 500 million years ago, but with the mantle of 4 billion years ago, because that is the default. Their sea floor was more than twice as thick as today's, and the sea covered 99% of them. Nothing that the app grows looks like that.
+- **Fix:** they start with a mantle of 1350 °C. The sea then stays within 4 m on each of four planets, and misses by about 20 m with either old fault.
+- **The blinking coasts** were chance: 0.0021 ± 0.0005 of the land blinks on 40 planets, and 0.0017 ± 0.0004 did before. The old limit of 0.0015 had been met by eight lucky planets. With a cooler mantle the same test tells a planted fault from none by a factor of four.
+- **Lesson:** a test planet should resemble what the test is about. If it does not, the test can fail for no reason, and miss what it was made to find.
+
 ### Tests that failed by chance
 - **Seen:** three tests failed after the plates moved differently: the darkest rock under mud, the borders of cells, and how much land has a deep valley.
 - **Cause:** each looked at one planet, or at one moment. Seven other planets showed that the first had failed on six of them all along, before any change. For the third, 10 to 29% of land had a deep valley from one planet to the next, and the limit was 25%,
   which is about what the Earth has (21%). So a planet just like the Earth could fail.
 - **Fix:** the first two look at 8 and 18 planets at once, the third at 250 million years. A fault put in on purpose shows that the test of the borders still notices one.
+- **Again:** the test of a whole history failed on one planet whose trenches were longer than in any of twelve other histories. It now takes the mean of four planets, by the same limits.
 - **Lesson:** the real value belongs in the middle of the limits of a test, not at their edge.

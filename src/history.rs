@@ -558,9 +558,10 @@ mod tests {
     /// coasts and islands blinked, most of all at and halfway between the stored moments.
     #[test]
     fn replay_does_not_make_coasts_blink() {
-        // One planet has two or three blinking cells or none, by luck, so count them on eight.
+        // Some planets blink ten times as much as others, by luck, so count on eight. Their mantle is as cool as today's: a hot one makes so thick a sea floor
+        // that all land is islets at the height of the sea, which hide the difference.
         let (blinks, lands) = (1..=8u64).into_par_iter().map(|seed| {
-            let mut s = Sim::new(Params { level: 5, seed, t_start: -600.0, crust0: 0.8, water0: 0.5, impact_flux: 0.0, ..Default::default() });
+            let mut s = Sim::new(Params { level: 5, seed, t_start: -600.0, tp0: 1350.0, crust0: 1.0, water0: 1.0, impact_flux: 0.0, ..Default::default() });
             let mut kept = vec![];
             while kept.len() < 5 {
                 s.step();
@@ -576,9 +577,9 @@ mod tests {
             (blink, shots.windows(3).map(|w| area(&|i| w[1][i])).sum::<f64>())
         }).reduce(|| (0.0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1));
         println!("{:.5} of the land blinks", blinks / lands);
-        // On one planet it was 0.0086, and still 0.0017 while the deep sea around low islands drowned them between stored
-        // moments. What is left is on coasts where plates merge or split between two moments: about a cell every five frames.
-        assert!(lands > 0.0 && blinks < 0.0015 * lands, "{:.5} of the land blinks", blinks / lands);
+        // It is 0.002, and 0.0085 if the deep sea around low islands may drown them between stored moments, as it once did. On any four of twelve planets
+        // it was under 0.004 and over 0.007. What is left is on coasts where plates merge or split between two moments.
+        assert!(lands > 0.0 && blinks < 0.0045 * lands, "{:.5} of the land blinks", blinks / lands);
     }
 
     /// A plate turned about the poles.

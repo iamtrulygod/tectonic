@@ -39,18 +39,15 @@ Still off, on twelve histories of 500 million years with 240 km cells:
   - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
   - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
 
-## Also open: the sea that rises when the cells are halved
+## Also open: low land that goes under on finer cells
 
-When the app halves its cells 100 million years before the present, the sea rises and part of the land floods. The same planets, run on with their old cells as well, show how much of that comes from the halving (240 km cells to 120; mean of eight pairs,
-four with the plates as they are now and four as they were before; both do it):
+The sea no longer rises when the app halves its cells ([what it was](results.md#the-sea-when-the-cells-are-halved)). Land is still lost then: about 1.8% of the planet's surface within 10 million years.
 
-| Halved less not halved | 5–15 Myr after | 40–60 Myr after | 80–100 Myr after |
-|---|---|---|---|
-| Height of the sea, m | +66 ± 6 | +46 ± 14 | +45 ± 28 |
-| Land, % of surface | −3.1 ± 0.5 | −1.0 ± 0.9 | −0.6 ± 0.8 |
-| Mean depth of the ocean, m | −155 ± 26 | −48 ± 48 | −42 ± 47 |
+- **What happens:** ground between 300 m below the sea and 300 m above holds 60 to 85 m less mud on the finer cells. It stands lower for it, and much land lies just above the sea.
+- **Not known yet:** why it holds less. The mud must go somewhere, most likely further out to sea. Rivers that fill lowlands, waves at the coast and mud that drifts along shelves all look at neighbouring cells.
+- **Why it matters:** planets on 120 km cells had 4 to 6 points less land than on 240 km cells before the sea was put right. Part of that is probably this.
 
-Only the first column is certain. The later ones are blurred, because the two halves of a pair soon go their own ways. The cause is not known yet.
+Trenches are also drawn as shallow furrows now, a cell wide, since they hold only as much water as real ones. The pictures could give them their true narrow, deep axis.
 
 ## Later: learn from other projects, field by field
 
