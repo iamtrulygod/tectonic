@@ -27,14 +27,14 @@ cargo run --release --bin tectonic
 ```
 
 The first build takes a few minutes. After that, `target\release\tectonic.exe` starts directly. `--profile fast` in place of `--release` builds for
-longer and gives a program that needs 7% less time, in `target\fast`. Downloads after v0.1.0 are built that way too. Either program can be given a planet and a view to start with:
+longer and gives a program that needs 7% less time, in `target\fast`. Downloads are built that way too. Either program can be given a planet and a view to start with:
 `tectonic.exe --level 7 --seed 1 --layer "Satellite view"` grows one on 60 km cells (level 5 is 240 km, 6 is 120 km).
 
 ## Use it
 
 The planet is computed from 4.0 Ga forward while you watch. The whole history takes about
-12 minutes at the default 120 km grid, or 3 at 240 km, on a four-core desktop from 2012. You can look at any earlier
-moment while the rest is still being computed. The last 100 million years run on cells half as wide, which takes two of those 12 minutes. To
+14 minutes at the default 120 km grid, or 3 at 240 km, on a four-core desktop from 2012. You can look at any earlier
+moment while the rest is still being computed. The last 100 million years run on cells half as wide, which takes about three of those 14 minutes. To
 leave that out, clear **Finer finish** on the **Planet** tab. The size of the cells on screen stands beside the time.
 
 | To do this | Do that |
@@ -88,8 +88,8 @@ the map flickers in each.
 `cargo test --release` runs the tests of the model and the app. Add `-- --ignored` to run whole histories on
 the 240 and 120 km grids, which takes much longer: 9 and 40 minutes on two cores.
 
-GitHub builds and tests every change on Windows, macOS and Linux (`.github/workflows/build.yml`). To publish a version, set it in `Cargo.toml` and push a tag with
-its number, such as `v0.1.0`: once all tests pass, the files for all three appear among the releases.
+GitHub builds and tests changes on Windows, macOS and Linux (`.github/workflows/build.yml`). To publish a version, set it in `Cargo.toml`, say what is new in `.github/release.md`, and push a tag with
+its number, such as `v0.2.0`: once all tests pass, the files for all three appear among the releases.
 
 ## Licence
 

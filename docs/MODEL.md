@@ -940,7 +940,7 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 - **Rivers** carry 1.2 to 1.6 times the dissolved rock (4.6–6.4 Gt a year against 4), and a sixth too little mud.
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Continents** are flooded as much as on Earth on average, but single planets range from 10 to 42%.
-- **CO₂** is higher than before people burnt coal, 554 ppm on average against 280, and ice covers 7% of the planet instead of 10. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
+- **CO₂** is higher than before people burnt coal, 457 ppm on average against 280, and ice covers 9% of the planet instead of 10. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
 - **Finer cells wear land down more slowly**, by a sixth on 120 km cells against 240 km, and 0.9% of the planet goes under when 240 km cells are halved ([open](ROADMAP.md#also-open-finer-cells-wear-land-down-more-slowly)). From 120 to 60 km, as in the app, it is 0.2 ± 0.1%.
 - **Swamps and deltas** are too small: 4.3–4.7% of land against 6–10, and 0.4–0.6 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.

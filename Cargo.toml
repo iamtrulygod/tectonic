@@ -1,6 +1,6 @@
 [package]
 name = "tectonic"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Native simulation of plate tectonics, mantle, surface and climate evolution from 4 Ga to present"

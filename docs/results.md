@@ -56,6 +56,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Ways of the waves are found once and kept: the same planets, faster | 224 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Both of the above together: the faster waves with the new faults | 228 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | A sea that stays where it is when the cells are halved: trenches as wide as real ones on any grid, and rock that has slid under goes down ([figures](#the-sea-when-the-cells-are-halved)) | 230 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| Low land that stays when the cells are halved ([figures](#low-land-when-the-cells-are-halved)) | 232 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -92,6 +93,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | The faster program with the new seas and the calmer ice, faults as before | 13.9 | 494 | 8 | 33 | 1.12 | 0.74 | 15 | 28 | 48 | 51 |
 | All together: faults that hold with a force, new seas, calmer ice, and waves tuned again | 12.9 | 427 | 10 | 33 | 0.98 | 0.84 | 19 | 28 | 53 | 56 |
 | Trenches as wide as real ones, and waves tuned to the higher sea | 14.6 | 554 | 7 | 32 | 1.06 | 0.78 | 21 | 31 | 48 | 55 |
+| Low land that stays when the cells are halved (dry land not counted) | 13.3 | 457 | 9 | 31 | 1.02 | 0.83 | – | 28 | 49 | 56 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -542,6 +544,15 @@ How long one step takes, in thousandths of a second, on a four-core processor fr
 
 A whole history on the default grid takes 12 minutes with its finish, which is two of them. The old program would have needed about 26, going by its time per step and the 6,231 steps.
 Built with `--profile fast`, as the downloads are, the program saves another 7%. The 12 minutes are with that, the table is without.
+
+Whole versions side by side, seed 1 from start to finish, one run each on the same computer:
+
+| Cells | 0.1.0 | 0.2.0 | Less time |
+|---|---|---|---|
+| 240 km | 4 min 22 s | 3 min 3 s | 30% |
+| 120 km, the default | 19 min 14 s | 14 min 21 s | 25% |
+
+So 0.1.0 was not as slow as the 26 minutes above would suggest, and what was added since, mostly the seas, has cost some of what was won. Both were built on this computer, 0.2.0 with `--profile fast`.
 
 The table is from before the [seas took the depth their waves keep](#seas-old-and-new). Finding out how much open water lies before every shelf cell cost another third to half of the time per step, until the
 program kept what it had found. Thousandths of a second of one core per step, in processor time, which hardly depends on what else the computer does:
