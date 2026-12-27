@@ -746,7 +746,8 @@ mod tests {
             assert!((c / (extra / (COOLING + BREEZE)) - 1.0).abs() < 0.04, "{extra} W/m2 changes it by {c} C");
         }
     }
-    /// A planet whose Sun goes out cools towards what its inner heat can keep up, in every place and season.
+    /// A planet whose Sun goes out has only the heat of its inside. Less what radioactivity makes and impacts bring, that can only fall, and by
+    /// as much as the planet radiates into space.
     #[test]
     fn a_planet_without_a_sun_stays_above_absolute_zero() {
         let mut s = Sim::new(crate::params::Params { level: 3, seed: 2, t_start: -400.0, crust0: 0.8, water0: 0.25, ..Default::default() });
@@ -757,11 +758,15 @@ mod tests {
         // Worse than anything real: ground that once lost all the heat it could.
         s.warmth.iter_mut().for_each(|w| *w = -0.9);
         s.pending_impacts.push((s.g.pos[0], 180.0));
-        // What the inner heat alone would keep up, without any air.
-        let floor = |s: &Sim| (s.clim.inner / 5.67e-8).powf(0.25);
-        let mut seen = vec![];
         for k in 0..250 {
+            // Heat inside that has not come in since the start, TW Myr. Ground and air hold next to none.
+            let own = |s: &Sim| s.mantle.stored() - s.mantle.heat.made - s.mantle.heat.hits;
+            let (had, since) = (own(&s), s.t);
             s.step();
+            let (fell, out) = (had - own(&s), s.clim.lost as f64 * 510.0 * (s.t - since) as f64);
+            // In the first steps the air still has the Sun's warmth to lose.
+            let near = if k < 5 { 0.03 } else { 0.001 };
+            assert!(fell > 0.0 && (out / fell - 1.0).abs() < near, "step {k}: the inside lost {fell} TW Myr, and {out} went into space");
             for i in 0..s.g.n {
                 let coldest = s.temp[i] - s.swing[i] + KELVIN;
                 assert!(coldest > 0.0, "step {k}: {coldest} K at {i}");
@@ -770,18 +775,13 @@ mod tests {
             if k % 50 == 49 {
                 let now = s.clim.gmst + KELVIN;
                 eprintln!("{k} {now} K, inner heat {} W/m2", s.clim.inner);
-                seen.push((now, now / floor(&s)));
             }
         }
-        // It cools as its inside does. That heat now and then rises a little, and the planet with it, so not every reading is below the one before.
-        assert!(seen[4].0 < seen[0].0 - 1.0, "it stopped cooling: {seen:?}");
-        assert!(seen.iter().all(|x| (x.1 / seen[0].1 - 1.0).abs() < 0.01), "it does not follow its inner heat: {seen:?}");
-        let last = seen[4].0;
         // The same shock, now that there is little left to lose.
         s.warmth.iter_mut().for_each(|w| *w = -0.9);
         s.step();
         assert!(s.temp.iter().zip(&s.swing).all(|(t, w)| t - w + KELVIN > 0.0), "a cold planet's ground fell below absolute zero");
-        let floor = floor(&s);
+        let (last, floor) = (s.clim.gmst + KELVIN, (s.clim.inner / 5.67e-8).powf(0.25));
         assert!(last > floor && last < 2.0 * floor, "{last} K, where inner heat alone keeps up {floor} K");
         assert!(s.precip.iter().chain(&s.evap).chain(&s.ice).all(|x| x.is_finite() && *x >= 0.0));
     }
