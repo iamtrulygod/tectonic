@@ -5,6 +5,8 @@ their own weight, continents grow and collide, winds carry rain inland, rivers a
 mountains, life spreads onto land, and asteroids strike. Everything emerges from physics and Earth's starting conditions, so each run gives a
 different Earth-like planet, not a replay of our map.
 
+[What it must be: one set of rules for all times and places](docs/PRD.md)
+
 [How the model works, its sources, and how close it gets to Earth](docs/MODEL.md)
 
 [Interesting bugs: what went wrong, why, and which test guards against it](docs/interesting-bugs.md)
