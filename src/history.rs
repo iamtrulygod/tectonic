@@ -85,6 +85,7 @@ const SUNKEN: u8 = 8;
 /// The first few fields span wide ranges and are archived with 16 bits, the rest with 8.
 const WIDE: usize = 5;
 
+#[cfg_attr(test, derive(Clone))]
 pub struct Frame {
     pub t: f32,
     pub grid: Arc<Grid>,

@@ -1115,6 +1115,95 @@ mod tests {
         assert!(far[0] < 6.0 && far[1] > 3.0 && far[1] < 14.0 && far[2] > far[1] && far[2] < 24.0 && far[3] > 28.0, "lines reach {far:.0?} points out from islands of 1.5, 6, 14 and 60");
     }
 
+    /// How far off the shore is, is known up to 700 km. Farther out all water once was "at" that distance, and a line along the shore covered the ocean
+    /// with brown patches wherever the map was small enough for it to lie there.
+    #[test]
+    fn no_shore_line_lies_on_the_open_sea() {
+        if card().is_none() {
+            return;
+        }
+        let cube = crate::atlas::Cube::new(384);
+        let off = |q: V3| (V3::from_lat_lon(0.0, 0.0).dot(q).clamp(-1.0, 1.0).acos() - 0.5) * 6371.0;
+        let coast: Vec<f32> = (0..cube.len()).map(|i| (-off(cube.dir(i))).clamp(-crate::atlas::FAR, crate::atlas::FAR)).collect();
+        let water: Vec<crate::atlas::Water> = coast.iter().map(|&d| if d > 0.0 { crate::atlas::Water::Land } else { crate::atlas::Water::Sea }).collect();
+        let sizes = crate::atlas::lands(cube, &water);
+        // At these widths 700 km are as far on the map as the second to fifth line are from the shore.
+        for w in [576u32, 960, 1408, 1920] {
+            let h = w / 2;
+            let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32));
+            let view = View { kind: Projection::Equirect, lon: 0.0, lat: 0.0, zoom: 1.0 };
+            let picture = |isles: Vec<u8>| {
+                let small = crate::atlas::Cube::new(96).len();
+                let a = Atlas {
+                    t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
+                    wash: vec![[250, 245, 235, 0]; small], cover: vec![[0; 4]; small], snow: vec![], isles, coast: coast.clone(), sky: crate::sky::Sky::clear(),
+                };
+                let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
+                offscreen::view(Arc::new(Pictures::new(&a)), Kind::Fantasy, view, show, w, h).unwrap()
+            };
+            let (some, none) = (picture(sizes.clone()), picture(vec![0; sizes.len()]));
+            // The hand that draws them shakes by a point or two.
+            let known = 700.0 + 3.0 * 6371.0 / view.scale(r);
+            let (mut near, mut open) = (0, 0);
+            for j in 0..w * h {
+                let Some(q) = view.unproject(r, Pos2::new((j % w) as f32 + 0.5, (j / w) as f32 + 0.5)) else { continue };
+                if none[j as usize * 4] as i32 - some[j as usize * 4] as i32 > 6 {
+                    if off(q) > known { open += 1 } else { near += 1 }
+                }
+            }
+            assert!(near > 100, "a map {w} wide has no lines along its shore, so this shows nothing");
+            assert_eq!(open, 0, "on a map {w} wide {open} pixels of the open sea lie under a shore line");
+        }
+    }
+
+    /// The sea of the fantasy globe was once painted in rings around its middle: brush strokes took their size from the ground under one pixel, which
+    /// grows towards the rim.
+    #[test]
+    fn brush_strokes_do_not_follow_the_rim_of_the_globe() {
+        if card().is_none() {
+            return;
+        }
+        let (n, cube, small) = (640u32, crate::atlas::Cube::new(384), crate::atlas::Cube::new(96).len());
+        let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(n as f32, n as f32));
+        let a = Atlas {
+            t: 0.0, cube, height: vec![-4.0; cube.len()], water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
+            wash: vec![[90, 140, 165, 0]; small], cover: vec![[0; 4]; small], snow: vec![], isles: vec![0; crate::atlas::lands(cube, &vec![crate::atlas::Water::Sea; cube.len()]).len()],
+            coast: vec![-crate::atlas::FAR; cube.len()],
+            sky: crate::sky::Sky::clear(),
+        };
+        let pictures = Arc::new(Pictures::new(&a));
+        let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
+        // How much rings differ from the next one, and how much spokes do. The paper changes, too, but more slowly.
+        const PARTS: usize = 24;
+        let (mut rings, mut spokes) = (0.0, 0.0);
+        for lon in [0.0, 60.0, 120.0, 180.0, 240.0, 300.0] {
+            let view = View { kind: Projection::Globe, lon, lat: 20.0, zoom: 1.0 };
+            let p = offscreen::view(pictures.clone(), Kind::Fantasy, view, show, n, n).unwrap();
+            let rim = view.scale(r);
+            let mut sums = [[(0f32, 0f32); PARTS]; 2];
+            for j in 0..n * n {
+                let (x, y) = ((j % n) as f32 + 0.5 - n as f32 / 2.0, (j / n) as f32 + 0.5 - n as f32 / 2.0);
+                let far = (x.hypot(y) / rim).powi(2);
+                if (0.3..0.92).contains(&far) {
+                    let around = (y.atan2(x) / std::f32::consts::TAU + 0.5).min(0.9999);
+                    for (sum, k) in sums.iter_mut().zip([(far - 0.3) / 0.62, around]) {
+                        let s = &mut sum[(k * PARTS as f32) as usize];
+                        *s = (s.0 + p[j as usize * 4] as f32, s.1 + 1.0);
+                    }
+                }
+            }
+            let spread = |s: &[(f32, f32); PARTS]| {
+                let m = s.map(|x| x.0 / x.1);
+                m.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>()
+            };
+            (rings, spokes) = (rings + spread(&sums[0]), spokes + spread(&sums[1]));
+        }
+        // 0.17 now, 0.57 with the rings.
+        let more = (rings / spokes).sqrt();
+        println!("rings differ {more:.2} times as much as spokes");
+        assert!(more < 0.35, "rings differ {more:.2} times as much as spokes");
+    }
+
     /// Decorative relief of 150 m once drew ponds on every low plain and bare islands in every shallow sea.
     #[test]
     fn decoration_does_not_turn_land_into_water() {

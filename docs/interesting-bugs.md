@@ -162,16 +162,19 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** comparing the model's winds with measured ones: at the equator it blew from the west.
 - **Cause:** trades that cross the equator into the summer half were turned all the way round. That makes the monsoon of the Indian Ocean, but the rule did it on every ocean, where the real wind keeps blowing from the east.
 - **Fix:** trades keep at least half of their easterly slant. The Congo and the Amazon gained the most rain from it. India lost some: its monsoon was right for a wrong reason.
+- **Test:** `winds_blow_the_right_way`
 
 ### Blocking the Andes dried the Amazon
 - **Seen:** real mountains turn low winds aside, so a rule for that should have helped. Rain in the Amazon fell from 1.46 to 0.96 m a year.
 - **Cause:** the rule stopped the wind at the mountains, but nothing sent it round them, so it took moisture away and gave none back.
 - **Fix:** left out. A true cause, added alone, can make a model worse.
+- **Test:** `real_places_have_about_their_real_climates`, `rain_falls_about_where_it_really_does`
 
 ### Better humidity, wrong clouds
 - **Seen:** new rain rules brought the air's humidity close to measurements, and the tropics became 5 °C too hot.
 - **Cause:** the rule for clouds had been fitted to the old, too humid air. Drier air meant clear skies.
 - **Fix:** clouds were fitted to measured humidity and measured cloud. Two errors had hidden each other.
+- **Test:** `real_places_have_about_their_real_climates`
 
 ### Lakes that stood above the water beside them
 - **Seen:** at the end of finished histories, one to three rivers still climbed 12–15 m. Checking every step instead of the last showed climbs in 5–9% of all steps.
@@ -336,7 +339,7 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 ### Coasts that sank on their own
 - **Seen:** seafloor formed 40% faster than on Earth, though plates moved at the right speed. There were twice as many plates as there should be for their size, and each had its own ridges.
 - **Cause:** quiet coasts turned into trenches 18 times in 100 million years, and each new trench cut a plate in two. The rule was tuned so that a coast lasts 180 million years, as they do on Earth. But on Earth nearly all of them end by drifting into a trench that is already there. None has sunk of its own accord in the last 66 million years.
-- **Tests:** `quiet_coasts_seldom_sink_of_their_own_accord`, `continents_that_still_collide_slowly_stay_two_plates`, `all_plates_that_have_stopped_weld_at_once`
+- **Tests:** `quiet_coasts_seldom_sink_unless_a_trench_runs_on_along_them`, `continents_that_still_collide_slowly_stay_two_plates`, `all_plates_that_have_stopped_weld_at_once`
 - **Lesson:** two limits hid the cause. Only one pair of plates could weld every 5 million years, and there could be no more than 40 plates. A number that sits just under a limit in the program is set by the limit.
 - **Lesson:** the first fix made the right numbers for the wrong reason. Welding every stalled pair at once brought seafloor and plate sizes close to Earth's, but a second rule welded continents that were still closing at up to 9 mm a year. That is as fast as Africa and Eurasia. Collisions ended early, continents stayed thin, and up to 63% of them flooded. Only full histories showed it.
 
@@ -440,11 +443,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 ### Volcanoes that never showed
 - **Seen:** by the user, who asked for volcanoes to have a symbol of their own. They had one.
 - **Cause:** it needed more lava than nearly any cell ever has.
+- **Test:** `full_history_ends_near_earth`, by the share of land where the maps show volcanoes
 
 ### An ocean in camouflage
 - **Seen:** the open sea of the fantasy map was covered in patches of brown.
 - **Cause:** thin lines follow the shore, one of them at a certain distance. Distances were only worked out up to 700 km, so all water farther out was "at" 700 km, and where the map was small enough the fourth line fell on it.
 - **Fix:** the lines fade out before the distance ends.
+- **Test:** `no_shore_line_lies_on_the_open_sea`
 
 ### Orange strips along a green coast
 - **Seen:** strips of bare orange desert along a forested coast.
@@ -481,11 +486,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** the sea of the fantasy globe was painted in rings around its middle.
 - **Cause:** the size of the brush strokes followed how much ground one pixel covers. On a globe that grows towards the rim, so the pattern was squeezed anew at every distance.
 - **Fix:** strokes take their size from the scale of the map, which is the same all over the sheet.
+- **Test:** `brush_strokes_do_not_follow_the_rim_of_the_globe`
 
 ### Rivers drawn with a ruler
 - **Seen:** on flat land, rivers ran dead straight for hundreds of kilometres.
 - **Cause:** water goes from pixel to pixel by the steepest way down. On an even slope that is always the same direction.
 - **Fix:** the drawn line is bent a little. How far depends on the place alone, so rivers still meet at their forks. Which way the water goes is unchanged.
+- **Test:** `rivers_wind_and_join_on_even_slopes`, `rivers_wind_about_as_much_as_real_ones`
 
 ### Coasts that grew thicker towards the poles
 - **Seen:** on the rectangular and the equal-area map, shores and other lines were thick near the poles, and the ring around a chosen place was a wide ellipse.
@@ -500,6 +507,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `the_grid_menu_tells_the_true_size`
 
 ## Tools and tests
+
+### Rivers measured with two rulers
+- **Seen:** rivers here seemed far too straight: 1.3 times the straight line from end to end, where 26 famous ones have 2.1.
+- **Cause:** published lengths count every bend down to a few hundred metres, and the map here has pixels of 10 km. The famous rivers were also the longest, held against all of ours.
+- **Fix:** none to the rivers. Walked with the same ruler, whole real rivers have 1.22 to 1.37 where ours have 1.19 to 1.31.
+- **Lesson:** the length of a line that bends at every scale, a coast or a river, means nothing without the ruler.
+- **Test:** `a_shorter_ruler_finds_more_bends`, `rivers_wind_about_as_much_as_real_ones`
 
 ### The same seed gave another planet
 - **Seen:** a planet was to be told from its saved copy bit by bit. Two runs with the same seed already differed, a little at first and in all their continents after some hundred million years.
@@ -597,11 +611,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Not a fix:** stretching as the counterpart, in three forms. Continents grew to more than half of the planet, and the mountains sank again. With forces measured in real places continents hold their size, but the land is as low as before. The rule is left out until what gives area back on Earth is in the model.
 - **Seen again:** told that trenches are as fast as the Earth's, the measured law gave land 709 m high after 300 million years. After 4 billion years continents covered 5% of the planet.
 - **Lesson:** a loss of half a percent in 100 million years looks like chance on a short run and decides the outcome of a long one. Where a change moves something that adds up over time, run whole histories first.
+- **Test:** `full_history_ends_near_earth`
 
 ### Land compared with ice
 - **Seen:** land here seemed a third too low, 530 m on average where the Earth has 800.
 - **Cause:** those 800 m are measured on top of the ice sheets, two kilometres thick in Antarctica. The model gives the ground below. Without the ice sheets the Earth has about 650 m.
 - **Lesson:** before closing a gap to the Earth, check that both numbers measure the same thing.
+- **Test:** `full_history_ends_near_earth`, by the height of land without ice
 
 ### Two rules for the same snow
 - **Seen:** by the user, who asked whether the snow on a mountain of the fantasy map is as much as it really has. It was not. Whole ranges were white that are bare from orbit.
@@ -643,6 +659,7 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Seen:** `a_planet_without_a_sun_stays_above_absolute_zero` failed after the fix above.
 - **Cause:** the soil saved as much of the wet season's water as in the season before. As the planet froze, its rain faded so fast that this was more than fell, and evaporation came out below zero.
 - **Fix:** it saves a share of what would evaporate now, which can never be more than there is.
+- **Test:** `a_planet_without_a_sun_stays_above_absolute_zero`
 
 ### All coasts alike
 - **Seen:** by counting pixels of shore in 249 squares on the real Earth and 1,021 on a planet of ours. Half of the real coasts had 153 pixels or more, ours 102. The most ragged tenth of the real ones had 321, ours 135.
@@ -753,12 +770,14 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **First guess, wrong:** faults that are weaker where the plate is thin. Planets froze just the same.
 - **Fix:** the warmth that weakens slabs weakens faults as much. New planets also start with their trenches at work, since their sea floor already has all ages.
 - **Lesson:** averages over the last 500 million years had all improved. Only a planet grown from the start showed the fault.
+- **Test:** `young_planet_keeps_its_plates_moving`
 
 ### Two cures for one flood
 - **Seen:** when two changes met, each of which had passed all its tests alone. Together, too little of the continents was under the sea: 19% instead of 31.
 - **Cause:** both had been tuned against flooded continents, each without the other. In one, waves against coasts had been halved. In the other, volcanoes made 9% less crust.
 - **Fix:** measure the two together on four whole planets, and tune the waves once more. They are now half as strong again as after the halving.
 - **Lesson:** changes made side by side need a test side by side, even when their code does not touch.
+- **Test:** `full_history_ends_near_earth`
 
 ### A sea that rose when the cells were halved
 - **Seen:** 100 million years before the present, when the app halves its cells, the sea rose by 60 to 70 m and 3% of the planet flooded.

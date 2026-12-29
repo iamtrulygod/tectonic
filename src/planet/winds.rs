@@ -239,6 +239,12 @@ mod tests {
             assert!(north(b.wind(at(15.0)), at(15.0)) * s < -0.5, "trades converge on the equator");
             assert!(north(b.wind(at(45.0)), at(45.0)) * s > 0.5, "westerlies lean poleward");
         }
+        // Trades that cross into the summer half were once turned all the way round, on every ocean and not just where a monsoon blows.
+        for season in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+            let (b, x) = (Belts::new(24.0, 14.0, season), V3::from_lat_lon(0.0, 50.0));
+            println!("on the equator the wind blows {:.1} m/s to the east in season {season}", east(b.wind(x), x));
+            assert!(east(b.wind(x), x) < -1.0, "on the equator the wind blows {:.1} m/s to the east in season {season}", east(b.wind(x), x));
+        }
     }
 
     #[test]

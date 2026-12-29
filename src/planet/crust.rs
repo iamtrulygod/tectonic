@@ -518,8 +518,8 @@ mod tests {
     #[test]
     fn volcanoes_stand_behind_the_trench_in_groups() {
         for level in [5, 6] {
-            let mut s = Sim::new(Params { level, impact_flux: 0.0, ..Default::default() });
-            while s.t < -3900.0 {
+            let mut s = Sim::new(Params { level, impact_flux: 0.0, t_start: -60.0, crust0: 1.0, tp0: 1350.0, ..Default::default() });
+            while s.t < -50.0 {
                 s.step();
             }
             let g = s.g.clone();

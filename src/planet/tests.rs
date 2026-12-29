@@ -463,6 +463,8 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
     let (mut heights, mut next) = (vec![], -250.0);
     // Share of land with a deep valley, just as often.
     let mut deep: Vec<f32> = vec![];
+    // Share of land where the maps show volcanoes, and of land that is dry.
+    let (mut fires, mut arid) = (vec![], vec![]);
     // Length of trenches, km, and km2 a year that close there.
     let (mut trench, mut closed) = (0f32, 0f32);
     let mut local = 0f32;
@@ -476,6 +478,8 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
             heights.push(thin.iter().sum::<f32>() / thin.len().max(1) as f32);
             let dry = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| !s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
             deep.push(dry(&|i| s.valley[i].depth() > 1.0) / dry(&|_| true));
+            fires.push(dry(&|i| s.col[i].volc > crate::symbols::ACTIVE) / dry(&|_| true));
+            arid.push(dry(&|i| s.precip[i] < 0.25) / dry(&|_| true));
             for (i, k) in (0..s.g.n).flat_map(|i| (0..s.g.nb(i).len()).map(move |k| (i, k))) {
                 let j = s.g.nb(i)[k] as usize;
                 let closing = (s.vel[i] - s.vel[j]).dot(s.g.dir[i][k]);
@@ -514,12 +518,30 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
     let cleared = under(Cover { wood: 0.0, herb: 1.0, ..forest }) - under(forest);
     let sea_where = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
     let shoal = sea_where(&|i| s.sea_level - s.z[i] < 0.01) / sea_where(&|_| true);
+    let bends = crate::atlas::winding(&crate::atlas::rivers(&crate::history::Frame::of(&s), 1024, seed), 50.0, 300.0, 1e5);
     assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
     vec![
         ("steepest climb of a river, m (0)", rise, 0.0, 3.0),
         // Ground rises by over 1.1 km within half a degree on 21% of land (over 40 per mille of half a cell, Meybeck et al. 2001). At one moment it was
         // 10 to 29% on 28 planets, so this is a mean over time.
         ("cells with a valley over 1 km deep, share of land (0.21)", deep.iter().sum::<f32>() / deep.len() as f32, 0.08, 0.35),
+        // The maps once had a symbol for volcanoes that never showed, as it asked for more lava than nearly any place has.
+        ("ground with volcanoes on the map, share of land (no real figure)", fires.iter().sum::<f32>() / fires.len() as f32, 0.004, 0.05),
+        // Dry land and closed basins differ most from planet to planet: 0 to 30% and 0 to 25%, with means of about 14%, on 68 histories.
+        ("land with less than 0.25 m of rain a year, share of land (0.2-0.33)", arid.iter().sum::<f32>() / arid.len() as f32, 0.03, 0.40),
+        ("floodplains, share of land (0.066)", on_land(&|i| s.plain[i]), 0.02, 0.10),
+        ("depth of the oceans, m (3700)", mean(|k| k.ocean_depth), 2900.0, 4400.0),
+        ("river water to the sea, thousand km3/yr (36-46)", mean(|k| k.runoff), 25.0, 62.0),
+        ("dissolved rock to the sea, Gt/yr (4)", mean(|k| k.sol_flux), 2.0, 8.0),
+        // 280 before people burnt coal, and more for most of the last 250 million years.
+        ("CO2, ppm (280 and more)", mean(|k| k.co2), 200.0, 750.0),
+        // Bird (2003) counts 52, of which 14 are large.
+        ("plates (14-52)", mean(|k| k.plates), 14.0, 45.0),
+        // Without the ice sheets the Earth's land stands about 650 m high on average; the 800 m in books include the ice.
+        ("height of land without ice, m (650)", mean(|k| k.land_elev), 350.0, 1050.0),
+        ("land that drains to no sea, share of land (0.2)", mean(|k| k.inland), 0.04, 0.35),
+        // Half of 374 real rivers over 300 km across are longer than this, by the courses of Natural Earth, walked with the same ruler.
+        ("length of rivers over the straight line, with a ruler of 50 km (1.19)", bends[bends.len() / 2], 1.14, 1.24),
         ("swamps, share of land (0.06-0.1)", on_land(&|i| s.swamp[i]), 0.02, 0.15),
         ("sand in what rivers bring to the sea (0.2)", s.sand_flux, 0.12, 0.32),
         ("share of sand that is not quartz (a third in sandstone)", s.soft_sand, 0.2, 0.45),

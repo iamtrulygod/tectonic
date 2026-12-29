@@ -167,8 +167,7 @@ pub(super) mod tests {
     /// Rocks once took up only 0.8 of what volcanoes give off, even on a map of the Earth, so every planet ended with too much CO2.
     #[test]
     fn earths_rocks_take_up_what_its_volcanoes_give_off() {
-        let mut s = earth(5);
-        settle(&mut s, 60);
+        let mut s = settled(5).0;
         // Ground wears away with the root of its runoff, as river beds do here, 7.5 times faster in mountains than on plains, and by 50 m
         // per million years on average. Rock weathers fastest where wear and water meet, so the map must have them meet.
         let wear: Vec<f32> = (0..s.g.n).map(|i| if s.sea[i] { 0.0 } else { (if s.z[i] > 0.45 { 7.5 } else { 1.0 }) * s.spare[i].max(0.0).sqrt() }).collect();
@@ -195,8 +194,7 @@ pub(super) mod tests {
             ("Rockies", 33.0, 50.0, -116.0, -104.0, 0.38), ("Mexico", 17.0, 28.0, -105.0, -99.0, 0.77), ("Andes", -32.0, 8.0, -76.0, -66.0, 1.87),
             ("East Africa", -12.0, 12.0, 29.0, 40.0, 1.03), ("Greenland", 61.0, 83.0, -56.0, -20.0, 0.53), ("Antarctica", -90.0, -70.0, -180.0, 180.0, 0.13),
         ];
-        let mut s = earth(5);
-        settle(&mut s, 60);
+        let s = settled(5).0;
         let mut error = 0.0;
         for (name, south, north, west, east, real) in REAL {
             let here = |i: usize| {
@@ -216,7 +214,13 @@ pub(super) mod tests {
     }
 
     /// The map of the Earth with its climate and plants, and as a moment to draw.
+    /// Ten tests look at the same Earth, so it is made once. Each gets a copy, and may change that.
     pub(in crate::planet) fn settled(level: u32) -> (Sim, crate::history::Frame) {
+        type Made = std::sync::OnceLock<(Sim, crate::history::Frame)>;
+        static MADE: [Made; 8] = [const { Made::new() }; 8];
+        MADE[level as usize].get_or_init(|| work_out(level)).clone()
+    }
+    fn work_out(level: u32) -> (Sim, crate::history::Frame) {
         use crate::history::{Frame, F};
         let mut s = earth(level);
         settle(&mut s, 60);
@@ -474,8 +478,7 @@ pub(super) mod tests {
             ("Ohio", [36.0, 41.0, -88.0, -78.0], 0.420, 0.749), ("Columbia", [43.0, 51.0, -122.0, -111.0], 0.680, 0.692),
             ("Fraser", [50.0, 54.0, -125.0, -118.0], 0.775, 0.785), ("Murray", [-37.0, -28.0, 142.0, 150.0], 0.443, 0.746),
         ];
-        let mut s = earth(5);
-        settle(&mut s, 60);
+        let s = settled(5).0;
         let (first, g) = (s.first_half(), s.g.clone());
         let (mut off, mut off_max, mut mean, mut n) = (0.0, 0.0, [0.0; 2], 0.0);
         for (name, [south, north, west, east], real, peak) in RIVERS {
@@ -626,8 +629,7 @@ pub(super) mod tests {
     /// 4.6 and 3.2 C.
     #[test]
     fn real_places_have_about_their_real_climates() {
-        let mut s = earth(5);
-        settle(&mut s, 40);
+        let s = settled(5).0;
         // Heat that all seas and the Atlantic carry north, PW, measured from ships as Trenberth & Caron (2001) collect it: Ganachaud & Wunsch
         // (2000), and for the Atlantic at 14.5 and 55 N Klein et al. (1995) and Bacon (1997). There the figure for all seas follows from the
         // balance of the air instead. Good to 0.3 PW at best, 0.6 at 19 S.
@@ -694,8 +696,7 @@ pub(super) mod tests {
             ("Congo", -5.0, 5.0, 10.0, 30.0), ("Sahara", 15.0, 30.0, -10.0, 30.0), ("India", 10.0, 30.0, 75.0, 90.0), ("Europe", 45.0, 60.0, 0.0, 30.0),
             ("Siberia", 50.0, 70.0, 60.0, 130.0), ("Australia", -35.0, -15.0, 115.0, 150.0),
         ];
-        let mut s = earth(5);
-        settle(&mut s, 60);
+        let s = settled(5).0;
         // Area, area of land and rain in each square.
         let mut squares = vec![[0f32; 3]; 36 * 72];
         for i in 0..s.g.n {

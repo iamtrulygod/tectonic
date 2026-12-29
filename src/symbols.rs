@@ -191,7 +191,7 @@ fn spread(points: &[(V3, f32, f32)], most: f32, least: f32) -> Vec<f32> {
 }
 
 /// Lava and ash of the last few million years, km, that make a volcano worth drawing: about 1.5% of the land.
-const ACTIVE: f32 = 0.5;
+pub(crate) const ACTIVE: f32 = 0.5;
 
 /// How the ground looks around each point of a coarser cube.
 struct Sight {

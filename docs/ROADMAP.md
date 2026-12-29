@@ -83,23 +83,17 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
 - **Clean up afterwards.** Copies downloaded for study go into a temporary folder, never into this repository. Delete each one when its lessons are written down, to free up the
   space. This holds for the projects in every other section as well, and for the copies of plate simulators that were downloaded earlier.
 
-## Later: better rivers and coastlines, learned from others
+## Later: better coastlines
 
-Other open-source projects have worked on the same problem. Read how they do it, try the best ideas on one of our planets, and compare the maps
-side by side. Code under the MIT licence can be used here if its notice comes with it. From projects under the GPL take ideas only, because
-their terms do not fit the Apache licence of this one.
+Six other projects were read for ideas about rivers and coasts, and our rivers held against real ones: [what came of it](results.md#rivers-next-to-real-ones).
+They wind about as much as real ones. Still open:
 
-- [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL): rivers that last through the history and cut gorges as the
-  land rises, and coasts that keep their shape while a continent drifts. It turns a planet by half a cell and counts how much of the coast
+- **Long ways round.** The ten largest real rivers that could be measured are a third longer for the land they drain than ours. Smaller ones match.
+- **Rough ground.** [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL, so ideas only) turns a planet by half a cell and counts how much of the coast
   changes. That test is built here too. Coasts of made-up planets move by 0.08 cells, those of planets with a history by 0.18, and a quarter of their islands go
   ([results](results.md#flicker-in-replay)). Find out why their ground is so rough from cell to cell, and whether it should be.
-- [SpaceSim](https://github.com/KosmmoSttars/spacesim) (MIT): rivers from orbit down to the ground.
-- [Wegener](https://github.com/rygan-code/wegener) (MIT): winding rivers with islands and banks, and beaches and spits built by sand that waves carry
-  along the shore.
-- [worldgen](https://github.com/vnovak404/worldgen) (MIT): rivers traced on a map eight times finer than the land under them.
-- [goSPL](https://github.com/geodels/gospl) and [fastscapelib](https://github.com/fastscape-lem/fastscapelib) (GPL): research programs for rivers,
-  and in goSPL for mud and sand at sea.
 - **Seas and ice ages.** In each ice age the sea falls by some 120 m, and rivers carry their mud across the dry shelf to its edge. The model only knows today's stand (`waves.rs`), and no tides. To find out: how much deeper shelves would be, and what it does to the area of land.
+- **Sand along the shore.** [Wegener](https://github.com/rygan-code/wegener) (MIT) builds beaches, spits, lagoons and islands of sand along the coast. They are a few km wide at most, so they would only show in the satellite view up close.
 
 ## Later: a better satellite view
 
@@ -147,6 +141,7 @@ Three things are left.
 3. **Do not calculate what is not used.** The satellite view and the fantasy map are always worked out together, with clouds even if they are switched off. In a timelapse of the satellite view without clouds, the clouds and the paint of
    the fantasy map took a quarter to a half of the time for each picture (384 pixels to a side, `finish` in `atlas.rs`). Work them out when someone first looks at them. Then look for the same in the simulation: quantities that only
    a map or a chart shows need no value at every step, only when a moment is kept.
+4. **Faster tests.** Most quick tests still make a planet of their own. Many must, since they change it by hand, but the longest are worth a look: those of landforms and coasts on the maps, of rivers in a steady state, and of young planets.
 
 ## Later: the Moon
 

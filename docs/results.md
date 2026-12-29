@@ -58,6 +58,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | A sea that stays where it is when the cells are halved: trenches as wide as real ones on any grid, and rock that has slid under goes down ([figures](#the-sea-when-the-cells-are-halved)) | 230 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Low land that stays when the cells are halved ([figures](#low-land-when-the-cells-are-halved)) | 232 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Rivers that wear land down alike on any grid ([figures](#rivers-that-wear-land-down-alike-on-any-grid)) | 233 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| Rivers held against real ones, tests for all that had been checked without one, and planets shared between tests; the physics is the same ([figures](#rivers-next-to-real-ones)) | 238 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -586,6 +587,78 @@ mean of four. That is laxer than before, and it only guards against trenches gro
 
 **In the replay** of a full-size planet 0.007% of the map flickers from one frame to the next, in eight stretches of its history (0.001 to 0.024%).
 
+### Rivers next to real ones
+
+**Do rivers wind enough?** The courses of real rivers come from [Natural Earth](https://github.com/nvkelso/natural-earth-vector) (public domain, 1:10 million), joined into whole rivers from the sea up. Its lines break at lakes and
+where a river changes its name, so gaps of up to 15 or 40 km were closed. The planets are four whole histories, seeds 2–5, finished on 60 km cells, and their rivers are taken as the map draws them. How long a line is depends on the ruler, so both
+were walked with the same ones. Length over the straight line from end to end, half of the rivers are above:
+
+| Ends lie apart | Rivers | Ruler 25 km | 50 km | 100 km | 200 km | 400 km |
+|---|---|---|---|---|---|---|
+| 500–1000 km, **real**, gaps of 15 or 40 km closed | 91 or 132 | 1.27 ± 0.04 | 1.22–1.23 | 1.15–1.17 | 1.10–1.12 | 1.05–1.06 |
+| here | 954 | 1.22 | 1.19 | 1.13 | 1.07 | 1.03 |
+| 1000–2000 km, **real** | 24 or 31 | 1.40–1.45 ± 0.07 | 1.34–1.37 | 1.29–1.30 | 1.22 | 1.17 |
+| here | 127 | 1.35 | 1.31 | 1.24 | 1.18 | 1.12 |
+
+So they are 2 to 5% too straight, about as much as the real figures are uncertain, and were left alone. At first they had seemed a third too straight: [the ruler was to blame](interesting-bugs.md#rivers-measured-with-two-rulers).
+
+The tests count rivers from 300 km on, since more of them leave less to chance: 374 real ones have 1.253, 1.192 and 1.134 with rulers of 25, 50 and 100 km. On four small planets of 480 km cells, made for the quick tests, rivers have 0.79 ± 0.05 of
+these bends, and must have 0.7 to 1.3.
+
+**Are they long enough for the land they drain?** By published lengths, no: rivers are 2.9 to 3.2 times as long as the root of the area they drain, and 1.9 to 2.1 times here. That is the ruler again, for the most part. For 22 of the listed rivers
+Natural Earth has the whole course, and with a ruler of 12 km, one pixel here, they keep 82% of their listed length:
+
+| Length over the root of the area drained, rivers over 700 km long | Real, as listed | Real, ruler 12 km | Here |
+|---|---|---|---|
+| 0.1–0.4 million km² | 3.02 | 2.15 (9 rivers) | 2.04 (210) |
+| 0.4–0.8 | 2.75 | 1.79 (3) | 1.76 (55) |
+| 0.8–1.6 | 3.06 | 2.71 (7) | 1.91 (39) |
+| over 1.6 | 2.89 | 2.65 (3) | 2.01 (34) |
+
+The largest rivers do come out a quarter to a third too short, though that rests on ten real ones. The Nile and the Niger take long ways round. Why ours do not is open.
+**Other checks that had no test.** Every bug in the [list](interesting-bugs.md) and every comparison with the Earth in these documents was looked through for a test. New ones:
+
+| Test | Without the fault | With the old fault put back |
+|---|---|---|
+| Rivers wind, share of the real bends | 0.79 (at least 0.7) | 0.67, when nothing turns water aside on even ground |
+| The wind on the equator blows from the east, m/s | 3.0 (at least 1) | 0.0 |
+| No line of the shore on the open sea, pixels of a map 576 wide | 0 | 53,186 |
+| Brush strokes on the globe, how much rings differ against spokes | 0.17 (at most 0.35) | 0.57 |
+| Plates of a young planet, mm a year (an old test, now named in the list) | over 10 | 0.9, when warmth does not weaken faults |
+| Tests that the documents name exist | all | one had been renamed |
+
+Whole histories are now held against 48 quantities instead of 37. The new ones, as means over the last 250 million years of four planets on 240 km cells, with the limits set by how much planets differ:
+
+| | Earth | Mean | Single planets | Limits |
+|---|---|---|---|---|
+| Rivers over 300 km, length over the straight line, ruler 50 km (at the end) | 1.19 | 1.181 | 1.169–1.198 | 1.14–1.24 |
+| Height of land without ice, m | 650 | 751 | 638–963 | 350–1050 |
+| Land that drains to no sea, % | 18–20 | 10.7 | 6–19 | 4–35 |
+| Land with less than 0.25 m of rain a year, % | 20–33 | 10.6 | 5–18 | 3–40 |
+| Floodplains, % of land (at the end) | 6.6 | 3.8 | 3.4–4.1 | 2–10 |
+| Depth of the oceans, m | 3700 | 3508 | 3094–3924 | 2900–4400 |
+| River water to the sea, thousand km³ a year | 36–46 | 50.2 | 44–58 | 25–62 |
+| Dissolved rock to the sea, Gt a year | 4 | 5.9 | 5.0–7.0 | 2–8 |
+| CO₂, ppm | 280 and more | 431 | 338–490 | 200–750 |
+| Plates | 14 large ones, 52 in all | 29 | 25–32 | 14–45 |
+| Ground with volcanoes on the map, % of land | – | 2.2 | 2.1–2.3 | 0.4–5 |
+
+Too little land is dry or drains to no sea. These four are low in both by chance as well: 68 earlier histories have 13 to 14% on average, single ones 0 to 30.
+
+**Planets are shared between tests.** Ten quick tests worked out the same climate of the Earth, each for itself, and the tests of the maps grew the same small planets again and again. Each is now made once and copied. The test of where volcanoes stand
+starts from a planet of nearly today's age instead of ageing one by 100 million years, and takes 42 s instead of 652.
+All quick tests together took 9 minutes instead of 22, both times on a busy computer.
+
+**What other projects do.** Read, not copied; nothing of their code is in here.
+
+| | What it does with rivers and coasts | And here |
+|---|---|---|
+| [worldgen](https://github.com/vnovak404/worldgen) | Traces rivers on a map eight times finer than the land, with noise laid on the ground first so that they bend | The same way |
+| [SpaceSim](https://github.com/KosmmoSttars/spacesim) | Rivers cut by the usual law, each cell drains to one neighbour, and channels are bent by noise about 11 times as wide as they are | Cells share water among three neighbours, and rivers drop mud as well as cut |
+| [Wegener](https://github.com/rygan-code/wegener) | Loops six channel widths long, fewer on slopes; islands, spits and lagoons down to metres. It checks how much its rivers wind | That check is now here too, against real rivers |
+| [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) | Lakes by their balance of water, rivers by month. Valleys, deltas and fjords carved into its close-up looked alike everywhere and were taken out again | Lakes and seasons are here; valleys are carved from measured laws |
+| [goSPL](https://github.com/geodels/gospl), [fastscapelib](https://github.com/fastscape-lem/fastscapelib) | Research programs: rivers that cut and drop, pits that fill, mud that creeps down the sea floor | All of these are here in some form |
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -695,6 +768,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, one planet. Only 11% of its continents lie under the sea (limit 8) |
 | Rivers that wear land down alike on any grid | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range, mean of four planets. Trenches 93.8 thousand km (limit 95 then, 99 now), erosion 57 m per million years, 16.5 Gt of mud a year |
 | | Whole history on 120 km cells ends near the Earth | Failed first on the length of trenches, 100.5 thousand km (limit 95). [The limit was wrong](#rivers-that-wear-land-down-alike-on-any-grid) and is now 112 for one planet; with it, all 37 are in range. Erosion 51 m per million years, 17.2 Gt of mud a year, 25% of the continents under the sea |
+| Rivers held against real ones, and tests for all that had none | Whole history on 240 km cells ends near the Earth | Pass: all 48 quantities in range, mean of four planets. The 37 old ones are the same as before |
+| | Whole history on 120 km cells ends near the Earth | The run still had the first limits for the new quantities and missed one: 55.9 thousand km³ of river water a year (limit 55, now 62, as single planets on 240 km cells reach 58). Held against the limits as they are now, all 48 are in range. Rivers are 1.167 times as long as the straight line |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

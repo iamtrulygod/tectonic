@@ -828,7 +828,7 @@ Both can show any moment, in pixels of some 8 km, or 34 km while time passes (`s
 | From the simulation | Made up |
 |---|---|
 | Which cells are land, sea or lake, and how high | The exact line of each coast, [as ragged as real ones](#coasts) |
-| Depth and width of the main valley or canyon of each cell | Its course, which follows the water running over the made-up hills |
+| Depth and width of the main valley or canyon of each cell | Its course, which follows the water running over the made-up hills. Rivers [wind about as much as real ones](results.md#rivers-next-to-real-ones) |
 | How far ice has dug below the sea | Which streams' valleys became fjords: those that drain more than about 1,100 km², since the simulation has a trough every 40 km |
 | The area of each river delta | Its outline and the river's branches |
 | Shares of swamp, of ground moist from a river, of forest and of other plants | Where in the cell they lie. Swamps take the ground where most water gathers and least runs off, by the wetness index of Beven and Kirkby (1979) |
