@@ -680,6 +680,40 @@ mod tests {
         assert!((left.0 / left.1 - 1.0).abs() < 0.02, "rivers deliver {:.0} of {:.0} Gt uplifted", left.0, left.1);
     }
 
+    /// Finer grids show more small streams, which cut less. The same land under the same uplift once ended up 1.2 times as high on cells half as wide,
+    /// so 120 km cells wore a planet down a sixth more slowly than 240 km cells.
+    #[test]
+    fn rivers_wear_land_down_alike_on_any_grid() {
+        let height = |level: u32, size: f32| {
+            let g = Grid::new(level);
+            let n = g.n;
+            let mut z: Vec<f32> = island(&g, |x| x).iter().zip(&g.pos).map(|(&x, &p)| if x + 300.0 * fbm(p * 5.0, 3, 5) < size { 0.2 + 0.1 * fbm(p * 4.0, 9, 7).abs() } else { -1.0 }).collect();
+            // Soft rock that rises fast, so that both are in balance soon. How high the land gets depends only on the one over the other.
+            let (up, hard) = (0.02, 80.0 * surface::unseen_streams(g.dx));
+            let (run, loss, k, reb, rho, no) = (vec![0.25; n], vec![0.0; n], vec![hard; n], vec![REBOUND; n], vec![RHO[0] as f32; n], vec![0.0; n]);
+            let mut left = (0f64, 0f64);
+            for _ in 0..100 {
+                let v = rivers(&g, &z, &below(&z), 0.0, &run, &loss);
+                let e = v.incise(&g, &z, &v.links(&g, &z), 0.0, &k, &reb, &rho, &no);
+                let m: Vec<f64> = (0..n).map(|i| (e[i] * g.area[i]) as f64 * RHO[0]).collect();
+                let c = v.carry(&g, &z, &m.iter().map(|m| m * (1.0 - DISSOLVED)).collect::<Vec<_>>(), &m.iter().map(|m| m * DISSOLVED).collect::<Vec<_>>());
+                for &i in &v.order {
+                    let i = i as usize;
+                    z[i] += (up - e[i] + (c.drop[i] / (g.area[i] as f64 * RHO[0])) as f32) * REBOUND;
+                }
+                left = (c.sea.iter().sum::<f64>() + c.solution, v.order.iter().map(|&i| (up * g.area[i as usize]) as f64 * RHO[0]).sum());
+            }
+            assert!((left.0 / left.1 - 1.0).abs() < 0.05, "level {level} is not in balance: {:.0} of {:.0} Gt leave", left.0, left.1);
+            let land: Vec<usize> = (0..n).filter(|&i| z[i] > 0.0).collect();
+            1e3 * land.iter().map(|&i| z[i] * g.area[i]).sum::<f32>() / land.iter().map(|&i| g.area[i]).sum::<f32>()
+        };
+        for size in [1300.0, 2500.0] {
+            let high = [4, 5, 6].map(|l| height(l, size));
+            println!("land {:.0} km across is {high:.0?} m high on cells of 480, 240 and 120 km", 2.0 * size);
+            assert!(high.iter().all(|h| (h / high[1] - 1.0).abs() < 0.05), "{high:?} m");
+        }
+    }
+
     /// Rivers once only cut. A loaded river must build up a gentle plain; a clear one cuts into it.
     #[test]
     fn loaded_rivers_build_plains_and_clear_rivers_cut() {

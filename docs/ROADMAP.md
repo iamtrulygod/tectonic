@@ -21,7 +21,7 @@ Still off, on twelve histories of 500 million years with 240 km cells:
 
 | | Earth | Model |
 |---|---|---|
-| Length of all trenches, thousand km | [53–63](https://www.earthbyte.org/Resources/Pdf/Zahirovic_2015_Tectonic_speed_limits_plate_reconstructions.pdf) | 78 |
+| Length of all trenches, thousand km | [53–63](https://www.earthbyte.org/Resources/Pdf/Zahirovic_2015_Tectonic_speed_limits_plate_reconstructions.pdf) | 78, and [87 after whole histories](results.md#plates-through-time) |
 | How fast plates close there on average, mm/yr | 55, worked out from [the area](https://earthref.org/ERR/77102) that goes down | 45 |
 | Trenches that retreat towards the sea, % of length | [63–71](https://www.earthbyte.org/Resources/Pdf/Williams_etal_2015_Absolute_plate_motions_SZ_kinematics.pdf) | 63 |
 | How fast trenches retreat on average, mm/yr | 11–15, by several studies | 7 |
@@ -38,12 +38,12 @@ Still off, on twelve histories of 500 million years with 240 km cells:
   - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
   - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
 
-## Also open: finer cells wear land down more slowly
+## Also open: low land when 240 km cells are halved
 
-When the app halves its cells from 120 to 60 km, land no longer goes under ([what it was](results.md#low-land-when-the-cells-are-halved)). From 240 to 120 km, 0.9% of the planet's surface still does within 10 million years.
+When the app halves its cells from 120 to 60 km, no land goes under ([what it was](results.md#low-land-when-the-cells-are-halved)). From 240 to 120 km, 1% of the planet's surface still does within 10 million years.
 
-- **What is known:** the lost ground is low, less than 300 m above the sea, while high ground gains. Rivers, slopes and waves together take a sixth less rock from the land on 120 km cells than on 240 km cells, so less mud builds plains.
-- **What is not:** whether that slower wear is the reason. Making rivers cut half as much again did not bring the land back, but that was tried on four planets only. It takes 16 pairs of planets or more to see half a percent.
+- **What is known:** the lost ground is low, less than 300 m above the sea, while high ground gains. It is not for lack of wear: [rivers now wear land down alike on any grid](results.md#rivers-that-wear-land-down-alike-on-any-grid), and as much land is lost.
+- **Waves take less on finer cells**, by a quarter, because they come to hard rock sooner. Which grid is right is not known. On a real coast, how much of what waves take is loose, and how far inland does it come from?
 
 Trenches are also drawn as shallow furrows now, a cell wide, since they hold only as much water as real ones. The pictures could give them their true narrow, deep axis.
 

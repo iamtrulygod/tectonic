@@ -597,6 +597,8 @@ from river mouths upstream (Braun & Willett 2013 †), and a test checks that sl
 K is **tuned** so rivers deliver about as much sediment as today, [17.8 Gt/yr](https://par.nsf.gov/biblio/10373247-spatial-trends-drivers-bedload-suspended-sediment-fluxes-global-rivers),
 which is also close to the ~140 t/km²/yr of denudation measured by
 [Wittmann et al. 2020](https://b2find.eudat.eu/dataset/5c04ac65-97e7-5408-a0c7-c5fcad0e8166).
+Every cell counts as one stretch of river, but holds a web of small streams that no grid shows, and those cut less. So K grows by a factor of 1.2 each time cells are half as wide, which keeps the same land under the same uplift equally high
+on cells of 480 to 60 km ([measured](results.md#rivers-that-wear-land-down-alike-on-any-grid)).
 A sixth of eroded rock dissolves (†) and settles as shells.
 
 **Mud in the sea** (`offshore.rs`) settles over a travel distance. Most models of the sea floor use diffusion, with
@@ -941,7 +943,7 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 - **No snowball** came in these four histories. Earth had two or three (†).
 - **Continents** are flooded as much as on Earth on average, but single planets range from 10 to 42%.
 - **CO₂** is higher than before people burnt coal, 457 ppm on average against 280, and ice covers 9% of the planet instead of 10. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
-- **Finer cells wear land down more slowly**, by a sixth on 120 km cells against 240 km, and 0.9% of the planet goes under when 240 km cells are halved ([open](ROADMAP.md#also-open-finer-cells-wear-land-down-more-slowly)). From 120 to 60 km, as in the app, it is 0.2 ± 0.1%.
+- **Low land goes under when 240 km cells are halved**, 1% of the planet's surface ([open](ROADMAP.md#also-open-low-land-when-240-km-cells-are-halved)). From 120 to 60 km, as in the app, none does. Waves take a quarter less rock on 120 km cells than on 240 km.
 - **Swamps and deltas** are too small: 4.3–4.7% of land against 6–10, and 0.4–0.6 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
 - **Plates** number 19–30, about 26 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.

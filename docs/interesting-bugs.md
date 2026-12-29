@@ -780,6 +780,14 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `halving_the_cells_leaves_continents_as_high`, `a_river_silts_up_as_much_sea_on_any_grid`
 - **Lesson:** on four planets the first fix seemed to bring back half the land, on sixteen it was a tenth. When planets differ this much, count how many it takes before believing any of it.
 
+### Streams that no grid shows
+- **Seen:** the finer the cells, the more slowly land wore down, by a sixth for cells half as wide.
+- **Cause:** every cell counts as one stretch of river. On finer cells most of them are the headwaters of small streams, which cut less. Coarse cells hold as many small streams, out of sight. It is the coastline again, whose length depends on the ruler.
+- **Found by** letting the same land rise steadily on four grids until it wore down as fast. It ended up 1.2 times as high at each halving, without any of the chance that hides so much on whole planets.
+- **Fix:** rivers cut 1.2 times harder at each halving. Wear just after the halving is then the same to within 1%.
+- **Test:** `rivers_wear_land_down_alike_on_any_grid`
+- **Not the cause of what it was found for:** as much low land goes under as before. An earlier trial with rivers half as strong again had said so, but on too few planets to believe it.
+
 ### Test planets as hot as the young Earth
 - **Seen:** the sea looked put right on planets with a whole history, but on quickly made test planets it fell by 20 to 45 m when the cells were halved. A test of blinking coasts failed as well.
 - **Cause:** these planets started 500 million years ago, but with the mantle of 4 billion years ago, because that is the default. Their sea floor was more than twice as thick as today's, and the sea covered 99% of them. Nothing that the app grows looks like that.
@@ -793,4 +801,8 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
   which is about what the Earth has (21%). So a planet just like the Earth could fail.
 - **Fix:** the first two look at 8 and 18 planets at once, the third at 250 million years. A fault put in on purpose shows that the test of the borders still notices one.
 - **Again:** the test of a whole history failed on one planet whose trenches were longer than in any of twelve other histories. It now takes the mean of four planets, by the same limits.
-- **Lesson:** the real value belongs in the middle of the limits of a test, not at their edge.
+- **Yet again:** on finer cells that test has time for one planet only, but kept the limits of four. One sound planet in four fails it. The limit had also been set from shorter histories, whose trenches are a tenth shorter. It now follows the spread between twelve whole histories,
+  and is wider for one planet than for four.
+- **And again:** a planet whose Sun goes out had to be colder at every reading. On one computer of three it warmed by 0.01 °C between two, because such a planet lives on the heat from its inside, and that heat now and then rises a little. Two of 24 planets did the same here.
+  The test now follows the heat instead: what is inside, less what radioactivity makes and impacts bring, may only fall, and by exactly as much as goes into space. No chance can upset an account. It notices a planted fault at the first step instead of after 250.
+- **Lessons:** an account that has to balance makes a better test than a reading that should go down. And the real value belongs in the middle of the limits of a test, not at their edge.

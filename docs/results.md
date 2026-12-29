@@ -57,6 +57,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Both of the above together: the faster waves with the new faults | 228 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | A sea that stays where it is when the cells are halved: trenches as wide as real ones on any grid, and rock that has slid under goes down ([figures](#the-sea-when-the-cells-are-halved)) | 230 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Low land that stays when the cells are halved ([figures](#low-land-when-the-cells-are-halved)) | 232 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| Rivers that wear land down alike on any grid ([figures](#rivers-that-wear-land-down-alike-on-any-grid)) | 233 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -269,6 +270,9 @@ measured here (`examples/plates.rs`), on twelve histories as above. Speeds of pl
 | Plates over 1% of the surface | 11–13 | 18.8 ± 0.5 | 14.9 ± 0.6 |
 
 Single planets differ: the length of trenches spreads by 8 around its mean. The planet of the slow test on that grid has 95, close to the limit of its test.
+
+**After a whole history trenches are longer than this table says**, 87 ± 4 thousand km instead of 78 ± 3. That was measured later, on twelve planets grown from the start on 240 km cells, over their last 250 million years: 62 to 110, with a spread of 12. The histories in the
+table all go on from the same four planets. Whether the difference is chance or trenches really grow over a whole history is not known. How fast plates close there is the same (43 ± 1 mm a year on the last eight of them).
 
 The age of today's trenches is worked out from the table of [Schellart 2020](https://www.frontiersin.org/articles/10.3389/feart.2020.00026/full), weighted by their length.
 
@@ -526,6 +530,62 @@ Ordinary planets on 120 km cells change no more than by chance, twelve of them o
 
 **Still open:** 0.9% of the surface is lost from 240 to 120 km cells. Finer cells also wear the land down more slowly, by a sixth.
 
+### Rivers that wear land down alike on any grid
+
+120 km cells wore land down a sixth more slowly than 240 km cells, and 60 km cells more slowly again. Every cell counts as one stretch of river. A river cuts with the square root of its water, and on finer cells most of the land is the headwaters of small
+streams, which cut less. Coarse cells hold as many of them, but the grid does not show them.
+
+**How much is missing** was measured on made-up land under steady uplift, until it wore down as fast as it rose. Where rivers cut too weakly it ends up too high:
+
+| Cells | 480 km | 240 km | 120 km | 60 km |
+|---|---|---|---|---|
+| Mean height of land 2600 km across, m, before | 33 | 39 | 47 | 57 |
+| 5000 km across, before | 39 | 47 | 57 | 68 |
+| 2600 km across, **now** | 40 | 40 | 40 | – |
+| 5000 km across, **now** | 47 | 48 | 49 | – |
+
+So it is 1.2 times for each halving, on every grid and for either size. Rivers now cut harder by as much on finer cells. Nothing changes on 240 km cells, for which their strength is tuned.
+
+**On planets.** Halved less not halved, before and now (± one standard error):
+
+| | | After 1 Myr | After 4 | After 10 |
+|---|---|---|---|---|
+| **240 to 120 km cells**, 32 pairs | Ground worn off, m per million years (65 on 240 km), before | −4.9 ± 0.7 | −5.8 ± 0.5 | −7.0 ± 0.6 |
+| | **now** | 0.0 ± 0.5 | −1.4 ± 0.5 | −3.2 ± 0.4 |
+| | Mud to the sea, Gt a year (14.5), before | −1.5 ± 0.1 | −1.5 ± 0.1 | −1.9 ± 0.1 |
+| | **now** | −0.3 ± 0.1 | −0.5 ± 0.1 | −1.2 ± 0.1 |
+| | Mean height of land, m, before | +3 ± 3 | +9 ± 4 | +24 ± 4 |
+| | **now** | 0 ± 3 | +11 ± 3 | +14 ± 4 |
+| | Land, % of the surface, before | +0.5 ± 0.2 | −0.1 ± 0.1 | −0.9 ± 0.1 |
+| | **now** | +0.6 ± 0.1 | −0.4 ± 0.1 | −1.2 ± 0.2 |
+| **120 to 60 km cells**, as in the app, 16 pairs | Ground worn off, m per million years (60), before | −8.1 ± 1.1 | −8.9 ± 1.0 | −8.5 ± 0.9 |
+| | **now** | −3.1 ± 0.6 | −3.3 ± 0.4 | −4.9 ± 0.4 |
+| | Land, % of the surface, before | +0.3 ± 0.1 | 0.0 ± 0.1 | −0.2 ± 0.1 |
+| | **now** | +0.2 ± 0.2 | 0.0 ± 0.1 | 0.0 ± 0.3 |
+
+**So slow wear is not why land goes under** when 240 km cells are halved: as much is lost with the right wear. That is still open.
+
+**What is left is the waves.** Split by process, 16 pairs, 10 million years after 240 km cells were halved: rivers +0.8 ± 0.6 m per million years (of 43), slopes +0.1 ± 0.05 (of 10), ice −0.3 ± 0.4 (of 6), waves −8.4 ± 0.7 (of 37). (These are what each could take, a little more than
+there is.) On finer cells waves strip the mud from a narrower strip of coast, come to hard rock sooner and slow down. The fine grid may well be the one that is right, as waves do not strip land 200 km from the sea. So nothing was done about it.
+
+**Ordinary planets** of each grid, twelve of them, mean of 150 million years. On 120 km cells they are now closer to those on 240 km:
+
+| | 240 km cells | 120 km less 240, before | now |
+|---|---|---|---|
+| Land, % | 24.7 | −1.7 ± 0.8 | −0.3 ± 1.3 |
+| Continents under the sea, % | 46.6 | +3.1 ± 1.8 | +0.2 ± 3.0 |
+| Mean height of land, m | 560 | +65 ± 21 | +28 ± 18 |
+| Land over 1 km high, % | 17.4 | +2.5 ± 0.9 | +0.6 ± 0.7 |
+| Mud to the sea, Gt a year | 14.1 | −1.6 ± 0.5 | −1.3 ± 0.6 |
+
+They start from planets of an older version, which is why more of them is flooded than of whole histories.
+
+**Trenches.** The whole history on 120 km cells first failed: its trenches came out 100 thousand km long, and the test allowed 95. Rivers are not to blame. On the twelve planets above, trenches are 80.0 ± 2.3 thousand km long before and 78.1 ± 1.6 now, 1.9 ± 3.3 less.
+The limit was wrong: [after whole histories](#plates-through-time) trenches are 87 thousand km long with a spread of 12, so one sound planet in four exceeds 95, and the test on this grid looks at one planet only. The limit is now the mean and two standard errors: 112 for one planet, 99 for the
+mean of four. That is laxer than before, and it only guards against trenches growing longer still. Against the Earth's 53–63 they are too long either way.
+
+**In the replay** of a full-size planet 0.007% of the map flickers from one frame to the next, in eight stretches of its history (0.001 to 0.024%).
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -633,6 +693,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, one planet |
 | Low land that stays when the cells are halved | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range, mean of four planets. 29% of the continents lie under the sea (Earth 30) |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 37 quantities in range, one planet. Only 11% of its continents lie under the sea (limit 8) |
+| Rivers that wear land down alike on any grid | Whole history on 240 km cells ends near the Earth | Pass: all 37 quantities in range, mean of four planets. Trenches 93.8 thousand km (limit 95 then, 99 now), erosion 57 m per million years, 16.5 Gt of mud a year |
+| | Whole history on 120 km cells ends near the Earth | Failed first on the length of trenches, 100.5 thousand km (limit 95). [The limit was wrong](#rivers-that-wear-land-down-alike-on-any-grid) and is now 112 for one planet; with it, all 37 are in range. Erosion 51 m per million years, 17.2 Gt of mud a year, 25% of the continents under the sea |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
@@ -652,6 +714,7 @@ The share of the map that turns from land to water, or the other way, and is bac
 | Faults hold with a force, not a drag, seed 1 | 0.020 | 0.001 to 0.101 |
 | The same with the new seas and the calmer polar ice, seed 1 | 0.021 | 0.001 to 0.067 |
 | Low land that stays when the cells are halved, seed 1 | 0.015 | 0.006 to 0.048 |
+| Rivers that wear land down alike on any grid, seed 1 | 0.007 | 0.001 to 0.024 |
 
 For seed 2 the most in a single frame was 0.21%, some 2.1 billion years ago. That was sea ice: thin ice looks like water to the measurement. Lakes and islands held still there.
 For seed 1 it was 0.80% with the new faults, when the ice around the south pole jumped, and is 0.48% since polar ice no longer does. What is left are edges of the ice at sea that move by a pixel or two, and once a northern cap that shrinks for a moment.

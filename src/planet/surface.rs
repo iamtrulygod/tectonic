@@ -10,6 +10,13 @@ use super::*;
 /// Erodibility, km/Myr per (km^3/yr)^0.5 of discharge and unit slope. Tuned so rivers bring the
 /// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022), 4 Gt/yr in solution. Four planets bring 17.
 const K_RIVER: f32 = 1.65;
+/// Every cell counts as one stretch of river, but holds a web of streams of its own. Small streams cut less, and finer grids show more of them, so there
+/// land that rises as fast ends up higher: 1.2 times on cells half as wide, whether they were 480, 240 or 120 km, and for land 2600 or 5000 km across.
+const STREAMS: f32 = 0.263;
+/// How much harder rivers have to cut on cells `dx` km wide to wear land down as fast as on those of 240 km, for which `K_RIVER` is tuned.
+pub(super) fn unseen_streams(dx: f32) -> f32 {
+    (240.0 / dx).powf(STREAMS)
+}
 /// Loose rock that waves of the open ocean take from every km of real shore, km^3/Myr. Tuned for the share of continents
 /// under shallow seas, 31% on Earth and 30% on four planets (10 to 42). Where the rock face is 50 m high (assumed) loose ground retreats by 9 cm a
 /// year and hard rock by 2; real cliffs by 23 and 3 (medians in Premaillon et al. 2018). With 7.0 the sea covers 44%, and one of the four keeps 19% land.
@@ -218,6 +225,7 @@ impl Sim {
         v.hold = self.cover.par_iter().with_min_len(1024).map(|c| c.holds()).collect();
 
         // What the surface is made of, and how fast hillslopes and ice wear it down.
+        let cuts = K_RIVER * unseen_streams(g.dx);
         let mut k = vec![0f32; n];
         let mut rebound = vec![REBOUND; n];
         let mut rho = vec![RHO[FELSIC] as f32; n];
@@ -236,7 +244,7 @@ impl Sim {
             let liquid = 1.0 - gl.flow[i] / v.pass[i].max(1e-9);
             *soft = rock;
             *bite = valleys::BED * self.p.erosion * rock * dt * sat(liquid).sqrt() * floods(timing[i]);
-            *k = K_RIVER * self.p.erosion * rock * self.cover[i].erodible() * dt * sat(liquid).sqrt() * floods(timing[i]);
+            *k = cuts * self.p.erosion * rock * self.cover[i].erodible() * dt * sat(liquid).sqrt() * floods(timing[i]);
             *rebound = lerp(REBOUND, REBOUND_SED, loose);
             *rho = lerp(RHO[FELSIC] as f32, RHO[SEDIMENT] as f32, loose);
             // Hillslopes and weathering strip relief even far from big rivers.
