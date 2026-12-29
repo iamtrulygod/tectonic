@@ -519,6 +519,11 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
     let sea_where = |f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| s.sea[i] && f(i)).map(|i| s.g.area[i]).sum::<f32>();
     let shoal = sea_where(&|i| s.sea_level - s.z[i] < 0.01) / sea_where(&|_| true);
     let bends = crate::atlas::winding(&crate::atlas::rivers(&crate::history::Frame::of(&s), 1024, seed), 50.0, 300.0, 1e5);
+    // Real shores beyond 55 degrees that lay under ice: all but those of Alaska's north and Siberia, 92% (counted in cells of 60 km).
+    let frame = crate::history::Frame::of(&s);
+    let [shores, _] = crate::atlas::rulers(crate::atlas::drawn(&frame, seed as u32), |q| (frame.get(crate::history::F::Glacial, frame.grid.nearest(frame.under(q)) as usize) > 0.1) as usize, &[60.0, 480.0]);
+    let north: Vec<bool> = (0..s.g.n).filter(|&i| !s.sea[i] && s.g.pos[i].lat_lon().0.abs() > 55.0 && s.g.nb(i).iter().any(|&j| s.sea[j as usize])).map(|i| s.ice_age[i] > 0.1).collect();
+    let iced = north.iter().filter(|x| **x).count() as f32 / north.len().max(1) as f32;
     assert!(s.books.worst < 1e-7, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
     vec![
         ("steepest climb of a river, m (0)", rise, 0.0, 3.0),
@@ -542,6 +547,8 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
         ("land that drains to no sea, share of land (0.2)", mean(|k| k.inland), 0.04, 0.35),
         // Half of 374 real rivers over 300 km across are longer than this, by the courses of Natural Earth, walked with the same ruler.
         ("length of rivers over the straight line, with a ruler of 50 km (1.19)", bends[bends.len() / 2], 1.14, 1.24),
+        ("length of shores that never lay under ice, with a ruler of 120 km over one of 960 km (1.42)", shores[0] / shores[1], 1.15, 1.7),
+        ("shores beyond 55 degrees that ice has shaped, share (0.92)", iced, 0.5, 1.0),
         ("swamps, share of land (0.06-0.1)", on_land(&|i| s.swamp[i]), 0.02, 0.15),
         ("sand in what rivers bring to the sea (0.2)", s.sand_flux, 0.12, 0.32),
         ("share of sand that is not quartz (a third in sandstone)", s.soft_sand, 0.2, 0.45),

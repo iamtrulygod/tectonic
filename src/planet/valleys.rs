@@ -185,13 +185,9 @@ pub(super) fn carve(g: &Grid, v: &Rivers, old: &[Valley], w: &Work) -> (Vec<Vall
     (new, fjord)
 }
 
-/// What an ice age adds to today's cold, C. The last one was 6 C colder than today over the whole planet (Tierney et
-/// al. 2020), and about 14 C colder in the Arctic.
-pub(super) fn ice_age(pos: V3) -> f32 {
-    3.0 + 9.3 * pos.y * pos.y
-}
-/// Ice ages come and go tens of times in a step. Ice is at its greatest for this share of the time (assumed).
-pub(super) const COLD: f32 = 0.5;
+/// Ice ages come and go tens of times in a step. Ice is at its greatest for this share of the time. Fitted so that the ice sheet of North America wears the land down
+/// as fast as the real one did, by 27 to 46 m per million years.
+pub(super) const COLD: f32 = 0.3;
 
 #[cfg(test)]
 mod tests {

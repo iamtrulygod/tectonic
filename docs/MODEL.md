@@ -71,12 +71,28 @@ A straight coast fills 67 pixels:
 | In cells of 240 km | 126 | 157 | 197 | 310 | 401 | 7.9 |
 | In cells of 60 km | 125 | 149 | 213 | 285 | 407 | 6.8 |
 
-- **Ice** made coasts half as long again.
+- **Ice** made coasts half as long again. The simulation knows where: under the ice of today and of the [ice ages](#ice-ages). What it did to a coast fades within some two million years once it stays away (assumed).
 - **Waves** smooth sand, but only where they come in from the open sea: 15 such coasts, from Senegal to Texas, have 92 pixels. Around seas that land closes in, real coasts are 1.4 times as long. Waves that come in at more than
   about 45° do the opposite and build [capes and spits](https://doi.org/10.1029/2005JF000422) (Ashton & Murray 2006). Those are too small for these maps.
 - **Mountains** make no difference: real coasts below high land are no longer than others.
 - **The rest** differs from one region to the next for no reason that the simulation knows, so noise 1,500 km wide decides.
 - **Not reached:** coasts as smooth as the smoothest real ones, because the outline of the cells still shows a little, and half of the small islands.
+
+A coast is also longer the finer the ruler. The area within so many km of a shore, over twice that, gives these lengths, as multiples of the length by a ruler of 960 km:
+
+| Ruler, km | 120 | 240 | 480 |
+|---|---|---|---|
+| Real coasts that never lay under ice sheets | 1.42 | 1.36 | 1.20 |
+| The real land in cells of 60 km, drawn by the model | 1.39 | 1.34 | 1.19 |
+| The same in cells of 240 km | 1.26 | 1.24 | 1.16 |
+| Two simulated planets, cells of 60 km | 1.25 and 1.30 | 1.23 and 1.27 | 1.14 and 1.17 |
+| Four simulated planets, cells of 240 km | 1.21–1.34 | 1.18–1.27 | 1.10–1.15 |
+| Real coasts that did | 1.75 | 1.52 | 1.25 |
+| The real land in cells of 60 km | 1.65 | 1.49 | 1.25 |
+| The same in cells of 240 km | 1.53 | 1.38 | 1.21 |
+
+So the maps add nearly the right bends to a real coastline, but the coastlines that the simulation makes are a tenth too smooth between 100 and 500 km. Stronger noise does not mend that: half as much again changes
+nothing, and three times as much makes the narrow bends too ragged.
 
 ## What moves the plates
 
@@ -441,8 +457,23 @@ with day-to-day weather scattered by [about 5 °C](https://epic.awi.de/4512/1/Le
 - **Land.** Glaciers grind rock in proportion to how fast they slide, about 0.1 mm a year at 100 m a year (†), and carry
   the debris with them. Rivers under ice stop cutting.
 
-Ice sheets settle within about 0.1 Myr, much less than one step, so ice ages paced by Earth's orbit are averaged out. The exception is
-their digging, see [fjords](#canyons-fjords-deltas-and-swamps).
+### Ice ages
+
+Ice sheets settle within about 0.1 Myr, much less than one step, so the ice ages that Earth's orbit paces are averaged out. But the ice of the coldest times digs, and shapes coasts where there is none today,
+as in Canada and Norway. So if the planet has ice at all, the ice at its greatest is worked out too (`src/planet/sheets.rs`). It changes the ground and the maps, not the climate or the sea.
+
+- **The weather** is today's, but colder: by 3 °C at the equator and 7 °C at the poles, less than the [6 °C](https://www.nature.com/articles/s41586-020-2617-x) that the last ice age was colder on average, because the sheets add their own share.
+  Summers are cooler by a fifth of the seasons, as when the orbit brings an ice age on (assumed). The sea lies 120 m lower.
+- **A sheet starts** where snow outlasts the summer on bare ground. Then it makes its own climate. Its top stands high, 6 °C colder for every km, and it is white. How much its whiteness cools was found by laying sheets on the map of the Earth in the
+  [balance of heat](#climate): 0.5 °C for one of 1.3 million km², 1.2 °C for 3.2 and 4.3 °C for 12.4. The colder air also brings less snow.
+- **It spreads** over its own surface, not along valleys, from the middle to the rim. Where more ice arrives than melts at the rim, the next cell is covered, until none is left or the water is too deep for the ice to stand on.
+- **It wears the land down.** Ice is at its greatest for 30% of the time, a share chosen so that the sheet of North America takes 29 m per million years. Really it was about
+  [27](https://link.springer.com/10.1038/s41467-022-35072-0) in its south, or at least [120 m in all](https://pubs.usgs.gov/publication/70013007), some 46 m per million years.
+
+Held against the Earth, with its measured climate: ice covers 16–17 million km² of North America (really [18.4](https://www.glyfac.buffalo.edu/Faculty/briner/buf/pubs/Dalton_et_al_2020_w_maps.pdf)), and 6–9 of Europe. Of 48 places 31–35 are right.
+
+- **Too little ice** along the southern rims, at Chicago and Berlin.
+- **Far too much in Siberia and Alaska**, where there was hardly any. Models of the whole climate make the same mistake unless they know how much [dust fell on the snow](https://hal.archives-ouvertes.fr/insu-00375509) and darkened it (Krinner et al. 2006).
 
 ## Life
 
@@ -663,10 +694,7 @@ Brahmaputra did. If it rises faster than they cut, it dams or turns them. Canyon
 (all assumed). Ice digs below the level of any river, but no deeper than where it floats, and at most 1.6 km. Where the sea can reach the trough, it is a fjord;
 elsewhere it holds a deep lake. Once the ice has gone for good, mud fills it. The water that fills either is taken from the ocean.
 
-Ice ages come and go tens of times within a step. If the planet has ice at all, the ice is worked out a second time for a cold
-stand, 3 °C colder at the equator and 12 °C at the poles; the last one was [6 °C colder](https://www.nature.com/articles/s41586-020-2617-x) on average and
-[14 °C in the Arctic](https://news.arizona.edu/news/how-cold-was-ice-age-researchers-now-know). Half of the grinding is done by that ice (assumed). So fjords also form
-where there is no ice now, as in Norway.
+Ice ages come and go tens of times within a step, and 30% of the grinding is done by [the ice at its greatest](#ice-ages). So fjords also form where there is no ice now, as in Norway.
 
 **Deltas.** Each river builds a half-disc on the sloping sea floor at its mouth during 7,000 years of still sea (†), the time since the last ice age ended. Its area
 grows with (mud ÷ slope)^⅔, and waves carry part of the mud off in proportion to their power, two of the [controls found by Caldwell et al. 2019](https://esurf.copernicus.org/articles/7/773/2019/).

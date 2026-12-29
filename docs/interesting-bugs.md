@@ -814,6 +814,14 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **The blinking coasts** were chance: 0.0021 ± 0.0005 of the land blinks on 40 planets, and 0.0017 ± 0.0004 did before. The old limit of 0.0015 had been met by eight lucky planets. With a cooler mantle the same test tells a planted fault from none by a factor of four.
 - **Lesson:** a test planet should resemble what the test is about. If it does not, the test can fail for no reason, and miss what it was made to find.
 
+### Ice ages without ice sheets
+- **Seen:** real coasts beyond 45° are ragged because ice sheets lay on them, but on simulated planets ice had shaped hardly any of them: 2–18% of all shores, really 37%.
+- **Cause:** ice was worked out as rivers are, cell by cell from today's ground. With the measured climate of the Earth and an ice age's cold, that covers 7.5 million km² of the north, and none of Canada or Scandinavia. A real sheet makes its own cold: it is 3 km high and white,
+  so once begun it grows over ground where no snow would last.
+- **Fix:** sheets that grow from where they begin, over their own surface, with the cold of their height and whiteness. Canada and Scandinavia are covered, and 24–36% of shores are shaped by ice.
+- **Also:** the first version seemed to make a step a third slower. Most of that was the switch with which the test could turn the new cold off: it asked the operating system for its setting at every sum, which took ten times as long as the sum.
+- **Lessons:** hold each part against the Earth by itself, with the Earth's own numbers going in. And a measuring aid belongs outside the innermost loop.
+
 ### Tests that failed by chance
 - **Seen:** three tests failed after the plates moved differently: the darkest rock under mud, the borders of cells, and how much land has a deep valley.
 - **Cause:** each looked at one planet, or at one moment. Seven other planets showed that the first had failed on six of them all along, before any change. For the third, 10 to 29% of land had a deep valley from one planet to the next, and the limit was 25%,

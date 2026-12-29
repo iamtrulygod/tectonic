@@ -358,6 +358,70 @@ pub(crate) fn coasts(f: &Frame, seed: u32) -> Vec<(V3, usize, usize)> {
     all
 }
 
+/// Whether the maps draw land at a point.
+#[cfg(test)]
+pub(crate) fn drawn(f: &Frame, seed: u32) -> impl Fn(V3) -> bool + Sync + '_ {
+    let ground = Ground::new(f, seed);
+    move |q| {
+        let r = ground.rock(f.under(q));
+        ground.lie(&r, &ground.spot(q, &r)).1 != Water::Sea
+    }
+}
+/// Length of the shores of each `kind`, km, by rulers of several widths: the area within so many km of a shore, over twice that. Each place
+/// counts for the nearest shore only, or short pieces of one kind between those of another would seem too long to a wide ruler. The shores are those of a map with
+/// pixels of 0.6 degrees, on which most of 3 x 3 points decide. Water of less than 17,000 km^2 is not the sea.
+#[cfg(test)]
+pub(crate) fn rulers<const N: usize>(land: impl Fn(V3) -> bool + Sync, kind: impl Fn(V3) -> usize, wide: &[f32]) -> [Vec<f32>; N] {
+    const W: usize = 600;
+    const H: usize = 300;
+    const POINTS: usize = 80_000;
+    // Up to three pixels to each side, from the north pole and the date line.
+    let at = |y: f32, x: f32| V3::from_lat_lon(90.0 - 0.6 * y, 0.6 * x - 180.0);
+    let mut map: Vec<bool> = (0..W * H).into_par_iter().map(|i| (0..9).filter(|k| land(at((i / W) as f32 + (k / 3) as f32 / 3.0 + 1.0 / 6.0, (i % W) as f32 + (k % 3) as f32 / 3.0 + 1.0 / 6.0))).count() >= 5).collect();
+    let mut seen = map.clone();
+    for i in 0..W * H {
+        if seen[i] {
+            continue;
+        }
+        seen[i] = true;
+        let (mut pond, mut k, mut area) = (vec![i], 0, 0.0);
+        while k < pond.len() {
+            let (y, x) = (pond[k] / W, pond[k] % W);
+            area += (90.0 - 0.6 * (y as f32 + 0.5)).to_radians().cos() * (0.6f32.to_radians() * R_EARTH).powi(2);
+            k += 1;
+            for (go, j) in [(true, y * W + (x + 1) % W), (true, y * W + (x + W - 1) % W), (y > 0, (y * W + x).wrapping_sub(W)), (y + 1 < H, (y + 1) * W + x)] {
+                if go && !seen[j] {
+                    seen[j] = true;
+                    pond.push(j);
+                }
+            }
+        }
+        if area < 17_000.0 {
+            pond.iter().for_each(|&j| map[j] = true);
+        }
+    }
+    let mut shore: Vec<(V3, usize)> = vec![];
+    for i in 0..W * H {
+        let (y, x) = (i / W, i % W);
+        let side = (map[i] != map[y * W + (x + 1) % W]).then(|| at(y as f32 + 0.5, x as f32 + 1.0));
+        let foot = (y + 1 < H && map[i] != map[(y + 1) % H * W + x]).then(|| at(y as f32 + 1.0, x as f32 + 0.5));
+        side.into_iter().chain(foot).for_each(|q| shore.push((q, kind(q))));
+    }
+    let far: Vec<(f32, usize)> = (0..POINTS).into_par_iter().map(|k| {
+        let z = 1.0 - 2.0 * (k as f32 + 0.5) / POINTS as f32;
+        let (r, t) = ((1.0 - z * z).sqrt(), (k as f64 * 2.399_963_229_728_653 % std::f64::consts::TAU) as f32);
+        let q = v3(r * t.cos(), z, r * t.sin());
+        // The straight line through the Earth keeps its digits at short distances, unlike the angle.
+        let (d, kind) = shore.iter().fold((4.0, 0), |best, s| {
+            let d = (s.0 - q).dot(s.0 - q);
+            if d < best.0 { (d, s.1) } else { best }
+        });
+        (2.0 * R_EARTH * (0.5 * d.sqrt()).min(1.0).asin(), kind)
+    }).collect();
+    let each = 2.0 * std::f32::consts::TAU * R_EARTH * R_EARTH / POINTS as f32;
+    std::array::from_fn(|n| wide.iter().map(|&r| each * far.iter().filter(|x| x.1 == n && x.0 < r).count() as f32 / (2.0 * r)).collect())
+}
+
 /// How open the sea is off each cell: the share of sea around the openest place within 700 km. Waves need room to grow.
 fn openness(g: &Grid, land: &[bool]) -> Vec<f32> {
     let mut open: Vec<f32> = land.iter().map(|&l| !l as u8 as f32).collect();
@@ -450,7 +514,7 @@ impl<'a> Ground<'a> {
     /// longer below mountains than below plains. Where waves come in from the open sea, sandy coasts are the smoothest: 92 pixels in 15 squares.
     fn crinkle(&self, i: usize, open: f32) -> f32 {
         let f = self.f;
-        let iced = sat(f.get(F::Fjord, i) * 4.0 + f.get(F::Dug, i) * 3.0);
+        let iced = (0.9 * smooth(0.0, 0.6, f.get(F::Glacial, i))).max(sat(f.get(F::Fjord, i) * 4.0 + f.get(F::Dug, i) * 3.0));
         let sand = sat(f.get(F::Delta, i) * 2.0 + (f.get(F::Sand, i) - 0.25) * 2.5) * sat(f.get(F::Sed, i) / 0.3);
         let waves = smooth(0.7, 0.95, open);
         // Most of the spread goes with nothing that the simulation knows, only from one region to the next.

@@ -200,26 +200,15 @@ impl Sim {
         let ice_now = self.stats.last().map_or(0.0, |k| k.ice);
         let ages = smooth(0.005, 0.03, ice_now);
         let peak = || (ages > 0.0).then(|| {
-            let gain: Vec<f32> = cells()
-                .map(|i| {
-                    if wet(i) {
-                        return 0.0;
-                    }
-                    let temp = self.temp[i] - ages * valleys::ice_age(g.pos[i]);
-                    let half = winds::HALF_YEAR * self.swing[i];
-                    let snow = 0.5 * (glaciers::snow_share(temp + half) + glaciers::snow_share(temp - half)) * runoff[i];
-                    glaciers::balance(snow, glaciers::degree_days(temp, self.swing[i]))
-                })
-                .collect();
-            Glaciers::new(&g, &v, &gain)
+            let s = self.ice_sheets(ages);
+            Glaciers { flow: s.flow, thick: s.thick, ..Default::default() }
         });
         let (gl, peak) = rayon::join(|| Glaciers::new(&g, &v, &gain), peak);
-        let cold = |i: usize| self.temp[i] - ages * valleys::ice_age(g.pos[i]);
         let mostly = |i: usize| peak.as_ref().map_or(gl.thick[i], |p| p.thick[i].max(gl.thick[i]));
         let ground: Vec<f32> = cells()
             .map(|i| {
                 let now = gl.grind(i, g.area[i], self.temp[i]);
-                dt * self.p.erosion * peak.as_ref().map_or(now, |p| lerp(now, p.grind(i, g.area[i], cold(i)), valleys::COLD))
+                dt * self.p.erosion * peak.as_ref().map_or(now, |p| lerp(now, p.grind(i, g.area[i], self.ice_age_temp(i, ages)), valleys::COLD))
             })
             .collect();
         v.hold = self.cover.par_iter().with_min_len(1024).map(|c| c.holds()).collect();
@@ -406,7 +395,10 @@ impl Sim {
         self.summer_flow = timing;
         self.lake = v.depth;
         self.gorge = v.gorge;
-        (self.valley, self.fjord, self.ice_age) = (valley, fjord, ice);
+        (self.valley, self.fjord) = (valley, fjord);
+        // What ice did to a coast wears off within some two million years (assumed), so the maps do not change at once when an edge of the ice moves.
+        let fades = (-dt / 2.0).exp();
+        self.ice_age.par_iter_mut().with_min_len(2048).zip(&ice).for_each(|(old, new)| *old = lerp(*new, *old, fades));
         self.lake_evap = v.lake_evap;
         (self.banks, self.plain) = (v.banks, v.plain);
         self.discharge = v.q;

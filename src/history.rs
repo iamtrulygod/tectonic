@@ -76,8 +76,10 @@ pub enum F {
     SwayX,
     SwayY,
     SwayZ,
+    /// Thickness of the ice at its greatest, now or in the last ice ages, km.
+    Glacial,
 }
-pub const NFIELD: usize = 48;
+pub const NFIELD: usize = 49;
 /// Water shallower than this, km, is not drawn as a lake.
 const LAKE: f32 = 0.004;
 /// Set in `marks` where dry land or a lake lies below sea level.
@@ -162,6 +164,7 @@ impl Frame {
                 x if x == F::Delta as usize => g(&|i| s.delta[i]),
                 x if x == F::Warmth as usize => g(&|i| s.out_of_place(i)),
                 x if x == F::Swing as usize => g(&|i| s.swing[i]),
+                x if x == F::Glacial as usize => g(&|i| s.ice_age[i]),
                 x if x == F::Summer as usize => g(&|i| s.warm_rain(i)),
                 x if x == F::Peak as usize => g(&|i| s.summer_flow[i].max(1.0 - s.summer_flow[i])),
                 _ => g(&|i| s.melt[i]),

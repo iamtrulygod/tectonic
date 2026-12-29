@@ -92,6 +92,9 @@ They wind about as much as real ones. Still open:
 - **Rough ground.** [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) (GPL, so ideas only) turns a planet by half a cell and counts how much of the coast
   changes. That test is built here too. Coasts of made-up planets move by 0.08 cells, those of planets with a history by 0.18, and a quarter of their islands go
   ([results](results.md#flicker-in-replay)). Find out why their ground is so rough from cell to cell, and whether it should be.
+- **Outlines that are a little too smooth.** Measured with a ruler of 120 km, simulated coasts are [a tenth shorter than real ones](MODEL.md#coasts). The maps draw a real coastline rightly, so it is the simulated land itself that lacks bays and
+  headlands 100 to 500 km wide.
+- **Ice in the wrong places.** Coasts are now ragged where [ice sheets of the ice ages](MODEL.md#ice-ages) lay, but the sheets also cover the likes of Siberia and Alaska, which stayed bare. Dust from dry land, blown onto the snow, may be what is missing.
 - **Seas and ice ages.** In each ice age the sea falls by some 120 m, and rivers carry their mud across the dry shelf to its edge. The model only knows today's stand (`waves.rs`), and no tides. To find out: how much deeper shelves would be, and what it does to the area of land.
 - **Sand along the shore.** [Wegener](https://github.com/rygan-code/wegener) (MIT) builds beaches, spits, lagoons and islands of sand along the coast. They are a few km wide at most, so they would only show in the satellite view up close.
 

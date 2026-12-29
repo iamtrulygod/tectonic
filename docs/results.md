@@ -59,6 +59,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Low land that stays when the cells are halved ([figures](#low-land-when-the-cells-are-halved)) | 232 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Rivers that wear land down alike on any grid ([figures](#rivers-that-wear-land-down-alike-on-any-grid)) | 233 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Rivers held against real ones, tests for all that had been checked without one, and planets shared between tests; the physics is the same ([figures](#rivers-next-to-real-ones)) | 238 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| Ice ages with ice sheets, and coasts ragged where they lay ([figures](#ice-ages-with-ice-sheets)) | 242 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -96,6 +97,7 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | All together: faults that hold with a force, new seas, calmer ice, and waves tuned again | 12.9 | 427 | 10 | 33 | 0.98 | 0.84 | 19 | 28 | 53 | 56 |
 | Trenches as wide as real ones, and waves tuned to the higher sea | 14.6 | 554 | 7 | 32 | 1.06 | 0.78 | 21 | 31 | 48 | 55 |
 | Low land that stays when the cells are halved (dry land not counted) | 13.3 | 457 | 9 | 31 | 1.02 | 0.83 | – | 28 | 49 | 56 |
+| Ice ages with ice sheets | 13.0 | 408 | 10 | 31 | 1.06 | 0.83 | 14 | 28 | 51 | 61 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -659,6 +661,44 @@ All quick tests together took 9 minutes instead of 22, both times on a busy comp
 | [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) | Lakes by their balance of water, rivers by month. Valleys, deltas and fjords carved into its close-up looked alike everywhere and were taken out again | Lakes and seasons are here; valleys are carved from measured laws |
 | [goSPL](https://github.com/geodels/gospl), [fastscapelib](https://github.com/fastscape-lem/fastscapelib) | Research programs: rivers that cut and drop, pits that fill, mud that creeps down the sea floor | All of these are here in some form |
 
+### Ice ages with ice sheets
+
+Real coasts are ragged where ice sheets lay on them, and simulated planets had hardly any such coasts. The ice of the ice ages had been worked out cell by cell from bare ground, without the cold that a sheet makes for itself. Now [sheets grow](MODEL.md#ice-ages).
+
+On the map of the Earth, with its measured climate made as cold as in an ice age:
+
+| | Earth | Before | After (480 / 240 / 120 km cells) |
+|---|---|---|---|
+| Ice on North America, million km² | [18.4](https://www.glyfac.buffalo.edu/Faculty/briner/buf/pubs/Dalton_et_al_2020_w_maps.pdf) | 7.5 in the whole north | 16.9 / 16.6 / 16.2 |
+| Ice on Europe, million km² | – | none on Scandinavia or Britain | 9.2 / 7.5 / 6.1 |
+| Of 48 places that had ice or had none, right | 48 | 28 | 31 / 34 / 35 |
+| Wear of North America under it, m per million years | [27](https://link.springer.com/10.1038/s41467-022-35072-0) to 46 | – | 29 / 29 / 29, tuned |
+
+Most of what is still wrong is ice on Siberia and Alaska, 16 million km² of it, where there was next to none.
+
+The same four planets with 60 km cells, taken on for 2 to 3 million years by both rules:
+
+| | Earth | Before | After |
+|---|---|---|---|
+| Shores that ice has shaped, % of all | 37 | 12, 18, 15, 2 | 28, 36, 36, 24 |
+| between 45 and 55° | 65 | 19, 15, 5, 2 | 73, 69, 96, 25 |
+| between 55 and 65° | 80 | 49, 66, 59, 8 | 99, 100, 100, 83 |
+| nearer to the poles | 96 | 55, 69, 78, 9 | 99, 100, 100, 100 |
+| Pixels of shore in the median square, all coasts | – | 140, 132, 142, 146 | 144, 136, 149, 152 |
+| Share of all worn rock that ice takes, % | – | 6, 9, 14, 4 | 20, 20, 55, 13 |
+| Erosion, m per million years | 50 | 35, 43, 62, 43 | 39, 45, 67, 44 |
+| Mud to the sea, Gt a year | 17.8 | 13.3, 14.6, 12.7, 6.8 | 15.0, 15.1, 13.7, 7.0 |
+
+Half of all worn rock taken by ice, as on the third planet, may be too much. No figure for the Earth was found to hold it against.
+
+**Cost:** a step takes about a tenth more processor time on 60 km cells (1.16 s instead of 1.06 on one core, and 1.30 instead of 1.15 on another planet), and nothing on a planet without ice.
+
+**Whole histories**, four on 240 km cells and one on 120 km: all 50 quantities are in range. Erosion is 51 m per million years on both, mud 15.9 and 16.8 Gt a year. Shores that never lay under ice are 1.23 and 1.30 times as long with a ruler of 120 km as with one of 960 km,
+really 1.42.
+
+**A ruler that lied.** That last figure was first measured by the area around the shores of one kind alone. Where pieces of iced and other shores alternate, each piece then counts the whole circle around it, and the wide ruler finds too much. Cut into patches 1,000 km wide, the coasts of
+the real Earth went from 1.54 to 1.22 and 1.32. Now each place counts for the nearest shore only, and the same patches have 1.52 and 1.56.
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -770,6 +810,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Failed first on the length of trenches, 100.5 thousand km (limit 95). [The limit was wrong](#rivers-that-wear-land-down-alike-on-any-grid) and is now 112 for one planet; with it, all 37 are in range. Erosion 51 m per million years, 17.2 Gt of mud a year, 25% of the continents under the sea |
 | Rivers held against real ones, and tests for all that had none | Whole history on 240 km cells ends near the Earth | Pass: all 48 quantities in range, mean of four planets. The 37 old ones are the same as before |
 | | Whole history on 120 km cells ends near the Earth | The run still had the first limits for the new quantities and missed one: 55.9 thousand km³ of river water a year (limit 55, now 62, as single planets on 240 km cells reach 58). Held against the limits as they are now, all 48 are in range. Rivers are 1.167 times as long as the straight line |
+| Ice ages with ice sheets | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets |
+| | Whole history on 120 km cells ends near the Earth | Pass: all 50 quantities in range. Trenches 103.9 thousand km, erosion 51.4 m per million years, 16.8 Gt of mud a year, shores that never lay under ice 1.30 times as long with a ruler of 120 km as with one of 960 km |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of
@@ -790,6 +832,7 @@ The share of the map that turns from land to water, or the other way, and is bac
 | The same with the new seas and the calmer polar ice, seed 1 | 0.021 | 0.001 to 0.067 |
 | Low land that stays when the cells are halved, seed 1 | 0.015 | 0.006 to 0.048 |
 | Rivers that wear land down alike on any grid, seed 1 | 0.007 | 0.001 to 0.024 |
+| Ice ages with ice sheets, seed 1 | 0.005 | 0.001 to 0.011 |
 
 For seed 2 the most in a single frame was 0.21%, some 2.1 billion years ago. That was sea ice: thin ice looks like water to the measurement. Lakes and islands held still there.
 For seed 1 it was 0.80% with the new faults, when the ice around the south pole jumped, and is 0.48% since polar ice no longer does. What is left are edges of the ice at sea that move by a pixel or two, and once a northern cap that shrinks for a moment.

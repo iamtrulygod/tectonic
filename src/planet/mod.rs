@@ -36,6 +36,7 @@ mod earth;
 #[cfg(test)]
 mod satellite;
 mod sand;
+mod sheets;
 mod wetlands;
 mod water;
 mod waves;

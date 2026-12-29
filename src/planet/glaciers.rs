@@ -10,7 +10,7 @@ use std::collections::BinaryHeap;
 const MELT_SNOW: f32 = 0.003;
 const MELT_ICE: f32 = 0.008;
 /// Ice yields at 0.5-1 bar; 0.55 bar over its weight gives this height, km.
-const YIELD: f32 = 0.0061;
+pub(super) const YIELD: f32 = 0.0061;
 
 #[derive(Default)]
 pub struct Glaciers {

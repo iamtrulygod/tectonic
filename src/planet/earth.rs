@@ -414,9 +414,79 @@ pub(super) mod tests {
             f.f[x as usize].fill(v);
         }
         f.marks.fill(0);
-        // The troughs that ice sheets left.
+        // Where ice sheets lay, and the troughs that they left.
+        (0..g.n).for_each(|i| f.f[F::Glacial as usize][i] = if icy(g.pos[i]) { 1.5 } else { 0.0 });
         (0..g.n).for_each(|i| f.f[F::Dug as usize][i] = if icy(g.pos[i]) { 0.3 } else { 0.0 });
         f
+    }
+    /// Places that the last ice age covered with ice, and places that it did not.
+    const LAST_ICE_AGE: [(&str, f32, f32, bool); 48] = [
+        ("Quebec", 54.0, -70.0, true), ("Ontario", 50.0, -88.0, true), ("Winnipeg", 50.0, -97.0, true), ("Toronto", 44.0, -79.0, true), ("Chicago", 42.0, -88.0, true),
+        ("Edmonton", 53.5, -113.5, true), ("British Columbia", 54.0, -125.0, true), ("Baffin", 68.0, -70.0, true), ("Halifax", 45.0, -64.0, true),
+        ("Newfoundland", 48.5, -56.0, true), ("Keewatin", 63.0, -97.0, true), ("Bergen", 60.4, 7.0, true), ("Stockholm", 59.3, 17.0, true), ("Finland", 62.0, 26.0, true),
+        ("Scotland", 57.0, -4.0, true), ("Ireland", 53.3, -7.0, true), ("Riga", 57.0, 25.0, true), ("Berlin", 53.0, 13.0, true), ("St Petersburg", 60.0, 32.0, true),
+        ("Iceland", 65.0, -18.0, true), ("Greenland", 65.0, -50.0, true), ("Patagonia", -48.0, -73.0, true), ("Alaska's coast", 61.0, -145.0, true),
+        ("Hudson Bay", 59.0, -85.0, true), ("Barents Sea", 74.0, 38.0, true),
+        ("Moscow", 55.0, 40.0, false), ("Paris", 48.5, 2.5, false), ("Omsk", 55.0, 73.0, false), ("Yakutsk", 62.0, 130.0, false), ("Irkutsk", 52.0, 104.0, false),
+        ("Fairbanks", 65.0, -148.0, false), ("Chersky", 68.0, 160.0, false), ("Verkhoyansk", 67.0, 133.0, false), ("Washington", 39.0, -77.0, false),
+        ("St Louis", 38.6, -90.0, false), ("Denver", 40.0, -104.0, false), ("Beijing", 40.0, 116.0, false), ("Hokkaido", 43.0, 142.5, false), ("Tasmania", -42.0, 147.0, false),
+        ("Buenos Aires", -35.0, -59.0, false), ("Hungary", 47.0, 19.0, false), ("Kiev", 50.5, 30.5, false), ("Tibet", 33.0, 90.0, false), ("Mongolia", 47.0, 105.0, false),
+        ("Barrow", 70.0, -156.0, false), ("New Zealand's north", -38.0, 176.0, false), ("Putorana", 67.0, 100.0, false), ("Bering Strait", 65.0, -170.0, false),
+    ];
+    /// Shallow seas: south, north, west, east, depth in km (from memory).
+    const SHALLOW: [(f32, f32, f32, f32, f32); 13] = [
+        (51.0, 64.0, -95.0, -76.0, 0.10), (66.0, 81.0, 15.0, 60.0, 0.23), (66.0, 78.0, 60.0, 100.0, 0.11), (51.0, 61.0, -4.0, 9.0, 0.09), (53.0, 66.0, 14.0, 31.0, 0.055),
+        (56.0, 72.0, -180.0, -155.0, 0.05), (62.0, 72.0, 160.0, 180.0, 0.05), (68.0, 77.0, 100.0, 180.0, 0.05), (66.0, 80.0, -125.0, -62.0, 0.25), (45.0, 51.0, -68.0, -52.0, 0.12),
+        (50.0, 60.0, -10.0, -4.0, 0.12), (43.0, 46.0, -71.0, -60.0, 0.10), (52.0, 60.0, -60.0, -54.0, 0.2),
+    ];
+    /// Ice sheets with the climate of today's Earth as it was measured, made as much colder as an ice age. Ice once formed only where snow outlasts the summer on bare
+    /// ground, so Canada and Scandinavia had none.
+    #[test]
+    fn the_last_ice_age_covers_canada_and_scandinavia() {
+        for level in [4, 5, 6] {
+            let mut s = Sim::new(Params { level, seed: 1, t_start: 0.0, impact_flux: 0.0, known_impacts: false, ..Default::default() });
+            let g = s.g.clone();
+            let squares: Vec<(V3, &[u8])> = CLIMATES.chunks_exact(8).map(|r| (V3::from_lat_lon(88.5 - 3.0 * r[0] as f32, 3.0 * r[1] as f32 - 178.5), r)).collect();
+            s.sea_level = 0.0;
+            s.ice.fill(0.0);
+            for x in &mut s.seasons {
+                x.rain = vec![0.0; g.n];
+            }
+            // Summer comes when it does.
+            s.air.cycle = s.cg.pos.iter().map(|p| [10.0 * p.y.signum(), 0.0]).collect();
+            for i in 0..g.n {
+                let (lat, lon) = g.pos[i].lat_lon();
+                let (y, x) = ((((90.0 - lat) / 0.6) as usize).min(299), (((lon + 180.0) / 0.6) as usize).min(599));
+                s.sea[i] = REAL_LAND[y * 75 + x / 8] >> (x % 8) & 1 == 0;
+                s.z[i] = if !s.sea[i] { 0.3 } else { SHALLOW.iter().find(|b| lat > b.0 && lat < b.1 && lon > b.2 && lon < b.3).map_or(-3.7, |b| -b.4) };
+                let r = squares.iter().max_by(|a, b| a.0.dot(g.pos[i]).total_cmp(&b.0.dot(g.pos[i]))).unwrap().1;
+                let short = |k: usize| u16::from_le_bytes([r[k], r[k + 1]]) as f32 / 1000.0;
+                s.temp[i] = r[2] as i8 as f32 / 2.0;
+                s.swing[i] = r[3] as f32 / 5.0;
+                // Rain falls at so many metres a year in the northern summer half and in the other.
+                (s.seasons[0].rain[i], s.seasons[1].rain[i]) = (2.0 * short(4), 2.0 * short(6));
+            }
+            let sheets = s.ice_sheets(1.0);
+            let area = |on: &dyn Fn(f32, f32) -> bool| (0..g.n).filter(|&i| { let (lat, lon) = g.pos[i].lat_lon(); sheets.thick[i] > 0.0 && on(lat, lon) }).map(|i| g.area[i] / 1e6).sum::<f32>();
+            let america = |lat: f32, lon: f32| lat > 35.0 && (-170.0..-50.0).contains(&lon);
+            let (canada, europe, asia) = (area(&america), area(&|lat, lon| lat > 40.0 && (-12.0..60.0).contains(&lon)), area(&|lat, lon| lat > 40.0 && lon > 60.0));
+            let wrong: Vec<_> = LAST_ICE_AGE.iter().filter(|p| (sheets.thick[g.nearest(V3::from_lat_lon(p.1, p.2)) as usize] > 0.0) != p.3).collect();
+            let missed = wrong.iter().filter(|p| p.3).count();
+            // Even models of the whole climate cover Siberia with snow that lasts, unless they know how much dust fell on it (Krinner et al. 2006). So does this one.
+            let extra = wrong.iter().filter(|p| !p.3 && !(p.2 > 60.0 || p.2 < -145.0)).count();
+            let ice = glaciers::Glaciers { flow: sheets.flow, thick: sheets.thick, ..Default::default() };
+            let on: Vec<usize> = (0..g.n).filter(|&i| { let (lat, lon) = g.pos[i].lat_lon(); america(lat, lon) && ice.thick[i] > 0.0 && !s.sea[i] }).collect();
+            let wear = 1e3 * valleys::COLD * on.iter().map(|&i| ice.grind(i, g.area[i], s.ice_age_temp(i, 1.0)) * g.area[i]).sum::<f32>() / on.iter().map(|&i| g.area[i]).sum::<f32>();
+            eprintln!("cells of {:.0} km: ice on {canada:.1} million km2 of North America, {europe:.1} of Europe and {asia:.1} of Asia, wearing down America by {wear:.0} m per million years. Wrong: {}",
+                g.dx, wrong.iter().map(|p| format!("{} {}", if p.3 { "no" } else { "ice in" }, p.0)).collect::<Vec<_>>().join(", "));
+            // Really 18.4 million km2 (Dalton et al. 2020).
+            assert!((13.0..21.0).contains(&canada), "ice covers {canada:.1} million km2 of North America");
+            assert!((4.0..11.0).contains(&europe), "ice covers {europe:.1} million km2 of Europe");
+            assert!(missed <= 6, "{missed} of 25 places have no ice that had some: {wrong:?}");
+            assert!(extra <= 2, "{extra} places have ice that had none: {wrong:?}");
+            // 27 by dated rock south of Hudson Bay, 46 by the mud on the sea floor (Bell and Laine 1985).
+            assert!((20.0..46.0).contains(&wear), "ice wears down North America by {wear:.0} m per million years");
+        }
     }
     /// Where ice sheets lay in the ice ages, roughly.
     fn icy(q: V3) -> bool {
@@ -444,6 +514,34 @@ pub(super) mod tests {
                     assert!((a / b).ln().abs() < 0.32, "coasts are {ours:.0?} pixels long, really {real:.0?}");
                 }
                 assert!(land > 0.4 * pieces && land < 1.5 * pieces, "{land:.1} pieces of land lie in a square, really {pieces}");
+            }
+        }
+    }
+
+    /// The finer the ruler the longer the coast, and by as much as on the real Earth, whatever the size of the cells. Coasts that lay under ice grow by more.
+    #[test]
+    fn coasts_grow_with_finer_rulers_as_real_ones_do() {
+        const RULERS: [f32; 4] = [60.0, 120.0, 240.0, 480.0];
+        let real = |q: V3| {
+            let (lat, lon) = q.lat_lon();
+            let (y, x) = ((((90.0 - lat) / 0.6) as usize).min(299), (((lon + 180.0) / 0.6) as usize).min(599));
+            REAL_LAND[y * 75 + x / 8] >> (x % 8) & 1 == 1
+        };
+        // Never and once under ice.
+        let grown = |x: [Vec<f32>; 2]| x.map(|x| [0, 1, 2].map(|k| x[k] / x[3]));
+        let truth = grown(crate::atlas::rulers(real, |q| icy(q) as usize, &RULERS));
+        eprintln!("really {truth:.2?} times as long as with the widest ruler, never and once under ice");
+        assert!((truth[0][0] - 1.42).abs() < 0.04 && (truth[1][0] - 1.75).abs() < 0.05, "the real coasts are measured wrongly: {truth:.2?}");
+        for level in [5, 7] {
+            let f = real_land(level);
+            let clock = std::time::Instant::now();
+            let ours = grown(crate::atlas::rulers(crate::atlas::drawn(&f, 1), |q| icy(q) as usize, &RULERS));
+            eprintln!("{:.1} s", clock.elapsed().as_secs_f32());
+            for ((ice, truth), ours) in [false, true].into_iter().zip(truth).zip(ours) {
+                eprintln!("cells of {:.0} km, once under ice: {ice}: {ours:.2?}", f.grid.dx);
+                for (a, b) in ours.into_iter().zip(truth) {
+                    assert!((a / b).ln().abs() < 0.17, "once under ice: {ice}. With finer rulers coasts are {ours:.2?} times as long, really {truth:.2?}");
+                }
             }
         }
     }
