@@ -182,7 +182,8 @@ impl Sim {
             for q in 0..3 {
                 p.w[q] += (b[k * 3 + q] - p.w[q]) * f;
             }
-            // Nothing on Earth is known to have exceeded ~20 cm/yr for long.
+            // Nothing on Earth is known to have exceeded ~20 cm/yr for long. This holds small plates that turn on the spot back too much. To limit
+            // the ground itself changed nothing but the length of the steps (docs/results.md).
             let v = (p.w[0].powi(2) + p.w[1].powi(2) + p.w[2].powi(2)).sqrt() * R_EARTH as f64;
             if v > 200.0 {
                 p.w.iter_mut().for_each(|w| *w *= 200.0 / v);

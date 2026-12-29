@@ -27,8 +27,7 @@ Still off, on twelve histories of 500 million years with 240 km cells:
 | How fast trenches retreat on average, mm/yr | 11–15, by several studies | 7 |
 | Speed of plates with few trenches, mm/yr | 44 | 26 |
 
-- **Mud that greases trenches.** Faults that hold matter now. By [Lamb 2006](https://earthref.org/ERR/95028) those off northern Chile, which have hardly any mud, hold three to five times as hard as most others. That is disputed. How much mud goes down is known here, so it can be tried.
-- **Small plates that spin.** The top speed of 200 mm a year is applied to how fast a plate turns, so a plate only a few cells wide is held to a fraction of that. Real small plates spin fast (†). Not measured yet what it changes.
+- **[Small plates that spin and mud that greases trenches](results.md#small-plates-that-spin-and-mud-that-greases-trenches-tried-and-left-out)** were tried. The first changes nothing that can be measured, the second makes trenches longer.
 - **Trenches that fall back.** Here a trench is the rim of the upper plate and goes only where that plate goes. Three ways were tried, and none is built in
   ([figures](results.md#quiet-coasts-and-trenches)): slabs that pull three times as hard on the plate above, with and without strips that tear off, and trenches with a motion of their own, where the slab
   pulls its hinge back and the mantle holds it. Whatever made trenches fall back faster also cost land, 4 to 6% of the planet, and the last made trenches longer and plates slower.

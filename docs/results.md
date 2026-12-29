@@ -307,6 +307,29 @@ the sea stands higher, and the waves are back at 4.7.
 **[PLATO](https://github.com/thomas-schouten/plato)**, which works out the forces behind the real plates, was read as well (its [paper](https://par.nsf.gov/servlets/purl/10438988), no code). It finds that a fifth to a quarter of a slab's weight reaches its plate
 (here 6 of 33 TN/m, 18%), and that bending changes the sum of forces by less than a tenth, which fits leaving it out.
 
+### Small plates that spin and mud that greases trenches, tried and left out
+
+Two ideas for trenches that are too long and close too slowly, each on the twelve histories of 500 million years on 240 km cells used above. Differences are with ± one standard error.
+
+| | Earth | As built | Limit on the ground itself | Greased by 0.5 km of mud | by 1 km |
+|---|---|---|---|---|---|
+| Length of trenches, thousand km | 53–63 | 77.7 | −1.0 ± 3.3 | **+8.3 ± 2.5** | +5.4 ± 3.3 |
+| How fast plates close there, mm a year | 55 | 45.5 | +1.0 ± 0.7 | +0.4 ± 0.7 | −0.4 ± 0.8 |
+| Speed of plates with many trenches, mm a year | 79 | 74.3 | +3.2 ± 1.3 | −0.3 ± 1.2 | −1.0 ± 1.1 |
+| Plates in all | – | 23.9 | −0.3 ± 1.0 | **+4.1 ± 0.9** | +2.8 ± 1.0 |
+| Land, % | 29 | 25.6 | +0.7 ± 1.4 | +2.9 ± 1.1 | +2.3 ± 0.9 |
+| Steps for the same time | – | 549 | **+32 ± 4** | −2 ± 4 | −3 ± 4 |
+
+- **Small plates that spin.** No plate may go faster than 200 mm a year. The program applies that to how fast a plate would go a quarter of the way round the planet from the point it turns about. A small plate that turns on the spot is held back that way:
+  1.4 plates are at every step, and on 87% of them no ground moves as fast as 200. With the limit on the fastest ground of each plate their fastest ground goes at 143 mm a year instead of 115. Trenches do not notice, and steps get 6% shorter. So the simpler limit stays.
+- **Mud that greases trenches.** Bare floor held 3.4 times as hard as floor under much mud, as northern Chile (37 MPa) does beside most trenches (7–15, [Lamb 2006](https://earthref.org/ERR/95028)), with the mean of all trenches as before.
+  Trenches with much mud do close a little faster, and bare ones slower. But all together they get longer, not shorter, and there are more plates.
+- **The case for it is weak, too.** Northern Chile has 0.4 km of mud, but so do northeast Japan and Tonga, and the Marianas have 0.5 ([Lallemand and others 2024](https://comptes-rendus.academie-sciences.fr/geoscience/item/10.5802/crgeos.252.pdf), table 2).
+  [Behr and Becker 2018](https://www-udc.ig.utexas.edu/external/becker/preprints/bb18.pdf) find that mud speeds plates up, but slow trenches also have more time to gather it.
+- **Seen on the way:** over the last 50 million years 32% of the trenches here have less than 0.2 km of mud. In that table no real one does. The mean, 1.5 km, and the share with more than 3 km, 17%, look right.
+
+Both are kept on the branch `trench-trials`, which is not on GitHub.
+
 ### Squeezing, tried and left out
 
 A trench gives way only so fast. By measurements of real trenches, the plate above is neither squeezed nor stretched when it comes on at 25 mm a year less half the speed of the plate that sinks
