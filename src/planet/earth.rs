@@ -440,7 +440,7 @@ pub(super) mod tests {
         (56.0, 72.0, -180.0, -155.0, 0.05), (62.0, 72.0, 160.0, 180.0, 0.05), (68.0, 77.0, 100.0, 180.0, 0.05), (66.0, 80.0, -125.0, -62.0, 0.25), (45.0, 51.0, -68.0, -52.0, 0.12),
         (50.0, 60.0, -10.0, -4.0, 0.12), (43.0, 46.0, -71.0, -60.0, 0.10), (52.0, 60.0, -60.0, -54.0, 0.2),
     ];
-    /// Ice sheets with the climate of today's Earth as it was measured, made as much colder as an ice age. Ice once formed only where snow outlasts the summer on bare
+    /// Ice with the climate of today's Earth as it was measured, and with that made as much colder as an ice age. Ice once formed only where snow outlasts the summer on bare
     /// ground, so Canada and Scandinavia had none.
     #[test]
     fn the_last_ice_age_covers_canada_and_scandinavia() {
@@ -467,6 +467,35 @@ pub(super) mod tests {
                 // Rain falls at so many metres a year in the northern summer half and in the other.
                 (s.seasons[0].rain[i], s.seasons[1].rain[i]) = (2.0 * short(4), 2.0 * short(6));
             }
+            // The ice of today, grown from nothing: Greenland 1.7 and Antarctica 13.9 million km2, and some 0.7 in all other places together (from memory).
+            s.precip = (0..g.n).map(|i| 0.5 * (s.seasons[0].rain[i] + s.seasons[1].rain[i])).collect();
+            let today = s.ice_today(&s.precip);
+            // Where the air takes most of what falls, ice can only have the rest. Rivers must never get less than no water, not even by a rounding error.
+            let rest: Vec<f32> = s.precip.iter().map(|x| 0.3 * x).collect();
+            let thirsty = s.ice_today(&rest);
+            assert!((0..g.n).all(|i| s.precip[i] >= today.gain[i] && rest[i] >= thirsty.gain[i]) && thirsty.gained < 0.5 * today.gained, "ice takes more water than there is");
+            let of = |on: &dyn Fn(f32, f32) -> bool| (0..g.n).filter(|&i| { let (lat, lon) = g.pos[i].lat_lon(); today.thick[i] > 0.0 && on(lat, lon) }).map(|i| g.area[i] / 1e6).sum::<f32>();
+            let greenland = |lat: f32, lon: f32| lat > 58.0 && (-74.0..-10.0).contains(&lon);
+            let (green, south, other) = (of(&greenland), of(&|lat, _| lat < -60.0), of(&|lat, lon| lat > -60.0 && !greenland(lat, lon)));
+            eprintln!("cells of {:.0} km: today ice covers {green:.1} million km2 of Greenland, {south:.1} of Antarctica and {other:.1} of other land; {:.0} km3 a year form, {:.0} melt, {:.0} break off", g.dx, today.gained, today.melted, today.calved);
+            assert!((1.2..2.9).contains(&green) && (12.5..15.0).contains(&south) && other < 1.2, "ice covers {green:.1} million km2 of Greenland, {south:.1} of Antarctica and {other:.1} of other land");
+            // The temperatures measured there are those on top of the ice, so give it the height it has. Greenland's ice goes for good once the planet is 1.6 C warmer (0.8 to 3.2, Robinson et
+            // al. 2012), and more than 70% of Antarctica's at 6 to 9 C (Garbe et al. 2020), which is more in the far south itself.
+            let (cold, none) = (s.temp.clone(), s.ice.clone());
+            s.ice = (0..g.n).map(|i| { let (lat, lon) = g.pos[i].lat_lon(); if greenland(lat, lon) || lat < -60.0 { today.thick[i] } else { 0.0 } }).collect();
+            let left: Vec<[f32; 2]> = (0..13).map(|warmer| {
+                s.temp = cold.iter().map(|t| t + warmer as f32).collect();
+                let ice = s.ice_today(&s.precip);
+                [58.0, -90.0].map(|low| (0..g.n).filter(|&i| ice.thick[i] > 0.0 && (low..low + 32.0).contains(&g.pos[i].lat_lon().0)).map(|i| g.area[i] / 1e6).sum())
+            }).collect();
+            (s.temp, s.ice) = (cold, none);
+            let half = (0..13).find(|&k| left[k][0] < 0.5 * left[0][0]).unwrap_or(13);
+            let gone = 1.0 - left[9][1] / left[0][1];
+            eprintln!("cells of {:.0} km: {:.1} million km2 of ice last in the north, half of it until it is {half} C warmer, and {:.1} in the south, of which {:.0}% go at 9 C", g.dx, left[0][0], left[0][1], 100.0 * gone);
+            assert!((0.9..2.3).contains(&left[0][0]) && (12.5..15.0).contains(&left[0][1]), "today's ice does not last: {left:.1?}");
+            // Greenland is only a few cells wide on the coarsest grid, and all of its ice lies high.
+            assert!((1..=if level == 4 { 9 } else { 5 }).contains(&half) && left[9][0] < 0.2, "Greenland's ice melts too early or too late: {left:.1?}");
+            assert!((0.2..0.7).contains(&gone), "Antarctica's ice melts too early or too late: {left:.1?}");
             let sheets = s.ice_sheets(1.0);
             let area = |on: &dyn Fn(f32, f32) -> bool| (0..g.n).filter(|&i| { let (lat, lon) = g.pos[i].lat_lon(); sheets.thick[i] > 0.0 && on(lat, lon) }).map(|i| g.area[i] / 1e6).sum::<f32>();
             let america = |lat: f32, lon: f32| lat > 35.0 && (-170.0..-50.0).contains(&lon);
@@ -475,9 +504,8 @@ pub(super) mod tests {
             let missed = wrong.iter().filter(|p| p.3).count();
             // Even models of the whole climate cover Siberia with snow that lasts, unless they know how much dust fell on it (Krinner et al. 2006). So does this one.
             let extra = wrong.iter().filter(|p| !p.3 && !(p.2 > 60.0 || p.2 < -145.0)).count();
-            let ice = glaciers::Glaciers { flow: sheets.flow, thick: sheets.thick, ..Default::default() };
-            let on: Vec<usize> = (0..g.n).filter(|&i| { let (lat, lon) = g.pos[i].lat_lon(); america(lat, lon) && ice.thick[i] > 0.0 && !s.sea[i] }).collect();
-            let wear = 1e3 * valleys::COLD * on.iter().map(|&i| ice.grind(i, g.area[i], s.ice_age_temp(i, 1.0)) * g.area[i]).sum::<f32>() / on.iter().map(|&i| g.area[i]).sum::<f32>();
+            let on: Vec<usize> = (0..g.n).filter(|&i| { let (lat, lon) = g.pos[i].lat_lon(); america(lat, lon) && sheets.thick[i] > 0.0 && !s.sea[i] }).collect();
+            let wear = 1e3 * valleys::COLD * on.iter().map(|&i| sheets.grind(i, g.area[i], s.ice_age_temp(i, 1.0)) * g.area[i]).sum::<f32>() / on.iter().map(|&i| g.area[i]).sum::<f32>();
             eprintln!("cells of {:.0} km: ice on {canada:.1} million km2 of North America, {europe:.1} of Europe and {asia:.1} of Asia, wearing down America by {wear:.0} m per million years. Wrong: {}",
                 g.dx, wrong.iter().map(|p| format!("{} {}", if p.3 { "no" } else { "ice in" }, p.0)).collect::<Vec<_>>().join(", "));
             // Really 18.4 million km2 (Dalton et al. 2020).

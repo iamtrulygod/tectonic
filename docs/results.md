@@ -61,6 +61,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Rivers held against real ones, tests for all that had been checked without one, and planets shared between tests; the physics is the same ([figures](#rivers-next-to-real-ones)) | 238 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Ice ages with ice sheets, and coasts ragged where they lay ([figures](#ice-ages-with-ice-sheets)) | 242 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Snow, seasons and melting ice by one rule for all times ([figures](#seasons-by-one-rule)) | 244 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
+| One rule for all ice, from mountain glaciers to the sheets of the ice ages ([figures](#one-rule-for-all-ice)) | 245 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -744,6 +745,40 @@ Deserts and forests come nearer to the Earth's, ice moves away from it. Clearing
 
 **What it costs:** 3% more processor time a step on 120 km cells (289 instead of 280 ms), and 3 to 6% on 240 km cells. Measured side by side on a busy computer, in processor time.
 
+### One rule for all ice
+
+Mountain glaciers followed the rivers, while the sheets of the [ice ages](#ice-ages-with-ice-sheets) spread over their own surface. Now all ice does the latter, by [one rule](MODEL.md#glaciers), and carries on from the ice of the step before.
+
+| On the map of the Earth, with its measured climate | Really | 480 km cells | 240 km | 120 km |
+|---|---|---|---|---|
+| Ice that lasts on Greenland, million km² | 1.7 | 1.0 | 1.6 | 1.6 |
+| on Antarctica | 13.9 | 14.0 | 14.2 | 14.1 |
+| It loses half of the north's ice when so much warmer, °C | [1.6 (0.8–3.2)](https://www.nature.com/articles/nclimate1449) for all of it, planet as a whole | 8 | 4 | 3 |
+| Antarctica's ice lost at 9 °C more, % | [over 70 from 6–9](https://www.nature.com/articles/s41586-020-2727-5), planet as a whole | 31 | 40 | 43 |
+| Last ice age: ice on North America, million km² | 18.4 | 16.8 | 16.5 | 16.2 |
+| on Europe | – | 9.2 | 7.4 | 6.0 |
+
+Nothing here was fitted to Greenland or Antarctica. The far south itself warms by more than the planet as a whole, so the 40–43% are rather too few than too many. The coarsest grid has only a few cells for Greenland.
+
+Four whole histories on 240 km cells, mean of the four planets at the end. All 50 quantities are in range. Of what changed, the ice explains these two; the rest looks like luck, since the planets also have less land and slower plates this time:
+
+| | Earth | Before | After |
+|---|---|---|---|
+| Ice cover, % of the planet | 10 | 6.3 | 9.6 |
+| Grass instead of forest, °C | −1.0 | −1.7 | −1.0 |
+| Land with less than 0.25 m of rain a year, % | 20–33 | 19 | 12 |
+| Land, % of the planet | 29 | 31 | 25 |
+
+**Two bugs** came with it: [rivers with a hair less than no water](interesting-bugs.md#a-hair-less-than-no-water), which crashed two of the four planets, and [ice that never made up its mind](interesting-bugs.md#ice-that-never-made-up-its-mind), which cost a quarter of the time of a step.
+
+**Planted faults:** seven, such as ice that forgets where it lay, or that takes water the air has taken already. The tests caught six. The seventh, today's ice cooled twice by its own whiteness, changes the ice of today by next to nothing. The warmth at which
+Antarctica's ice goes shows it (3–11% lost instead of 31–43%), so that is a test now too.
+
+**Flicker** is no worse: over 800 million years of two planets on 240 km cells, 0.34 and 0.43% of the map changes for a single step only, against 0.45 and 0.33% before.
+
+**What it costs:** 3 to 4% more processor time a step, on 120 and 240 km cells. Working out the ice of an ice age on 120 km cells first took an eighth of a step. Most of that went into cells far from the rim, for which nothing changes any more. They are now left alone.
+(The four histories ran just before this. The ice is the same to within 0.5%.)
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -858,6 +893,7 @@ Run by hand, because each takes from a minute to hours.
 | Ice ages with ice sheets | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 50 quantities in range. Trenches 103.9 thousand km, erosion 51.4 m per million years, 16.8 Gt of mud a year, shores that never lay under ice 1.30 times as long with a ruler of 120 km as with one of 960 km |
 | Seasons by one rule | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#seasons-by-one-rule) |
+| One rule for all ice | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#one-rule-for-all-ice) |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

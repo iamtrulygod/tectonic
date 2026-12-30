@@ -1,6 +1,6 @@
 //! Erosion on land and sediment settling offshore. The rivers themselves are in `rivers`.
 use super::books::*;
-use super::glaciers::{self, Glaciers};
+use super::glaciers;
 use super::offshore::{self, SHELF, SHOAL};
 use super::rivers::*;
 use super::valleys::{self, Work};
@@ -187,23 +187,17 @@ impl Sim {
         let gmst = self.clim.gmst;
         let (runoff, loss): (Vec<f32>, Vec<f32>) =
             cells().map(|i| (self.spare[i], if self.ice[i] > 0.05 { 0.0 } else { (water::demand(self.temp[i], gmst) - (self.precip[i] - self.spare[i])).max(0.0) })).unzip();
-        // Rivers follow their valley floors, so they can hold their course through land that rises across it.
-        let old = &lie.valley;
-        let mut v = Rivers::run(&g, z, old, hollows, sea, sl, &runoff, &loss, &self.swamp);
-        let timing = v.summer_flow(&g, &runoff, &self.first_half());
-        // Part of that water travels as ice.
-        let gain: Vec<f32> = cells()
-            .map(|i| if wet(i) { 0.0 } else { glaciers::balance(self.snow[i] / self.precip[i].max(1e-6) * runoff[i], glaciers::degree_days(self.temp[i], self.swing[i])) })
-            .collect();
+        // Snow that lasts turns to ice, which gives its water back where it melts.
         // Ice ages come and go many times within a step, if there is ice on the planet at all. Work out the ice at its
         // greatest too: it digs where there is none now, as in Norway.
         let ice_now = self.stats.last().map_or(0.0, |k| k.ice);
         let ages = smooth(0.005, 0.03, ice_now);
-        let peak = || (ages > 0.0).then(|| {
-            let s = self.ice_sheets(ages);
-            Glaciers { flow: s.flow, thick: s.thick, ..Default::default() }
-        });
-        let (gl, peak) = rayon::join(|| Glaciers::new(&g, &v, &gain), peak);
+        let (gl, peak) = rayon::join(|| self.ice_today(&runoff), || (ages > 0.0).then(|| self.ice_sheets(ages)));
+        let water: Vec<f32> = cells().map(|i| runoff[i] - gl.gain[i] + gl.melt[i]).collect();
+        // Rivers follow their valley floors, so they can hold their course through land that rises across it.
+        let old = &lie.valley;
+        let mut v = Rivers::run(&g, z, old, hollows, sea, sl, &water, &loss, &self.swamp);
+        let timing = v.summer_flow(&g, &water, &self.first_half());
         let mostly = |i: usize| peak.as_ref().map_or(gl.thick[i], |p| p.thick[i].max(gl.thick[i]));
         let ground: Vec<f32> = cells()
             .map(|i| {
@@ -229,11 +223,9 @@ impl Sim {
             // Fresh orogens are fractured and steep; shields are hard and sealed.
             let age = self.t as f32 - c.t_therm;
             let rock = lerp(0.55 + 0.9 * (-age / 250.0).exp(), 1.6, loose);
-            // Only the liquid part cuts like a river.
-            let liquid = 1.0 - gl.flow[i] / v.pass[i].max(1e-9);
             *soft = rock;
-            *bite = valleys::BED * self.p.erosion * rock * dt * sat(liquid).sqrt() * floods(timing[i]);
-            *k = cuts * self.p.erosion * rock * self.cover[i].erodible() * dt * sat(liquid).sqrt() * floods(timing[i]);
+            *bite = valleys::BED * self.p.erosion * rock * dt * floods(timing[i]);
+            *k = cuts * self.p.erosion * rock * self.cover[i].erodible() * dt * floods(timing[i]);
             *rebound = lerp(REBOUND, REBOUND_SED, loose);
             *rho = lerp(RHO[FELSIC] as f32, RHO[SEDIMENT] as f32, loose);
             // Hillslopes and weathering strip relief even far from big rivers.
@@ -381,14 +373,13 @@ impl Sim {
         }
         // Water also fills what ice has dug, once the ice has gone.
         self.lake_water = (0..n).map(|i| (v.depth[i] + if wet(i) || gl.thick[i] > 0.05 { 0.0 } else { valley[i].room() }) as f64 * area(i)).sum();
-        self.runoff = v.to_sea as f32;
+        self.runoff = (v.to_sea + gl.calved) as f32;
         self.inland = v.inland;
         self.flow = cells().map(|i| g.nb(i).iter().position(|&j| j == v.out[i][0].to).unwrap_or(6) as u8).collect();
         let rate = 1.0 - (-dt / 0.4).exp();
         for &i in &v.order {
             let i = i as usize;
             self.ice[i] += (gl.thick[i] - self.ice[i]) * rate;
-            v.q[i] = (v.q[i] - gl.flow[i]).max(0.0);
         }
         self.melt = gl.melt;
         (self.ice_gain, self.ice_melt, self.calved) = (gl.gained as f32, gl.melted as f32, gl.calved as f32);

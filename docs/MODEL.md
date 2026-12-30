@@ -17,7 +17,7 @@ Numbers marked **tuned** were adjusted so the finished planet resembles today's 
 | 3 | Cool and stir the mantle; launch plumes | `mantle.rs` |
 | 4 | Make and rework crust; float it; pour in the ocean | `crust.rs` |
 | 5 | Sunlight on the ground; temperature; carbon, oxygen; winds; currents; water cycle; life | `shine.rs`, `heat.rs`, `currents.rs`, `climate.rs`, `carbon.rs`, `winds.rs`, `water.rs`, `life.rs` |
-| 6 | Rivers, lakes, glaciers, sediment on land and at sea; valleys, deltas, swamps, sand | `hollows.rs`, `rivers.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs`, `dig.rs` |
+| 6 | Rivers, lakes, ice, sediment on land and at sea; valleys, deltas, swamps, sand | `hollows.rs`, `rivers.rs`, `sheets.rs`, `glaciers.rs`, `surface.rs`, `offshore.rs`, `valleys.rs`, `wetlands.rs`, `sand.rs`, `dig.rs` |
 | 7 | Impacts and what follows them | `impacts.rs`, `aftermath.rs`, `tsunami.rs` |
 | 8 | Every 5 Myr: rifting, new trenches, welding of stalled plates | `reorg.rs` |
 
@@ -453,12 +453,15 @@ halves, as around the Mediterranean, the soil soon runs dry and most of the wint
 Part of the winter's precipitation falls as snow. Summer melts 3 mm of snow or 8 mm of ice for every day and
 degree above freezing, the [usual factors for Greenland](https://www.cambridge.org/core/product/8A65777BE85A0A463F19348A13E4C3CA/core-reader),
 with day-to-day weather scattered by [about 5 °C](https://epic.awi.de/4512/1/Lef2002a.pdf). Snow that survives turns to ice.
+One rule (`src/planet/sheets.rs`) covers mountain glaciers, the ice sheets of today and those of the [ice ages](#ice-ages).
 
-- **Flow.** Ice moves down the same paths as water, past the snowline, until warmth melts it or it breaks off into
-  the sea. Everything a glacier gains it loses again, and a test checks that.
+- **Ice starts** where snow outlasts the summer on bare ground. From then on its top stands high, and the air there is 6 °C colder for every km.
+- **It spreads** over its own surface, not along valleys, from the middle to the rim. Where more ice arrives than melts at the rim, the next cell is covered, until none is left.
+  Where less arrives the rim melts back. Past the coast the ice breaks off. Everything a glacier gains it loses again, and a test checks that.
+- **It carries on** from the ice there was a step before. So a sheet lasts in a climate up to some 5 °C too warm for a new one to begin, and then goes at once.
 - **Thickness** follows the profile of a plastic sheet, growing with the
   [square root of the distance from its edge](https://arxiv.org/pdf/2302.01458) (Nye 1951), and thinner on steep beds.
-- **Water.** Snow stored as ice does not run off where it falls. Meltwater feeds rivers and lakes at the ice margin.
+- **Water.** Ice can only take what the air has left of the rain and snow, and that does not run off where it falls. Meltwater feeds rivers and lakes at the ice margin.
   Ice sheets take water from the ocean, so sea level falls as they grow. Today about
   [4,200 km³ of fresh water a year](https://www.cambridge.org/core/product/CC389C664EDB1CFCCAE211F7E2835854/core-reader) leaves Greenland and Antarctica.
 - **Air.** Ice is bright, high and cold. Little evaporates from it, the thin air above it holds little snow, and cold
@@ -473,13 +476,19 @@ as in Canada and Norway. So if the planet has ice at all, the ice at its greates
 
 - **The weather** is today's, but colder: by 3 °C at the equator and 7 °C at the poles, less than the [6 °C](https://www.nature.com/articles/s41586-020-2617-x) that the last ice age was colder on average, because the sheets add their own share.
   Summers are cooler by a fifth of the seasons, as when the orbit brings an ice age on (assumed). The sea lies 120 m lower.
-- **A sheet starts** where snow outlasts the summer on bare ground. Then it makes its own climate. Its top stands high, 6 °C colder for every km, and it is white. How much its whiteness cools was found by laying sheets on the map of the Earth in the
+- **A sheet cools itself**, since it is white. Today's climate knows that about today's ice. For the ice ages, how much whiteness cools was found by laying sheets on the map of the Earth in the
   [balance of heat](#climate): 0.5 °C for one of 1.3 million km², 1.2 °C for 3.2 and 4.3 °C for 12.4. The colder air also brings less snow.
-- **It spreads** over its own surface, not along valleys, from the middle to the rim. Where more ice arrives than melts at the rim, the next cell is covered, until none is left or the water is too deep for the ice to stand on.
+- **Shelves.** The ice moves out onto the sea floor until the water is too deep for it to stand on.
 - **It wears the land down.** Ice is at its greatest for 30% of the time, a share chosen so that the sheet of North America takes 29 m per million years. Really it was about
   [27](https://link.springer.com/10.1038/s41467-022-35072-0) in its south, or at least [120 m in all](https://pubs.usgs.gov/publication/70013007), some 46 m per million years.
 
-Held against the Earth, with its measured climate: ice covers 16–17 million km² of North America (really [18.4](https://www.glyfac.buffalo.edu/Faculty/briner/buf/pubs/Dalton_et_al_2020_w_maps.pdf)), and 6–9 of Europe. Of 48 places 31–35 are right.
+Held against the Earth, with its measured climate, the ice of today lasts on 1.6 million km² of Greenland (really about 1.7) and 14.1–14.2 of Antarctica (13.9), on cells of 240 and 120 km. All other land has 0–0.2 (some 0.7, in glaciers narrower than a cell).
+
+- **Greenland's ice** loses half its area where it is 3–4 °C warmer, and all of it at 6–8 °C. Models of nothing but ice find that it goes for good once the planet is
+  [1.6 °C warmer (0.8 to 3.2)](https://www.nature.com/articles/nclimate1449), after thousands of years. Here each step shows the end of that.
+- **Antarctica's** loses 40–43% at 9 °C more. Really [more than 70% of it](https://www.nature.com/articles/s41586-020-2727-5) goes once the planet is 6 to 9 °C warmer.
+
+In the last ice age it covers 16–17 million km² of North America (really [18.4](https://www.glyfac.buffalo.edu/Faculty/briner/buf/pubs/Dalton_et_al_2020_w_maps.pdf)), and 6–9 of Europe. Of 48 places 31–35 are right.
 
 - **Too little ice** along the southern rims, at Chicago and Berlin.
 - **Far too much in Siberia and Alaska**, where there was hardly any. Models of the whole climate make the same mistake unless they know how much [dust fell on the snow](https://hal.archives-ouvertes.fr/insu-00375509) and darkened it (Krinner et al. 2006).

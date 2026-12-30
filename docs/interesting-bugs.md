@@ -15,6 +15,22 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **A test that has never failed proves nothing.** Put the bug back and see whether the test notices.
 - **An average hides errors that cancel.** Judge by the root mean square, and keep the average only to notice a drift. The root mean square in turn rewards a bland answer, so check the contrast too.
 
+## Ice
+
+### A hair less than no water
+- **Seen:** two of four planets crashed somewhere in their history, deep in the code for lakes. All 236 quick tests had passed.
+- **Cause:** ice sheets may turn all the snow a place gets into ice. The amount went from metres to km³ and back, which rounds it, so now and then the ice took a ten-millionth more than there was. The river there got less than no water. A hollow with less than
+  nothing coming in is never full, so it was treated as a lake that is still filling, though it had no ground to fill.
+- **Why it hid:** the test for it allowed 0.4001 m of ice from 0.4 m of snow, to be kind to rounding errors. They were the bug.
+- **Fix:** ice and rivers count the same water in the same unit, with no rounding between them.
+- **Test:** `ice_gives_back_all_its_snow` and `the_last_ice_age_covers_canada_and_scandinavia`, now without any room to spare. Whole histories found it, so they stay part of every larger change.
+
+### Ice that never made up its mind
+- **Seen:** by timing. Working out today's ice took a quarter more time per step, far too much for some hundred cells.
+- **Cause:** ice behind the rim stands higher with the rim than without. So some rims melted back, were covered again by the ice behind, melted back again and so on. A limit of 60 rounds put an end to it, every single time.
+- **Fix:** a rim that has gone once and come back stays. The ice is the same to within 1%, after 3 to 8 rounds.
+- **Lesson:** a loop with a limit should tell when it runs into it.
+
 ## The finer finish
 
 ### The finer the cells, the smoother the coast
