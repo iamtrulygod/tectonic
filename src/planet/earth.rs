@@ -236,6 +236,19 @@ pub(super) mod tests {
         }
         (s, f)
     }
+    /// Dust that settles in a year on some places, g/m^2.
+    #[test]
+    fn dust_settles_where_it_does() {
+        let (s, _) = settled(5);
+        let dust = &s.air.dust;
+        let all: f64 = dust.iter().zip(&s.cg.area).map(|(d, a)| (d * a) as f64).sum::<f64>() * 1e-6;
+        let at = |lat: f32, lon: f32| dust[s.cg.nearest(V3::from_lat_lon(lat, lon)) as usize];
+        eprintln!("{all:.0} million tons of dust a year; Sahara {:.1}, Atlantic beside it {:.1}, Siberia {:.2}, Yakutsk {:.2}, Alaska {:.2}, Quebec {:.2}, Greenland {:.3}, Antarctica {:.4}, North Pacific {:.2}, China {:.1}, Colorado {:.1}",
+            at(23.0, 5.0), at(18.0, -28.0), at(60.0, 90.0), at(62.0, 130.0), at(65.0, -148.0), at(54.0, -70.0), at(72.0, -40.0), at(-78.0, 100.0), at(40.0, 180.0), at(36.0, 112.0), at(38.0, -106.0));
+        // Some 5,000 million tons (Kok et al. 2021), 7 to 24 mg/m^2 on Greenland (cores of its ice), and 2 to 64 g/m^2 on the snow of Colorado's mountains.
+        assert!((3500.0..7000.0).contains(&all), "{all:.0} million tons of dust a year");
+        assert!((0.003..0.06).contains(&at(72.0, -40.0)) && (2.0..64.0).contains(&at(38.0, -106.0)), "dust settles in the wrong places");
+    }
     /// Pictures of the Earth from orbit, to set beside real ones. They go to the folder `PICTURES`, or to out/earth.
     /// `cargo test --release --lib draws_the_earth -- --ignored`
     #[test]

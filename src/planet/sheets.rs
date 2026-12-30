@@ -45,13 +45,15 @@ pub(super) struct Weather {
     pub most: f32,
     /// On steep ground ice slides off before it is thicker than this, km.
     pub thickest: f32,
+    /// Dust in rain and snow, g per ton.
+    pub dust: f32,
 }
 impl Weather {
     /// Ice gained in a year that is `cold` degrees colder, or lost if negative, m of water.
     fn gain(&self, cold: f32) -> f32 {
         let t = self.temp - cold;
         let snow = 0.5 * (self.falls[0] * snow_share(t + self.lean) + self.falls[1] * snow_share(t - self.lean)) * (-DRIER * cold).exp();
-        balance(snow, warm_days(t, self.swing))
+        balance(snow, warm_days(t, self.swing), self.dust)
     }
 }
 /// Degree-days from a table. A growing sheet asks for them so often that working them out anew took a tenth of a step.
@@ -315,7 +317,7 @@ impl Sim {
         let up = if self.sea[i] { 0.0 } else { LAPSE * STANDS * self.ice[i] };
         let cool = self.ice_age(i, ages);
         let (mild, dry) = (1.0 - ORBIT * ages, (DRIER * (up - cool)).exp());
-        Weather { temp: self.temp[i] + up - cool, swing: self.swing[i] * mild, lean: self.lean(i) * mild, falls: [0, 1].map(|k| self.seasons[k].rain[i] * dry), most: f32::MAX, thickest: YIELD / self.steep(i).max(1e-6) }
+        Weather { temp: self.temp[i] + up - cool, swing: self.swing[i] * mild, lean: self.lean(i) * mild, falls: [0, 1].map(|k| self.seasons[k].rain[i] * dry), most: f32::MAX, thickest: YIELD / self.steep(i).max(1e-6), dust: self.air.dust[self.blend[i].0[0] as usize] / (self.precip[i] * dry).max(0.01) }
     }
 }
 
@@ -340,7 +342,7 @@ mod tests {
         let far: Vec<f32> = g.pos.iter().map(|p| p.dot(V3::from_lat_lon(70.0, 0.0)).clamp(-1.0, 1.0).acos() * R_EARTH).collect();
         // Land, then a shelf 100 m deep, then the deep sea.
         let floor = |i: usize| if far[i] < 1200.0 { 0.0 } else if far[i] < 1600.0 { 0.1 } else { 3.0 };
-        let at = |temp: f32| grow(&g, floor, |i| Weather { temp: if far[i] < 600.0 { temp } else { temp + 5.0 }, swing: 10.0, lean: 6.0, falls: [0.5, 0.5], most: f32::MAX, thickest: f32::MAX }, |_| false, WHITE);
+        let at = |temp: f32| grow(&g, floor, |i| Weather { temp: if far[i] < 600.0 { temp } else { temp + 5.0 }, swing: 10.0, lean: 6.0, falls: [0.5, 0.5], most: f32::MAX, thickest: f32::MAX, dust: 0.0 }, |_| false, WHITE);
         let cold = at(-15.0);
         let on = |i: usize| cold.thick[i] > 0.0;
         assert!((0..g.n).all(|i| on(i) == (floor(i) < 1.0)), "the ice should end at deep water");
@@ -361,7 +363,7 @@ mod tests {
     fn island(level: u32, thickest: f32, temp: impl Fn(f32) -> f32 + Sync, was: impl Fn(f32) -> bool + Sync) -> (Grid, Vec<f32>, Sheets) {
         let g = Grid::new(level);
         let far: Vec<f32> = g.pos.iter().map(|p| p.dot(V3::from_lat_lon(70.0, 0.0)).clamp(-1.0, 1.0).acos() * R_EARTH).collect();
-        let weather = |i: usize| Weather { temp: temp(far[i]), swing: 10.0, lean: 6.0, falls: [0.5, 0.5], most: 0.4, thickest };
+        let weather = |i: usize| Weather { temp: temp(far[i]), swing: 10.0, lean: 6.0, falls: [0.5, 0.5], most: 0.4, thickest, dust: 0.0 };
         let sheets = grow(&g, |i| if far[i] < 1200.0 { 0.0 } else { 3.0 }, weather, |i| far[i] < 1200.0 && was(far[i]), 0.0);
         (g, far, sheets)
     }

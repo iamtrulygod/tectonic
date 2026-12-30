@@ -124,7 +124,15 @@ impl Cover {
 const CARRY: f32 = 350.0;
 /// Winds carry warmth to cooler places near by: own = w - CARRY^2 d2w/dx2. None is gained or lost.
 pub(super) fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
-    let reach = CARRY * CARRY;
+    carried(g, own, CARRY)
+}
+/// Dust that winds raise from bare, dry ground in a year, g/m^2, so that all of the Earth's comes to 5,000 million tons (Kok et al. 2021), and how far they carry it on average, km, so that
+/// 7 to 24 mg/m^2 come down on Greenland.
+const RAISED: f32 = 160.0;
+const FLIES: f32 = 600.0;
+/// Spread out what winds carry so many km on average, and lose none.
+pub(super) fn carried(g: &Grid, own: &[f32], reach: f32) -> Vec<f32> {
+    let reach = reach * reach;
     // The ties stay the same all the while, and a pentagon has none to a sixth neighbour.
     let ties: Vec<([f32; 6], f32)> = (0..g.n)
         .map(|i| {
@@ -234,6 +242,20 @@ impl Sim {
         let [now, late] = [0, 1].map(|k| blended(&self.blend[i], |c| self.air.cycle[c][k] + self.air.ground[c][k]));
         winds::HALF_YEAR * self.swing[i] * now / now.hypot(late).max(1e-6)
     }
+    /// Dust that settles on each cell of the coarse grid, g/m^2 a year. Winds raise it from dry ground that no plant holds, and carry it on until it falls or is washed out.
+    /// Which way they blow is left out.
+    pub(super) fn dust(&self) -> Vec<f32> {
+        if self.steps == 0 {
+            return vec![0.0; self.cg.n];
+        }
+        let own = self.gather.sum(|i, w| {
+            let open = !self.sea[i] && self.ice[i] <= 0.05 && self.lake[i] <= 0.002;
+            let loose = if open { sat(1.0 - self.cover[i].green()) * (1.0 - smooth(0.1, 0.4, self.wetness(i))) } else { 0.0 };
+            [w * self.g.area[i], w * self.g.area[i] * loose]
+        });
+        let own: Vec<f32> = own.into_iter().map(|[all, dry]| RAISED * dry / all.max(1.0)).collect();
+        carried(&self.cg, &own, FLIES)
+    }
     /// What lies in each cell of the coarse grid, for the balance of heat.
     pub(super) fn under(&self, shine: &[Shine]) -> Vec<Under> {
         let [a, b] = &self.seasons;
@@ -255,9 +277,10 @@ impl Sim {
             ]
         });
         sums.into_iter()
-            .map(|[all, glare, kept, vapour, top, land, sheet, wood, falls, high, skin]| {
+            .zip(&self.air.dust)
+            .map(|([all, glare, kept, vapour, top, land, sheet, wood, falls, high, skin], &dust)| {
                 let (all, open) = (all.max(1.0), (land - sheet).max(1.0));
-                Under { land: land / all, sheet: sheet / land.max(1.0), wood: wood / open, falls: falls / open, high: high / open, skin: skin / land.max(1.0), glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
+                Under { dust, land: land / all, sheet: sheet / land.max(1.0), wood: wood / open, falls: falls / open, high: high / open, skin: skin / land.max(1.0), glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
             })
             .collect()
     }

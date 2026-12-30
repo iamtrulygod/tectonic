@@ -221,8 +221,9 @@ mod tests {
         assert!(miss < 10.0, "halving the cells moves the sea by {miss:.0} m: {rise:.0?}");
     }
 
-    /// Climate, rivers and life go on where they were. The same planets on the old grid show what would have come anyway. Three of them, because each has
-    /// so little land that chance alone changes its rain by a third.
+    /// Climate, rivers and life go on where they were. The same planets on the old grid show what would have come anyway. Six of them, because each has so
+    /// little land that chance alone changes its rain by a third and its temperature by 0.5 C. Smaller cells have steeper slopes, which wear down faster and
+    /// take up more CO2: sixteen planets cooled by 0.40 +- 0.14 C.
     #[test]
     fn a_planet_lives_on_after_the_grid_is_halved() {
         let what: [(&str, fn(&Stat) -> f32, f32); 6] = [
@@ -233,7 +234,7 @@ mod tests {
             ("forest, %", |k| k.forest * 100.0, 8.0),
             ("crust, % of today's", |k| k.crust_vol * 100.0, 1.0),
         ];
-        let both: Vec<[[f32; 6]; 2]> = [1, 2, 3].into_par_iter().map(|seed| {
+        let both: Vec<[[f32; 6]; 2]> = [1, 2, 3, 4, 5, 6].into_par_iter().map(|seed| {
             let mut s = old_planet(seed, 0.4);
             let mut plain = s.clone();
             plain.p.finish = false;

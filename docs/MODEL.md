@@ -264,25 +264,40 @@ above it and moist forest is not; that difference is added last.
 The seasons are one yearly wave around the mean. It comes from the tilt of the axis and the path around the Sun (`src/planet/orbit.rs`), which for now stay at their average over many ice ages: a tilt of 23.4° and a round path.
 How much light each latitude gets over the year follows the first terms of an exact series for any tilt (Nadeau & McGehee 2017 †), and is right to within 1.5 W/m² (RMS). Air and clouds send more of it back near the poles, where it comes in low, by as much as in the climate library
 [climlab](https://climlab.readthedocs.io/en/latest/api/climlab.surface.albedo.html). The wave's height and delay follow from how
-much heat the ground can store: little on land, much at sea, and little again once sea ice cuts the water off from the air. Four things shape it further, by the same rules everywhere:
+much heat the ground can store: little on land, much at sea, and little again once sea ice cuts the water off from the air. Six things shape it further, by the same rules everywhere:
 
 - **Snow follows the seasons.** It falls in the cold months, lies until warmth has melted it, and as long as it lies the ground sends light back. The melting is that of the [glaciers](#glaciers). 3 cm of water as snow hide half of the ground, since grass and stones stick out
   of a thin cover (assumed). So snow in a dark winter costs little warmth, and snow in a bright spring much. Before, it was judged by the yearly mean alone, and the north lay as white at midsummer as at midwinter.
+- **Old and dirty snow is darker.** Fresh snow sends back 82% of the light, and clean snow that has begun to melt 65%, since its grains grow (†). [Dust](#dust-on-the-snow) darkens it further. Darker snow takes in more sunlight, so it melts faster, by the same measure
+  that makes bare ice (40%) melt faster than snow.
+- **Melting snow takes up heat**, as much as it gave off when it froze: 334 kJ for every kg. In a climate like Quebec's that takes up to some 40 W/m² in spring, and warms autumn and winter a little.
 - **The ground's seasons are wider than the air's.** Sunlight warms the ground first, so in summer it is warmer than the air above it and in winter colder, by as much as the [exchange of heat with the air](#what-life-does-to-temperature) allows, and less where water evaporates. Winds carry
   this warmth some 350 km, so coasts have milder seasons than places inland. The warmth of dry ground over the year goes the same way.
 - **Melting ice stays at 0 °C**, however much light there is and however warm the air above. It takes heat from that air as any ground does. What the melting takes up in summer, freezing gives back in winter.
-- **Land stores** the heat of a column of air with its vapour, of the 2.6 m of soil that a year's warmth reaches, and of the water that freezes there.
+- **Land stores** the heat of a column of air (0.32 W yr/m² per degree) with its vapour (some 0.12), of the 2.6 m of soil that a year's warmth reaches (0.13), and of the water that freezes there (some 0.08), 0.65 in all.
 
-Five constants (mixing by storms, the depth of moving air, the stores of sea and land, and how far winds carry the ground's warmth) were **fitted** to today's Earth. For that, a test builds a rough map of the
+### Dust on the snow
+
+Winds raise dust from dry ground that no plants hold, and it settles some 600 km further on average. Which way the wind blows is left out. Two numbers are fitted: how much comes loose, so that the Earth's dust adds up to
+[5,000 million tons a year](https://acp.copernicus.org/articles/21/8127/2021/), and how far it flies, so that Greenland gets 0.017 g/m² of it (its ice holds [0.007 to 0.024](https://nbi.ku.dk/english/theses/phd-theses/marius-folden-simonsen/Marius_F._Simonsen.pdf)).
+
+- **It gathers on top.** Dust comes down with the snow, and stays at the surface when the snow around it melts. So 20 g spread through a metre of snow end up in its last few centimetres.
+- **It darkens the snow**: with a kilogram per ton, fresh snow sends back 20% less light, and old snow only 38% of what falls on it. [Really](https://cp.copernicus.org/articles/14/697/2018/) it is 15 to 25% less, and under 40%.
+- **Held against real snow:** high in the San Juan Mountains of Colorado, snow with 0.8 to 4.8 g of dust per kg at its surface was gone [24 to 49 days sooner](https://pubs.usgs.gov/publication/70157419) than clean snow would have been. Here it is 28 and 43 days. This was not fitted.
+  By the model's own winds these mountains get 21 g/m² a year; [2 to 64](https://www.usgs.gov/publications/dust-deposited-snow-cover-san-juan-mountains-colorado-2011-2016-compositional) were found.
+
+The dust carries no rock with it, see [what is left out](#sand).
+
+Four constants (mixing by storms, the depth of moving air, the store of the sea, and how far winds carry the ground's warmth) were **fitted** to today's Earth. For that, a test builds a rough map of the
 real continents and lets the model work out its climate. Temperatures of the real places come from [NASA POWER](https://power.larc.nasa.gov/) (2001–2025) and those by latitude
 from the [NCEP/NCAR reanalysis](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html) (1991–2020). All errors are root mean squares (RMS), so that places far off count for more and
 errors either way do not cancel. In a trial that made every other place 5 °C warmer and the rest 5 °C colder, the average error only went from 0.2 to 0.4 °C, while the RMS error rose from 4.2 to 6.4 °C and the test failed.
 
-| RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and storms | With snow and warm ground through the year (now) |
-|---|---|---|---|---|
-| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.1 °C | 4.3 °C |
-| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C | 2.7 °C |
-| Mean by latitude | 8.3 °C | 3.4 °C | 3.2 °C | 3.4 °C |
+| RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and storms | With snow and warm ground through the year | With snow that ages, gets dirty and melts for heat (now) |
+|---|---|---|---|---|---|
+| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.1 °C | 4.3 °C | 4.3 °C |
+| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C | 2.7 °C | 2.7 °C |
+| Mean by latitude | 8.3 °C | 3.4 °C | 3.2 °C | 3.4 °C | 3.3 °C |
 
 The planet as a whole comes out at 14.6 °C (14.2 in the reanalysis). The gain from the currents is around the North Atlantic: Western Europe rose from 3.0 to 4.8 °C (really 9.3) and the sea north of Norway from
 −15.7 to −6.7 (really 3.3). Since vapour is mixed by storms alone, less heat goes north with it, and both became about 1 °C colder again. Cold water that sinks in both hemispheres brought that degree back: London has 5.9 °C (really 10.4), Bergen 0.7 (7.4) and the North Atlantic 5.0 (8.1). Most of what is left by latitude is Antarctica, which is some 10 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
@@ -492,6 +507,7 @@ In the last ice age it covers 16–17 million km² of North America (really [18.
 
 - **Too little ice** along the southern rims, at Chicago and Berlin.
 - **Far too much in Siberia and Alaska**, where there was hardly any. Models of the whole climate make the same mistake unless they know how much [dust fell on the snow](https://hal.archives-ouvertes.fr/insu-00375509) and darkened it (Krinner et al. 2006).
+  [Dust](#dust-on-the-snow) is in this one too, but only 1 g/m² a year reaches Siberia. In the ice age far more came from dry shelves and from the gravel below glaciers, which the model does not have.
 
 ## Life
 
@@ -748,7 +764,7 @@ average, and by over 3.6 in one of ten. With 30.1% everywhere, places changed by
 **Left out**, because it changes little at this scale:
 
 - *Limestone and salt.* Limestone wears down like granite in the same index. Impacts treat whatever sediment they hit as if it held as much of both as the ground at Chicxulub.
-- *Dust.* Wind carries [about 1.1 Gt a year](https://tos.org/oceanography/assets/docs/27-1_duce.pdf), and 0.4–0.5 of it reaches the sea, a fortieth of what rivers bring.
+- *Dust* as rock on the move. Wind carries [about 1.1 Gt a year](https://tos.org/oceanography/assets/docs/27-1_duce.pdf) far, and 0.4–0.5 of it reaches the sea, a fortieth of what rivers bring. (With coarser grains that soon come down again it is 5 Gt, the figure used for [dust on snow](#dust-on-the-snow).)
 - *Volcanic ash.* The Pacific gets [0.13–0.22 Gt a year](https://oceanrep.geomar.de/id/eprint/10133/1/2009GB003761.pdf). The lava itself is counted as crust, and rivers wear it down.
 - *Cracking by heat and by salt crystals.* Cracking by frost is included. The others are part of the tuned wear of slopes.
 - *Water in mud.* Fresh mud is more than half water, which is squeezed out as the pile grows. Densities are averages over a whole pile; deltas count their fresh mud as looser.
@@ -936,37 +952,37 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 
 | | Earth | Model |
 |---|---|---|
-| Mantle temperature, °C | 1350 | 1324–1336 |
-| Heat loss, TW | 46 | 39–48 |
-| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 39–58 |
-| Continents, % of surface | 41 | 41–49 |
-| Continental crust volume | 1 | 1.02–1.13 |
-| Land, % of surface | 29 | 26–38 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 10–42 |
-| Continent under lakes, % | ~2 † | 1.7–4.2 |
-| Mean height of the ground on land, m | ~650 without the ice sheets | 490–1000 |
-| Mean ocean depth, m | 3700 | 3400–3950 |
-| Surface temperature, °C | 14 | 13.5–16.6 |
-| CO₂, ppm | 280 | 410–690 |
-| Oxygen, today's air = 1 | 1 | 1.2–1.6 |
-| Ice, % of surface | 10 | 3–10 |
-| Mean seafloor age, Myr | 64 | 39–72 |
-| Rain on land, m/yr | 0.8 | 0.73–0.86 |
-| River water to the sea, thousand km³/yr | 36–46 † | 43–50 |
-| Sediment to the sea, Gt/yr | 17.8 | 12–16 |
-| Forest, % of land | ~40 before farming † | 27–33 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 17–27 |
-| Land draining to closed lakes, % | ~18 † | 10–17 |
+| Mantle temperature, °C | 1350 | 1328–1341 |
+| Heat loss, TW | 46 | 43–47 |
+| Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 49–54 |
+| Continents, % of surface | 41 | 42–45 |
+| Continental crust volume | 1 | 1.00–1.06 |
+| Land, % of surface | 29 | 32–36 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 18–31 |
+| Continent under lakes, % | ~2 † | 1.1–3.2 |
+| Mean height of the ground on land, m | ~650 without the ice sheets | 640–820 |
+| Mean ocean depth, m | 3700 | 3570–3820 |
+| Surface temperature, °C | 14 | 12.5–14.0 |
+| CO₂, ppm | 280 | 400–510 |
+| Oxygen, today's air = 1 | 1 | 1.3–1.4 |
+| Ice, % of surface | 10 | 8–12 |
+| Mean seafloor age, Myr | 64 | 41–54 |
+| Rain on land, m/yr | 0.8 | 0.77–0.88 |
+| River water to the sea, thousand km³/yr | 36–46 † | 47–51 |
+| Sediment to the sea, Gt/yr | 17.8 | 13–17 |
+| Forest, % of land | ~40 before farming † | 28–31 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 17–22 |
+| Land draining to closed lakes, % | ~18 † | 17–21 |
 | [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.3–3.9 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 4.3–4.7 |
-| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.4–0.6 |
-| Sand in what rivers bring to the sea, % (today) | 20 | 20–25 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 3.1–4.2 |
+| [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.5–0.6 |
+| Sand in what rivers bring to the sea, % (today) | 20 | 21–25 |
 | Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 32–35 and 18–22 sand |
-| Water in plants, km³ (today) | 484 above ground | 610–970 |
-| Water in soil, thousand km³ (today) | 16.5 † | 12–20 |
+| Water in plants, km³ (today) | 484 above ground | 590–780 |
+| Water in soil, thousand km³ (today) | 16.5 † | 12–16 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 73–84% of today's crust exists (published: 60–80%).
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 72–81% of today's crust exists (published: 60–80%).
 What follows was counted before trenches could spread along coasts. Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
 but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
@@ -977,9 +993,9 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 **What does not match:**
 
-- **Trenches** are too long by a third, and plates close there at 45 mm a year instead of 55. They retreat by 7 mm a year on average where 11–15 are measured
+- **Trenches** are too long by a third to a half, and plates close there at 46 mm a year instead of 55. They retreat by 7 mm a year on average where 11–15 are measured
   (see [the plates of the last 200 million years](results.md#plates-through-time)).
-- **Deserts** are still a little too rare: 17–27% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 16% of the land instead of 20%, and the real deserts get 0.30 m where they get 0.12.
+- **Deserts** are still a little too rare: 17–22% of land gets under 0.25 m of rain a year, against 20–33% (†). On the map of the Earth it is 19% of the land instead of 20%, but the real deserts get 0.28 m where they get 0.12.
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
@@ -987,10 +1003,10 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
   cold, heavy air that lies on them in winter, which may be part of it.
 - **Rivers** carry 1.2 to 1.6 times the dissolved rock (4.6–6.4 Gt a year against 4), and a sixth too little mud.
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Continents** are flooded as much as on Earth on average, but single planets range from 10 to 42%.
-- **CO₂** is higher than before people burnt coal, 457 ppm on average against 280, and ice covers 9% of the planet instead of 10. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
+- **Continents** are flooded as much as on Earth on average, but single planets range from 18 to 31%.
+- **CO₂** is higher than before people burnt coal, 441 ppm on average against 280. Ice still covers 10% of the planet, as today. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
 - **Low land goes under when 240 km cells are halved**, 1% of the planet's surface ([open](ROADMAP.md#also-open-low-land-when-240-km-cells-are-halved)). From 120 to 60 km, as in the app, none does. Waves take a quarter less rock on 120 km cells than on 240 km.
-- **Swamps and deltas** are too small: 4.3–4.7% of land against 6–10, and 0.4–0.6 million km² against 0.85.
+- **Swamps and deltas** are too small: 3.1–4.2% of land against 6–10, and 0.5–0.6 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
 - **Plates** number 19–30, about 26 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.
 

@@ -290,16 +290,23 @@ pub(super) fn co_albedo(y: f32, t: f32, u: &Under) -> f32 {
 }
 /// Sunlight that a place keeps over the year where it averages `t` by the sea, W/m^2, and the cycle of what it keeps, in step with the northern summer and a quarter of a
 /// year behind. `cycle` is that of the ground, and `light` is worked out when first needed. The fourth number is the share of the light over open ground that falls on snow.
-pub(super) fn keeps(y: f32, t: f32, cycle: [f32; 2], u: &Under, orbit: &Orbit, light: &mut Option<[f32; orbit::YEAR]>) -> [f32; 4] {
+pub(super) fn keeps(y: f32, t: f32, cycle: [f32; 2], u: &Under, orbit: &Orbit, solar: f32, light: &mut Option<[f32; orbit::YEAR]>) -> [f32; 4] {
     let clear = clear(y, u);
     let (mean, wave) = (orbit.mean(y), orbit.cycle(y));
-    let snow = if u.land > 0.0 { orbit::snow_cover(t - 6.0 * u.high, cycle, u.falls) } else { [0.0; orbit::YEAR] };
-    let lit = if snow.iter().any(|&c| c > 0.0) { orbit::falls_on(light.get_or_insert_with(|| orbit.light(y)), &snow) } else { [0.0; 3] };
+    let [cover, bright, heat] = if u.land > 0.0 { orbit::snow_cover(t - 6.0 * u.high, cycle, u.falls, u.dust) } else { [[0.0; orbit::YEAR]; 3] };
+    let (mut lit, mut hidden, mut spent) = ([0.0; 3], 0.0, [0.0; 3]);
+    if cover.iter().any(|&c| c > 0.0) {
+        let light = light.get_or_insert_with(|| orbit.light(y));
+        (lit, hidden) = (orbit::falls_on(light, &bright), orbit::falls_on(light, &cover)[0]);
+        // Snow takes up heat where and when it melts, and gives it off as it freezes.
+        spent = orbit::falls_on(&heat, &[1.0; orbit::YEAR]).map(|x| x * u.land * (1.0 - u.sheet));
+    }
     // Ice on land and at sea stays all year. Trees stand above the snow and keep the land dark.
     let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t)) + u.land * u.sheet;
     let open = u.land * (1.0 - u.sheet) * (1.0 - VEIL * u.wood);
     let more = 0.61 - clear;
-    [mean * (1.0 - clear - more * ice) - more * open * lit[0], wave * (1.0 - clear - more * ice) - more * open * lit[1], -more * open * lit[2], lit[0] / mean]
+    let kept = 1.0 - clear - more * ice;
+    [(mean * kept - more * open * lit[0]) * solar, (wave * kept - more * open * lit[1]) * solar + spent[1], -more * open * lit[2] * solar + spent[2], hidden / mean]
 }
 /// Sine of latitude at the centre of band i.
 fn x_of(i: usize) -> f32 {
@@ -380,6 +387,7 @@ impl Sim {
         let lost = self.regrow();
         let shine = self.shine();
         self.dry_out(&shine);
+        self.air.dust = self.dust();
         let under = self.under(&shine);
         let (dt, t, sl) = (self.dt, self.t as f32, self.sea_level);
         let z = &self.z;
@@ -702,6 +710,16 @@ fn ebm(c: &mut Climate, b: &Bands, light: f32, lag: impl Fn(usize) -> f32, gain:
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Without sunlight nothing is left of the year but snow, which takes up heat in spring and gives it off in autumn and winter.
+    #[test]
+    fn melting_snow_takes_up_heat_in_spring() {
+        let under = |sheet: f32| Under { land: 1.0, falls: 0.6, sheet, ..Default::default() };
+        let of = |sheet: f32| keeps(0.85, -4.0, [17.0, 0.0], &under(sheet), &Orbit::default(), 0.0, &mut None);
+        let [mean, now, late, _] = of(0.0);
+        eprintln!("{mean:.2} W/m2 over the year, {now:.1} more in midsummer and {late:.1} in autumn");
+        assert!(mean == 0.0 && (-15.0..-1.0).contains(&now) && (2.0..15.0).contains(&late));
+        assert_eq!(of(1.0)[1..3], [0.0, 0.0], "an ice sheet has its own account");
+    }
     #[test]
     fn present_day_and_snowball_states() {
         let g = Grid::new(4);

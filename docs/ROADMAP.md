@@ -43,6 +43,7 @@ Still off, on twelve histories of 500 million years with 240 km cells:
 When the app halves its cells from 120 to 60 km, no land goes under ([what it was](results.md#low-land-when-the-cells-are-halved)). From 240 to 120 km, 1% of the planet's surface still does within 10 million years.
 
 - **What is known:** the lost ground is low, less than 300 m above the sea, while high ground gains. It is not for lack of wear: [rivers now wear land down alike on any grid](results.md#rivers-that-wear-land-down-alike-on-any-grid), and as much land is lost.
+- **The planet cools a little**, by 0.4 °C (sixteen planets with little land, from 480 to 240 km cells). Smaller cells have steeper slopes. So land wears down 45% faster after the halving, and takes up more CO₂. Not measured from 120 to 60 km.
 - **Waves take less on finer cells**, by a quarter, because they come to hard rock sooner. Which grid is right is not known. On a real coast, how much of what waves take is loose, and how far inland does it come from?
 
 Trenches are also drawn as shallow furrows now, a cell wide, since they hold only as much water as real ones. The pictures could give them their true narrow, deep axis.
@@ -94,7 +95,8 @@ They wind about as much as real ones. Still open:
   ([results](results.md#flicker-in-replay)). Find out why their ground is so rough from cell to cell, and whether it should be.
 - **Outlines that are a little too smooth.** Measured with a ruler of 120 km, simulated coasts are [a tenth shorter than real ones](MODEL.md#coasts). The maps draw a real coastline rightly, so it is the simulated land itself that lacks bays and
   headlands 100 to 500 km wide.
-- **Ice in the wrong places.** Coasts are now ragged where [ice sheets of the ice ages](MODEL.md#ice-ages) lay, but the sheets also cover the likes of Siberia and Alaska, which stayed bare. Dust from dry land, blown onto the snow, may be what is missing. The ice ages also still have rules of their own, which breaks the [first requirement](PRD.md). Seasons, snow and melting already follow one rule; next are ice that carries on from the ice there is, dust, and an ice age that is nothing but another orbit and less CO₂.
+- **Ice in the wrong places.** Coasts are now ragged where [ice sheets of the ice ages](MODEL.md#ice-ages) lay, but the sheets also cover the likes of Siberia and Alaska, which stayed bare. The ice ages also still have rules of their own, which breaks the [first requirement](PRD.md). Seasons, snow, dust on it, melting and all ice now follow one rule each. What is left is an ice age that is nothing but another orbit and less CO₂.
+  That was [tried](results.md#ice-ages-from-orbit-and-co2-tried) and does not work yet: the planet cools by 2.2 °C instead of 6, and Canada keeps 2 of its 18 million km² of ice. The trial is on the branch `ice-ages-by-orbit`. To find out first: why Canada's summers cool by only 3 to 4 °C there.
 - **Seas and ice ages.** In each ice age the sea falls by some 120 m, and rivers carry their mud across the dry shelf to its edge. The model only knows today's stand (`waves.rs`), and no tides. To find out: how much deeper shelves would be, and what it does to the area of land.
 - **Sand along the shore.** [Wegener](https://github.com/rygan-code/wegener) (MIT) builds beaches, spits, lagoons and islands of sand along the coast. They are a few km wide at most, so they would only show in the satellite view up close.
 

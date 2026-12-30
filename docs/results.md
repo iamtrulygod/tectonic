@@ -62,6 +62,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Ice ages with ice sheets, and coasts ragged where they lay ([figures](#ice-ages-with-ice-sheets)) | 242 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Snow, seasons and melting ice by one rule for all times ([figures](#seasons-by-one-rule)) | 244 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
 | One rule for all ice, from mountain glaciers to the sheets of the ice ages ([figures](#one-rule-for-all-ice)) | 245 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
+| Snow that ages, gathers dust and takes up heat as it melts ([figures](#dust-old-snow-and-the-heat-of-melting)) | 247 pass | 4.3 | 3.3 | 0.56 / 0.60 | 0.67 / 0.47 | 1.00 / 0.62 | 0.84 / 0.60 | 19 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -779,6 +780,63 @@ Antarctica's ice goes shows it (3–11% lost instead of 31–43%), so that is a 
 **What it costs:** 3 to 4% more processor time a step, on 120 and 240 km cells. Working out the ice of an ice age on 120 km cells first took an eighth of a step. Most of that went into cells far from the rim, for which nothing changes any more. They are now left alone.
 (The four histories ran just before this. The ice is the same to within 0.5%.)
 
+### Dust, old snow and the heat of melting
+
+Snow now darkens as it ages and as [dust](MODEL.md#dust-on-the-snow) gathers on it, and takes up heat when it melts. Before, it was as white on its last day as on its first, and melted for free. On the map of the Earth:
+
+| | Really | Before | After |
+|---|---|---|---|
+| Warmest month on land north of 45°, average error, °C | – | −2.4 | −1.9 |
+| Half the summer–winter difference at the 41 places, average error, °C | – | −0.3 | −0.1 |
+| Dust in a year, million tons | [5,000](https://acp.copernicus.org/articles/21/8127/2021/) | – | 4,900 |
+| Dust on Greenland, g/m² a year | 0.007–0.024 | – | 0.017 |
+| on Colorado's mountains | 2–64 | – | 21 |
+| Snow there gone sooner, with 0.8 and 4.8 g of dust per kg, days | [24, 49](https://pubs.usgs.gov/publication/70157419) | 0, 0 | 28, 43 |
+
+The other scores stay the same. **Dust alone changes little today**: without it, the summers of the far north are 0.1 °C cooler. The heat of melting does more. It narrows the seasons by 0.2 °C at first; the heat that land stores, which had been fitted without it, now follows
+from adding up its parts (0.65 instead of 0.8 W yr/m² per degree) and brings them back.
+
+**Two mistakes on the way,** both found by holding the rule against Colorado. In the first version water washed most of the dust out of the snow, and dust made no difference there at all. In the second the dirt lagged half a month behind the melting, since the year has 24 steps.
+
+**Planted faults:** eight, such as dust that vanishes with the snow it fell in, dust that flies too far, or heat of melting with the wrong sign. The tests catch all of them.
+
+**One test needed more planets.** It carries planets on with cells half as wide and without, and allows 1 °C between the two. With the dust it found 1.02 °C, and 0.97 °C before. Sixteen planets instead of three show a cooling of 0.40 ± 0.14 °C, and in the version before all of this,
+0.45 ± 0.09 °C. So dust and snow have no part in it, and the three were among the most extreme. The limit stays and the test now takes six planets. Why finer cells cool a planet at all is on the [roadmap](ROADMAP.md#also-open-low-land-when-240-km-cells-are-halved).
+
+**Four whole histories** on 240 km cells, mean of the four planets at the end. All 50 quantities are in range:
+
+| | Earth | Before | After |
+|---|---|---|---|
+| Land with less than 0.25 m of rain a year, % | 20–33 | 12 | 20 |
+| Land, % of the planet | 29 | 25 | 33 |
+| Forest, % of land | 40 | 34 | 29 |
+| Ice cover, % of the planet | 10 | 9.6 | 10.2 |
+| Temperature, °C | 14 | 13.6 | 13.3 |
+
+Most of this is likely luck, since the map of the Earth barely changes, and single planets differ by more than that.
+
+**Flicker** is no worse: 0.33 and 0.28% of the map changes for a single step only, against 0.34 and 0.43% before.
+
+**What it costs:** 2.5% more processor time a step, on 120 and 240 km cells. It was 12% until weeks without snow, and weeks too cold to melt any, were left out.
+
+### Ice ages from orbit and CO₂, tried
+
+If the first requirement holds, an ice age needs no rules of its own: the same climate, with the orbit and the CO₂ of 20,000 years ago, should grow the ice by itself. A trial on 240 km cells, with the climate of the map of the Earth, says not yet:
+
+| Tilt 22.3°, the Sun farthest in northern summer | Really | 165 ppm | 120 ppm | 100 ppm |
+|---|---|---|---|---|
+| Colder by, °C | 6 | 2.2 | 5.9 | 7.4 |
+| Ice on North America, million km² | 18.4 | 2.1 | 5.1 | 14.5 |
+| on Europe | – | 0.9 | 5.4 | 6.8 |
+| on Asia | hardly any | 0.2 | 21 | 21 |
+
+(165 ppm stands for all greenhouse gases together, less than the 190 ppm of CO₂ alone then. The trial starts with the great sheets in place, which gives them their best chance.)
+
+- **North America** cools too little in summer, 3 to 4 °C, so its great sheet melts away.
+- **Asia** freezes over instead, once the planet is cold enough. At 120 ppm and with 30 g/m² of dust a year laid on Siberia by hand it still does. With 100 g it does not, but then North America's ice goes too. (Both with the first, weaker version of the dust.) The model's own winds bring 0 to 2 g.
+
+So the ice ages keep their hand-set cooling for now. The trial is on the branch `ice-ages-by-orbit`.
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -894,6 +952,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Pass: all 50 quantities in range. Trenches 103.9 thousand km, erosion 51.4 m per million years, 16.8 Gt of mud a year, shores that never lay under ice 1.30 times as long with a ruler of 120 km as with one of 960 km |
 | Seasons by one rule | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#seasons-by-one-rule) |
 | One rule for all ice | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#one-rule-for-all-ice) |
+| Snow that ages, gathers dust and takes up heat as it melts | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#dust-old-snow-and-the-heat-of-melting) |
+| | Whole history on 120 km cells ends near the Earth | Not run yet |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

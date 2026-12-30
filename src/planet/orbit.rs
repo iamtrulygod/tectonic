@@ -2,7 +2,8 @@
 //!
 //! The tilt of the axis makes the seasons, and a path that is not quite round makes them stronger in one half of the planet and weaker in the other. Snow falls in
 //! the cold months, lies until warmth has melted it, and as long as it lies the ground sends light back. All this holds for any orbit, climate and age.
-use super::glaciers::{snow_share, MELT_SNOW};
+use super::glaciers::{brightness, melts, snow_share, FRESH};
+use super::lerp;
 use std::sync::LazyLock;
 
 /// Moments of the year that are looked at.
@@ -66,15 +67,20 @@ fn moment(k: usize) -> f32 {
 /// Its sine and cosine.
 static TURN: LazyLock<[(f32, f32); YEAR]> = LazyLock::new(|| std::array::from_fn(|k| moment(k).sin_cos()));
 
-/// Share of the ground that snow hides through the year, where `falls` m of rain and snow fall evenly in a year with mean `temp` and a cycle of `now` in step with the
+/// Snow that a look at the ground from above sees, m of water, and snow that has to melt there until it looks old.
+const SKIN: f32 = 0.03;
+const AGES: f32 = 0.01;
+/// Heat that melts a metre of water's worth of snow in a year, W/m^2 (334 kJ/kg). Freezing gives it back.
+const FREEZES: f32 = 10.6;
+/// Light that bare ground sends back.
+const BARE: f32 = 0.2;
+
+/// Share of the ground that snow hides through the year, and how much more light it sends back than bare ground, against fresh snow that hides everything, where `falls` m of rain and snow fall evenly in a year with mean `temp` and a cycle of `now` in step with the
 /// northern summer and `late` a quarter of a year behind, C.
-pub(super) fn snow_cover(temp: f32, [now, late]: [f32; 2], falls: f32) -> [f32; YEAR] {
+pub(super) fn snow_cover(temp: f32, [now, late]: [f32; 2], falls: f32, dust: f32) -> [[f32; YEAR]; 3] {
     let swing = now.hypot(late);
     if falls <= 0.0 || temp - swing > 12.0 {
-        return [0.0; YEAR];
-    }
-    if temp + swing < -20.0 {
-        return [1.0; YEAR];
+        return [[0.0; YEAR]; 3];
     }
     // What falls and what could melt between two moments, m of water.
     let part = 1.0 / YEAR as f32;
@@ -83,21 +89,54 @@ pub(super) fn snow_cover(temp: f32, [now, late]: [f32; 2], falls: f32) -> [f32; 
         let t = temp + now * cos + late * sin;
         // Days scatter around the season, as in glaciers.rs.
         let x = t / 2.88;
-        (falls * part * snow_share(t), 365.0 * part * MELT_SNOW * 2.88 * if x > 6.0 { x } else if x < -6.0 { 0.0 } else { x.exp().ln_1p() })
+        (falls * part * snow_share(t), 365.0 * part * 2.88 * if x > 6.0 { x } else if x < -6.0 { 0.0 } else { x.exp().ln_1p() })
     });
-    // Start in the warmest month. What still lies there after a year stays for good.
+    // Start in the warmest month, and look at the second year.
     let warmest = (late.atan2(now).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * YEAR as f32) as usize % YEAR;
-    let (mut lies, mut cover) = (0f32, [0f32; YEAR]);
+    let (mut lies, mut cover, mut light, mut heat) = (0f32, [0f32; YEAR], [0f32; YEAR], [0f32; YEAR]);
+    // Dust in what falls, g per ton, and at the surface.
+    let in_snow = dust / falls.max(0.01);
+    let (mut dirt, mut fresh, mut lasts) = (in_snow, 1f32, true);
     for k in warmest..warmest + 2 * YEAR {
         let (snow, melt) = steps[k % YEAR];
-        lies = (lies + snow - melt).max(0.0);
+        // Bare ground, or as good as.
+        if lies + snow < 1e-6 {
+            (lies, cover[k % YEAR], heat[k % YEAR]) = (0.0, 0.0, 0.0);
+            if k + 1 == warmest + YEAR {
+                lasts = false;
+                break;
+            }
+            lasts &= k < warmest + YEAR;
+            continue;
+        }
+        let old = (-snow / SKIN).exp();
+        (dirt, fresh) = (lerp(in_snow, dirt, old), 1.0 - (1.0 - fresh) * old);
+        // Look ahead to the middle of the step, since snow darkens fast while it melts.
+        let goes = |fresh: f32, dirt: f32| (melt * melts(brightness(fresh, dirt))).min(lies + snow);
+        let half = 0.5 * goes(fresh, dirt);
+        let gone = if melt > 0.0 { goes(fresh * (-half / AGES).exp(), dirt + in_snow * half / SKIN) } else { 0.0 };
+        lies = (lies + snow) - gone;
+        // What was in the melted snow stays on top. Water hardly washes it away (Skiles & Painter 2017).
+        if gone > 0.0 {
+            dirt += in_snow * gone / SKIN;
+            fresh *= (-gone / AGES).exp();
+        }
         cover[k % YEAR] = lies / (lies + HIDES);
+        light[k % YEAR] = (brightness(fresh, dirt) - BARE) / (FRESH - BARE);
+        heat[k % YEAR] = FREEZES * (snow - gone) / part;
         // Where none is left the next year is like the last.
         if k + 1 == warmest + YEAR && lies <= 0.0 {
+            lasts = false;
             break;
         }
+        lasts &= k < warmest + YEAR || lies > 0.0;
     }
-    cover
+    // What outlasts a summer has piled up for many years.
+    if lasts {
+        cover = [1.0; YEAR];
+    }
+    light.iter_mut().zip(&cover).for_each(|(l, c)| *l *= c);
+    [cover, light, heat]
 }
 /// Sunlight that falls on what is hidden for a share `cover` of the time: its yearly mean, and its cycle in step with the northern summer and a quarter of a year behind.
 pub(super) fn falls_on(light: &[f32; YEAR], cover: &[f32; YEAR]) -> [f32; 3] {
@@ -113,7 +152,7 @@ pub(super) fn falls_on(light: &[f32; YEAR], cover: &[f32; YEAR]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::planet::glaciers::degree_days;
+    use crate::planet::glaciers::{balance, degree_days};
     const ORBITS: [Orbit; 4] = [Orbit { tilt: 23.44, near: 0.0 }, Orbit { tilt: 22.2, near: -0.045 }, Orbit { tilt: 24.4, near: 0.045 }, Orbit { tilt: 23.44, near: -0.016 }];
 
     /// The light of the year moment by moment and the two short formulas for its mean and its cycle must say the same.
@@ -142,7 +181,7 @@ mod tests {
     #[test]
     fn snow_lies_until_warmth_has_melted_it() {
         // Half a centimetre of water makes some 2 cm of snow, enough to count as a day with snow.
-        let months = |temp: f32, swing: f32, falls: f32| snow_cover(temp, [swing, 0.3 * swing], falls).iter().filter(|&&c| c > 0.005 / (0.005 + HIDES)).count() as f32 / 2.0;
+        let months = |temp: f32, swing: f32, falls: f32| snow_cover(temp, [swing, 0.3 * swing], falls, 0.0)[0].iter().filter(|&&c| c > 0.005 / (0.005 + HIDES)).count() as f32 / 2.0;
         let (siberia, quebec, moscow) = (months(-9.0, 27.0, 0.3), months(-4.0, 17.0, 0.9), months(4.0, 14.0, 0.7));
         eprintln!("snow lies for {siberia:.1} months in Siberia, {quebec:.1} in Quebec and {moscow:.1} in Moscow");
         assert!((5.5..8.5).contains(&siberia) && (5.5..8.5).contains(&quebec) && (3.0..6.0).contains(&moscow));
@@ -151,14 +190,36 @@ mod tests {
             assert!(months(temp, swing, 1.2) > months(temp, swing, 0.3) + 0.3, "more snow at {temp} C lies no longer");
         }
         // It outlasts the summer just where glaciers find that more falls in a year than melts.
-        for (temp, swing) in [(-9.0, 14.0), (-14.0, 17.0), (-4.0, 10.0)] {
-            let melts = MELT_SNOW * degree_days(temp, swing);
+        for (temp, swing, dirt) in [(-9.0, 14.0, 0.0), (-14.0, 17.0, 0.0), (-4.0, 10.0, 0.0), (-9.0, 14.0, 30.0), (-14.0, 17.0, 300.0), (-4.0, 10.0, 300.0)] {
+            // Dust, g per ton of snow, makes more of it melt.
+            let days = degree_days(temp, swing);
+            let melts = (1..1000).map(|k| 0.01 * k as f32).find(|&falls| balance(falls, days, dirt) > 0.0).unwrap();
             let share = TURN.iter().map(|(_, cos)| snow_share(temp + swing * cos)).sum::<f32>() / YEAR as f32;
-            let least = |falls: f32| snow_cover(temp, [swing, 0.0], falls / share).iter().fold(1f32, |a, &b| a.min(b));
+            let least = |falls: f32| snow_cover(temp, [swing, 0.0], falls / share, dirt * falls / share)[0].iter().fold(1f32, |a, &b| a.min(b));
+            let first = (50..200).map(|k| 0.01 * k as f32).find(|k| least(k * melts) > 0.0).unwrap_or(f32::NAN);
+            eprintln!("{melts:.2} m of snow with {dirt} g of dust per ton can melt in a year of {temp} +- {swing} C, by the seasons {:.2}", first * melts);
             assert!(least(0.8 * melts) == 0.0 && least(1.25 * melts) > 0.0, "{melts:.2} m of snow can melt in a year of {temp} +- {swing} C");
         }
+        // High in the San Juan Mountains of Colorado the top 3 cm of the last snow held 0.83 to 4.8 g of dust per kg. That made it go 24 to 49 days sooner (Skiles et al. 2015).
+        // Here so much rain and snow falls that some 0.9 m of water lie there as snow, and the mean of 21 places smooths out the steps of the year.
+        let days = |on_snow: f32| (0..21).map(|k| {
+            let temp = -2.0 + 0.1 * k as f32;
+            let share = TURN.iter().map(|(_, cos)| snow_share(temp + 10.0 * cos)).sum::<f32>() / YEAR as f32;
+            365.0 / YEAR as f32 / 21.0 * snow_cover(temp, [10.0, 0.0], 2.2, on_snow / share)[0].iter().filter(|&&c| c > 0.0).count() as f32
+        }).sum::<f32>();
+        let sooner = [25.0, 144.0].map(|x| days(0.0) - days(x));
+        eprintln!("snow lies {:.0} days in Colorado if it is clean, {:.0} less with 0.8 g of dust per kg at the end and {:.0} with 4.8", days(0.0), sooner[0], sooner[1]);
+        assert!((12.0..36.0).contains(&sooner[0]) && (25.0..60.0).contains(&sooner[1]), "dust makes snow go {sooner:.0?} days sooner");
+        // What melts takes up as much heat as it gave off when it froze: 334 kJ/kg, so 0.5 m of water take 5.3 W/m^2 over a year, and far more in the few weeks of spring.
+        let heat = snow_cover(-4.0, [17.0, 0.0], 0.6, 0.0)[2];
+        let (gives, takes) = (heat.iter().map(|x| x.max(0.0)).sum::<f32>() / YEAR as f32, heat.iter().map(|x| x.min(0.0)).sum::<f32>() / YEAR as f32);
+        let most = heat.iter().copied().fold(0.0, f32::min);
+        eprintln!("snow gives off {gives:.2} W/m2 over the year as it freezes and takes up {takes:.2} as it melts, {most:.0} at most");
+        assert!((gives + takes).abs() < 0.02 && (2.0..6.4).contains(&gives) && (-80.0..-15.0).contains(&most));
+        // Snow that lasts has piled up and hides everything, even where little falls.
+        assert_eq!(snow_cover(-40.0, [15.0, 0.0], 0.1, 0.0)[0], [1.0; YEAR]);
         // South of the equator the same comes half a year later.
-        let (north, south) = (snow_cover(-4.0, [17.0, 5.0], 0.5), snow_cover(-4.0, [-17.0, -5.0], 0.5));
+        let (north, south) = (snow_cover(-4.0, [17.0, 5.0], 0.5, 1.0)[1], snow_cover(-4.0, [-17.0, -5.0], 0.5, 1.0)[1]);
         assert!((0..YEAR).all(|k| (north[k] - south[(k + YEAR / 2) % YEAR]).abs() < 1e-3));
     }
 }

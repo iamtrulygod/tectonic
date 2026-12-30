@@ -18,7 +18,7 @@ use super::winds::{self, Belts};
 use super::*;
 
 /// Dry warmth that storms mix, W/m^2 per degree over the planet's radius squared, for every 10^6 m^2/s by which they mix the air (water.rs).
-/// This, `LAYER`, `SEA` and `LAND` were fitted to today's Earth: the yearly means and swings of 41 places and the means by latitude (earth.rs).
+/// This, `LAYER` and `SEA` were fitted to today's Earth: the yearly means and swings of 41 places and the means by latitude (earth.rs).
 const MIX: f32 = 0.08;
 /// Mixing of dry warmth where no storms blow, m^2/s: air that rises in the tropics and sinks beyond carries warmth outwards at height. It
 /// carries no vapour that way, which hangs low and flows back with the trade winds, so vapour is mixed by storms alone. Were it mixed
@@ -26,10 +26,11 @@ const MIX: f32 = 0.08;
 const TURNS: f32 = 1.0e6;
 /// Warmth of the layer of air that the prevailing winds move, W yr/m^2 per degree: 2.5 km deep.
 const LAYER: f32 = 0.08;
-/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea, or a column of air with its vapour, the 2.6 m of soil that the warmth of a year reaches and the water that freezes there (fitted, see earth.rs). Under sea ice a metre melts
-/// and freezes again each year, which holds back as much warmth again (roughly).
+/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea (fitted, see earth.rs), or on land a column of air (0.32) with its vapour (0.12), the 2.6 m of
+/// soil that the warmth of a year reaches (0.13) and the water that freezes there (0.08). Under sea ice a metre melts and freezes again each year, which holds back
+/// as much warmth again (roughly).
 const SEA: f32 = 7.2;
-const LAND: f32 = 0.8;
+const LAND: f32 = 0.65;
 const ICE: f32 = 0.8;
 /// How much warmer than the air the ground gets for every W/m^2 of sunlight that it keeps and does not spend on evaporation, C.
 pub(super) const SKIN: f32 = 1.0 / super::shine::SPREAD;
@@ -93,10 +94,12 @@ pub struct Warmth {
     /// Mixing by storms, m^2/s, which follows the contrasts it wears down with a lag.
     pub(super) storms: Vec<f32>,
     pub(super) sea: Currents,
+    /// Dust that settles in a year, g/m^2.
+    pub(super) dust: Vec<f32>,
     /// Sunlight kept, heat from inside and heat radiated to space by the whole planet, W/m^2.
     pub books: [f32; 3],
 }
-crate::fields!(Warmth { mean, cycle, snow, ground, melts, storms, sea, books });
+crate::fields!(Warmth { mean, cycle, snow, ground, melts, storms, sea, dust, books });
 /// What lies under the air in each cell of the coarse grid.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Under {
@@ -116,6 +119,8 @@ pub(super) struct Under {
     pub high: f32,
     /// How much warmer than the air above it all the land here would get for every W/m^2 of light that it keeps, C.
     pub skin: f32,
+    /// Dust that settles in a year, g/m^2.
+    pub dust: f32,
 }
 
 /// How strongly each cell is tied to its neighbours.
@@ -360,7 +365,7 @@ pub(super) fn storms(g: &Grid, warm: &[f32], spin: f32) -> Vec<f32> {
 
 impl Warmth {
     pub fn new(g: &Grid) -> Warmth {
-        Warmth { mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: g.pos.iter().map(|p| [20.0 * p.y, 5.0 * p.y]).collect(), snow: vec![0.0; g.n], ground: vec![[0.0; 2]; g.n], melts: vec![0.0; g.n], ..Default::default() }
+        Warmth { dust: vec![0.0; g.n], mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: g.pos.iter().map(|p| [20.0 * p.y, 5.0 * p.y]).collect(), snow: vec![0.0; g.n], ground: vec![[0.0; 2]; g.n], melts: vec![0.0; g.n], ..Default::default() }
     }
     /// Move towards balance in `rounds` rounds. The sun gives `solar` times today's light, `forcing` W/m^2 are held back beyond today's
     /// and `inner` come from below.
@@ -375,7 +380,7 @@ impl Warmth {
         let (mut light, mut known) = (vec![None; g.n], vec![(f32::MAX, [0f32; 4]); g.n]);
         let mut sun = |i: usize, t: f32| {
             if (known[i].0 - t).abs() > 0.01 {
-                known[i] = (t, keeps(g.pos[i].y, t, [turned[i][0], -turned[i][1]], &under[i], &orbit, &mut light[i]).map(|x| x * solar));
+                known[i] = (t, keeps(g.pos[i].y, t, [turned[i][0], -turned[i][1]], &under[i], &orbit, solar, &mut light[i]));
             }
             known[i].1
         };
@@ -428,7 +433,7 @@ impl Warmth {
             let (_, more) = radiates(t + KELVIN, forcing + u.kept);
             own.push(Complex((more + self.melts[i]) as f64, (YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))) as f64));
             let [_, now, late, snow] = sun(i, t);
-            self.snow[i] = snow / solar.max(1e-6);
+            self.snow[i] = snow;
             // Time runs as e^(it), so what comes late counts as negative.
             rhs.push(Complex(now as f64, -late as f64));
         }
@@ -439,8 +444,8 @@ impl Warmth {
                 return [0.0; 2];
             }
             let y = g.pos[i].y;
-            let keeps = keeps(y, self.mean[i], [turned[i][0], -turned[i][1]], &Under { land: 1.0, ..*u }, &orbit, &mut None);
-            [(keeps[1] - SOAK * orbit.cycle(y)) * solar, -keeps[2] * solar].map(|x| x * u.land * u.skin)
+            let keeps = keeps(y, self.mean[i], [turned[i][0], -turned[i][1]], &Under { land: 1.0, ..*u }, &orbit, solar, &mut None);
+            [keeps[1] - SOAK * orbit.cycle(y) * solar, -keeps[2]].map(|x| x * u.land * u.skin)
         }).collect();
         let [now, late] = [0, 1].map(|k| even_out(g, &lit.iter().map(|x| x[k]).collect::<Vec<_>>()));
         self.ground = now.into_iter().zip(late).map(|(a, b)| [a, b]).collect();
@@ -526,7 +531,7 @@ mod tests {
         g.pos.iter().map(|&p| {
             let x = |k: u32| (0.5 + 1.2 * fbm(p * 1.7, k, 4)).clamp(0.0, 1.0);
             let land = x(3);
-            Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), falls: x(9), high: 3.0 * (x(8) - 0.5).max(0.0), skin: 0.05, vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
+            Under { dust: 0.0, land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), falls: x(9), high: 3.0 * (x(8) - 0.5).max(0.0), skin: 0.05, vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
         }).collect()
     }
     /// Storms feed on the contrast between warm and cold belts, not on that of a single island or bay.
