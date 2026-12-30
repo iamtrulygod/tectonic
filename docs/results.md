@@ -769,6 +769,9 @@ Four whole histories on 240 km cells, mean of the four planets at the end. All 5
 | Grass instead of forest, °C | −1.0 | −1.7 | −1.0 |
 | Land with less than 0.25 m of rain a year, % | 20–33 | 19 | 12 |
 | Land, % of the planet | 29 | 31 | 25 |
+| Continents under the sea, % (limit of the test then: 45) | 31 | 33 | 45 |
+
+So much flooded land should have been looked into at once. [It was luck, too](#how-much-of-the-continents-is-flooded-by-luck).
 
 **Two bugs** came with it: [rivers with a hair less than no water](interesting-bugs.md#a-hair-less-than-no-water), which crashed two of the four planets, and [ice that never made up its mind](interesting-bugs.md#ice-that-never-made-up-its-mind), which cost a quarter of the time of a step.
 
@@ -818,6 +821,38 @@ Most of this is likely luck, since the map of the Earth barely changes, and sing
 **Flicker** is no worse: 0.33 and 0.28% of the map changes for a single step only, against 0.34 and 0.43% before.
 
 **What it costs:** 2.5% more processor time a step, on 120 and 240 km cells. It was 12% until weeks without snow, and weeks too cold to melt any, were left out.
+
+### How much of the continents is flooded, by luck
+
+The first whole history on 120 km cells with the new snow, ice and dust ended with 55% of its continents under the sea, and failed (limit 45%). So the same four planets were run with the published version, too. Means over the last 250 million years, ± standard error:
+
+| Four planets on 120 km cells | Earth | Published version | Snow, seasons, ice and dust by one rule |
+|---|---|---|---|
+| Continents under the sea, % (single planets) | 31 | 35 ± 5 (33, 25, 34, 47) | 34 ± 9 (54, 40, 30, 12) |
+| Land, % of the planet | 29 | 29 ± 2 | 29 ± 3 |
+| Continents, % of the planet | 41 | 44 ± 1 | 42 ± 2 |
+| Depth of the oceans, m | 3700 | 3540 ± 80 | 3520 ± 130 |
+| Temperature, °C | 14 | 12.6 ± 0.8 | 14.2 ± 0.3 |
+| Ice cover, % of the planet | 10 | 10.1 ± 1.0 | 7.8 ± 0.5 |
+| Forest, % of land | ~40 before farming † | 31 ± 1 | 35 ± 2 |
+
+Both flood alike, and one planet of the published version misses the limit as well. The new version may be warmer, with less ice and more forest, as darker snow would make it, but the differences are only twice their errors.
+
+All whole histories of these versions together, four planets each:
+
+| Continents under the sea, % | Mean | Single planets |
+|---|---|---|
+| Published version, 240 km cells | 32 | 45, 10, 21, 52 |
+| Seasons by one rule, 240 km | 33 | 38, 35, 27, 31 |
+| One rule for all ice, 240 km | 45 | 48, 61, 41, 29 |
+| Dust, old snow and the heat of melting, 240 km | 25 | 18, 31, 20, 29 |
+| Published version, 120 km | 35 | 33, 25, 34, 47 |
+| Dust, old snow and the heat of melting, 120 km | 34 | 54, 40, 30, 12 |
+
+The 24 planets have 34% on average, with a standard deviation of 13. The means of the six rows differ by just as much as the luck of single planets makes them (their variance is 0.98 times what luck alone gives). So neither the versions nor the grids differ in this, as far as 24 planets can tell.
+
+**The limit was wrong:** five of the 24 planets have more than 45%, so a test with a single planet fails one sound version in five. As for the [trenches](#rivers-that-wear-land-down-alike-on-any-grid), the limits now follow the scatter, two standard errors to either side: 8 to 60% for one planet, and 21 to 47% for the mean of four, where 8 to 45% was allowed before.
+A grid that loses a third of its continents, which the test on 120 km cells was made to find, still fails by the area of the continents.
 
 ### Ice ages without rules of their own, tried
 
@@ -959,7 +994,7 @@ Run by hand, because each takes from a minute to hours.
 | Seasons by one rule | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#seasons-by-one-rule) |
 | One rule for all ice | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#one-rule-for-all-ice) |
 | Snow that ages, gathers dust and takes up heat as it melts | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#dust-old-snow-and-the-heat-of-melting) |
-| | Whole history on 120 km cells ends near the Earth | Not run yet |
+| | Whole history on 120 km cells ends near the Earth | Failed first: 55% of the continents under the sea (limit 45%), the other 49 quantities in range. The version before floods as much, and [the limit was wrong](#how-much-of-the-continents-is-flooded-by-luck). It is now 60% for one planet, and with it all 50 are in range. Trenches 77.7 thousand km, erosion 57 m per million years |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

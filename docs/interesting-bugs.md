@@ -872,6 +872,8 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Again:** the test of a whole history failed on one planet whose trenches were longer than in any of twelve other histories. It now takes the mean of four planets, by the same limits.
 - **Yet again:** on finer cells that test has time for one planet only, but kept the limits of four. One sound planet in four fails it. The limit had also been set from shorter histories, whose trenches are a tenth shorter. It now follows the spread between twelve whole histories,
   and is wider for one planet than for four.
+- **Once more:** the same test, the same single planet, and another limit that was too narrow for one: 55% of its continents lay under the sea, where 45% was allowed. It had just been through three changes to snow and ice, so a fault seemed likely. The same four planets
+  with the version before those changes were flooded as much, and one of them would have failed, too. Of 24 planets five did. That limit, too, follows the spread now.
 - **And again:** a planet whose Sun goes out had to be colder at every reading. On one computer of three it warmed by 0.01 °C between two, because such a planet lives on the heat from its inside, and that heat now and then rises a little. Two of 24 planets did the same here.
   The test now follows the heat instead: what is inside, less what radioactivity makes and impacts bring, may only fall, and by exactly as much as goes into space. No chance can upset an account. It notices a planted fault at the first step instead of after 250.
 - **Lessons:** an account that has to balance makes a better test than a reading that should go down. And the real value belongs in the middle of the limits of a test, not at their edge.

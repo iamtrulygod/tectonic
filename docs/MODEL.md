@@ -693,7 +693,7 @@ On the map of the Earth, with its simulated winds, nine shallow seas come out as
 makes water evaporate. The Bohai is shallower than its waves would keep it, because the Yellow River fills it. That is in the model, too: where a river brings much more mud than the waves carry off, 50 Mt a year for every 50,000 km² of an ocean's shelf (assumed) and
 less in a small sea, it builds land. Mud counts where it ends up after drifting along the shelf, not only at the river's mouth. Shells need as much water above them as mud does, so the model has no reefs that grow up to the surface. Left out, too: tides, and the falls of the sea in ice ages, when rivers cut into the dry shelf.
 
-Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 31% of the Earth's continents that lie under the sea (30% on four planets, 10 to 42 on single ones). No grid shows all of the shore, because bays have bays of their own. A coast gets
+Waves also cut back coasts that rivers do not feed; their strength is **tuned** to the 31% of the Earth's continents that lie under the sea (34% on 24 planets, 10 to 61 on single ones). No grid shows all of the shore, because bays have bays of their own. A coast gets
 longer by the power D − 1 of how much finer one looks, with D from 1.02 for South Africa to 1.25 for the west of Britain
 ([Mandelbrot 1967](https://gsp.humboldt.edu/olm_2021/Courses/GSP_510/Articles/Mandelbrot1967.pdf)). So every grid looks at the open sea from the same 240 km away, and the shore hidden below that is added
 with D = 1.25, down to bends of 100 m (assumed: about the length of an ocean wave). That makes 7 km of real shore for every km found. If the rock face is 50 m high (assumed), loose ground
@@ -1003,7 +1003,7 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
   cold, heavy air that lies on them in winter, which may be part of it.
 - **Rivers** carry 1.2 to 1.6 times the dissolved rock (4.6–6.4 Gt a year against 4), and a sixth too little mud.
 - **No snowball** came in these four histories. Earth had two or three (†).
-- **Continents** are flooded as much as on Earth on average, but single planets range from 18 to 31%.
+- **Continents** are flooded about as much as on Earth on average, 34% on 24 planets against 31, but single planets range [from 10 to 61%](results.md#how-much-of-the-continents-is-flooded-by-luck).
 - **CO₂** is higher than before people burnt coal, 441 ppm on average against 280. Ice still covers 10% of the planet, as today. Over the same 250 million years the Earth had more CO₂ than 280 ppm most of the time, too (†).
 - **Low land goes under when 240 km cells are halved**, 1% of the planet's surface ([open](ROADMAP.md#also-open-low-land-when-240-km-cells-are-halved)). From 120 to 60 km, as in the app, none does. Waves take a quarter less rock on 120 km cells than on 240 km.
 - **Swamps and deltas** are too small: 3.1–4.2% of land against 6–10, and 0.5–0.6 million km² against 0.85.
