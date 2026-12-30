@@ -819,21 +819,27 @@ Most of this is likely luck, since the map of the Earth barely changes, and sing
 
 **What it costs:** 2.5% more processor time a step, on 120 and 240 km cells. It was 12% until weeks without snow, and weeks too cold to melt any, were left out.
 
-### Ice ages from orbit and CO₂, tried
+### Ice ages without rules of their own, tried
 
 If the first requirement holds, an ice age needs no rules of its own: the same climate, with the orbit and the CO₂ of 20,000 years ago, should grow the ice by itself. A trial on 240 km cells, with the climate of the map of the Earth, says not yet:
 
 | Tilt 22.3°, the Sun farthest in northern summer | Really | 165 ppm | 120 ppm | 100 ppm |
 |---|---|---|---|---|
-| Colder by, °C | 6 | 2.2 | 5.9 | 7.4 |
-| Ice on North America, million km² | 18.4 | 2.1 | 5.1 | 14.5 |
-| on Europe | – | 0.9 | 5.4 | 6.8 |
-| on Asia | hardly any | 0.2 | 21 | 21 |
+| **Measured climate of today plus the model's change:** colder by, °C | 6 | 2.1 | 6.2 | 7.5 |
+| Ice on North America, million km² | 18.4 | 1.9 | 6.4 | 14.1 |
+| on Europe | – | 0.8 | 5.8 | 6.2 |
+| on Asia | hardly any | 0.1 | 21 | 21 |
+| **The model's own climate:** colder by, °C | 6 | 2.5 | 6.4 | 7.5 |
+| Ice on North America, million km² | 18.4 | 9.6 | 15.8 | 17.5 |
+| on Europe | – | 0.4 | 12.0 | 12.5 |
+| on Asia | hardly any | 3.6 | 20 | 20 |
 
-(165 ppm stands for all greenhouse gases together, less than the 190 ppm of CO₂ alone then. The trial starts with the great sheets in place, which gives them their best chance.)
+(165 ppm stands for all greenhouse gases together, less than the 190 ppm of CO₂ alone then. The trial starts with the great sheets in place and goes ten rounds. At 165 ppm the ice still shrinks at the end, and by the measured climate it ends the same without the sheets at the start.)
 
-- **North America** cools too little in summer, 3 to 4 °C, so its great sheet melts away.
-- **Asia** freezes over instead, once the planet is cold enough. At 120 ppm and with 30 g/m² of dust a year laid on Siberia by hand it still does. With 100 g it does not, but then North America's ice goes too. (Both with the first, weaker version of the dust.) The model's own winds bring 0 to 2 g.
+- **Too little cooling:** with the greenhouse gases as they were, the planet cools by a third of what it should, and the sheets melt away.
+- **Asia freezes over** once the planet is cold enough, by either climate. At 120 ppm and with 30 g/m² of dust a year laid on Siberia by hand it still does. With 100 g it does not, but then North America's ice goes too. (Both by the measured climate, and with the first, weaker version of the dust.)
+  The model's own winds bring less than 1 g.
+- **Today's climate matters:** the model's own summers in Canada are 2 °C cooler than real ones, so ice lasts there more easily than it should.
 
 So the ice ages keep their hand-set cooling for now. The trial is on the branch `ice-ages-by-orbit`.
 

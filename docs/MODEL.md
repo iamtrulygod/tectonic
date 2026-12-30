@@ -492,7 +492,7 @@ as in Canada and Norway. So if the planet has ice at all, the ice at its greates
 - **The weather** is today's, but colder: by 3 °C at the equator and 7 °C at the poles, less than the [6 °C](https://www.nature.com/articles/s41586-020-2617-x) that the last ice age was colder on average, because the sheets add their own share.
   Summers are cooler by a fifth of the seasons, as when the orbit brings an ice age on (assumed). The sea lies 120 m lower.
 - **A sheet cools itself**, since it is white. Today's climate knows that about today's ice. For the ice ages, how much whiteness cools was found by laying sheets on the map of the Earth in the
-  [balance of heat](#climate): 0.5 °C for one of 1.3 million km², 1.2 °C for 3.2 and 4.3 °C for 12.4. The colder air also brings less snow.
+  [balance of heat](#heat-at-the-surface): 0.5 °C for one of 1.3 million km², 1.2 °C for 3.2 and 4.3 °C for 12.4. The colder air also brings less snow.
 - **Shelves.** The ice moves out onto the sea floor until the water is too deep for it to stand on.
 - **It wears the land down.** Ice is at its greatest for 30% of the time, a share chosen so that the sheet of North America takes 29 m per million years. Really it was about
   [27](https://link.springer.com/10.1038/s41467-022-35072-0) in its south, or at least [120 m in all](https://pubs.usgs.gov/publication/70013007), some 46 m per million years.
