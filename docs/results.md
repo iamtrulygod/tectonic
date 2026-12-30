@@ -791,12 +791,15 @@ Snow now darkens as it ages and as [dust](MODEL.md#dust-on-the-snow) gathers on 
 |---|---|---|---|
 | Warmest month on land north of 45°, average error, °C | – | −2.4 | −1.9 |
 | Half the summer–winter difference at the 41 places, average error, °C | – | −0.3 | −0.1 |
+| Grass instead of all forest: the planet, °C | −1.0 | −1.0 | −0.8 |
+| beyond 50° north and south, °C | up to −3 to −4 | −3.1 | −2.5 |
+| Land in the right one of 13 climate zones, % | 100 | 49 | 48 |
 | Dust in a year, million tons | [5,000](https://acp.copernicus.org/articles/21/8127/2021/) | – | 4,900 |
 | Dust on Greenland, g/m² a year | 0.007–0.024 | – | 0.017 |
 | on Colorado's mountains | 2–64 | – | 21 |
 | Snow there gone sooner, with 0.8 and 4.8 g of dust per kg, days | [24, 49](https://pubs.usgs.gov/publication/70157419) | 0, 0 | 28, 43 |
 
-The other scores stay the same. **Dust alone changes little today**: without it, the summers of the far north are 0.1 °C cooler. The heat of melting does more. It narrows the seasons by 0.2 °C at first; the heat that land stores, which had been fitted without it, now follows
+The errors of temperature and rain stay the same. **Dust alone changes little today**: without it, the summers of the far north are 0.1 °C cooler. The heat of melting does more. It narrows the seasons by 0.2 °C at first; the heat that land stores, which had been fitted without it, now follows
 from adding up its parts (0.65 instead of 0.8 W yr/m² per degree) and brings them back.
 
 **Two mistakes on the way,** both found by holding the rule against Colorado. In the first version water washed most of the dust out of the snow, and dust made no difference there at all. In the second the dirt lagged half a month behind the melting, since the year has 24 steps.
@@ -842,16 +845,17 @@ All whole histories of these versions together, four planets each:
 
 | Continents under the sea, % | Mean | Single planets |
 |---|---|---|
-| Published version, 240 km cells | 32 | 45, 10, 21, 52 |
+| Rivers held against real ones (before the ice ages had sheets), 240 km cells | 32 | 45, 10, 21, 52 |
+| Ice ages with ice sheets (the published version), 240 km | 31 | 31, 36, 33, 25 |
 | Seasons by one rule, 240 km | 33 | 38, 35, 27, 31 |
 | One rule for all ice, 240 km | 45 | 48, 61, 41, 29 |
 | Dust, old snow and the heat of melting, 240 km | 25 | 18, 31, 20, 29 |
 | Published version, 120 km | 35 | 33, 25, 34, 47 |
 | Dust, old snow and the heat of melting, 120 km | 34 | 54, 40, 30, 12 |
 
-The 24 planets have 34% on average, with a standard deviation of 13. The means of the six rows differ by just as much as the luck of single planets makes them (their variance is 0.98 times what luck alone gives). So neither the versions nor the grids differ in this, as far as 24 planets can tell.
+The 28 planets have 33% on average, with a standard deviation of 12. The means of the seven rows differ by just as much as the luck of single planets makes them (their variance is 0.95 times what luck alone gives). So neither the versions nor the grids differ in this, as far as 28 planets can tell.
 
-**The limit was wrong:** five of the 24 planets have more than 45%, so a test with a single planet fails one sound version in five. As for the [trenches](#rivers-that-wear-land-down-alike-on-any-grid), the limits now follow the scatter, two standard errors to either side: 8 to 60% for one planet, and 21 to 47% for the mean of four, where 8 to 45% was allowed before.
+**The limit was wrong:** five of the 28 planets have more than 45%, so a test with a single planet fails one sound version in six. As for the [trenches](#rivers-that-wear-land-down-alike-on-any-grid), the limits now follow the scatter, two standard errors to either side: 9 to 58% for one planet, and 21 to 46% for the mean of four, where 8 to 45% was allowed before.
 A grid that loses a third of its continents, which the test on 120 km cells was made to find, still fails by the area of the continents.
 
 ### Ice ages without rules of their own, tried
@@ -994,7 +998,7 @@ Run by hand, because each takes from a minute to hours.
 | Seasons by one rule | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#seasons-by-one-rule) |
 | One rule for all ice | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#one-rule-for-all-ice) |
 | Snow that ages, gathers dust and takes up heat as it melts | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#dust-old-snow-and-the-heat-of-melting) |
-| | Whole history on 120 km cells ends near the Earth | Failed first: 55% of the continents under the sea (limit 45%), the other 49 quantities in range. The version before floods as much, and [the limit was wrong](#how-much-of-the-continents-is-flooded-by-luck). It is now 60% for one planet, and with it all 50 are in range. Trenches 77.7 thousand km, erosion 57 m per million years |
+| | Whole history on 120 km cells ends near the Earth | Failed first: 55% of the continents under the sea (limit 45%), the other 49 quantities in range. The version before floods as much, and [the limit was wrong](#how-much-of-the-continents-is-flooded-by-luck). It is now 58% for one planet, and with it all 50 are in range. Trenches 77.7 thousand km, erosion 57 m per million years |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

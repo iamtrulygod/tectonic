@@ -439,13 +439,13 @@ fn full_history_on_the_fine_grid_ends_near_earth() {
 /// They are too long here, which is known; the test is there to notice if they grow longer still.
 const TRENCHES: (f32, f32) = (87.0, 12.4);
 
-/// Share of the continents under the sea on 24 whole histories, of four versions, on cells of 240 and 120 km: mean, and standard deviation from
+/// Share of the continents under the sea on 28 whole histories, of five versions, on cells of 240 and 120 km: mean, and standard deviation from
 /// planet to planet. The Earth has 0.3. The versions and the grids differ no more than by luck.
-const FLOODED: (f32, f32) = (0.337, 0.131);
+const FLOODED: (f32, f32) = (0.334, 0.123);
 
 /// Planets differ by luck, so the limits hold for the mean of `many` planets, and a single one may miss them by half of what lies between them.
 /// Trenches and flooded continents differ most, and the fewer the planets, the more their mean depends on luck: it may lie two standard errors off.
-/// Limits for any number of planets failed one sound planet in four on its trenches (95), and one in five on its flooded continents (0.45).
+/// Limits for any number of planets failed one sound planet in four on its trenches (95), and one in six on its flooded continents (0.45).
 fn ends_near_earth(level: u32, many: u64) {
     let all: Vec<Vec<(&str, f32, f32, f32)>> = (1..=many).into_par_iter().map(|seed| history_against_earth(level, seed)).collect();
     let mut bad = vec![];
