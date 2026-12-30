@@ -261,23 +261,32 @@ What one place loses its neighbour gains; a test finds less than a millionth of 
 ice sends light back, so the planet can fall into a snowball and get stuck there. Bare, dry ground is warmer than the air
 above it and moist forest is not; that difference is added last.
 
-The seasons are one yearly wave around the mean. Its height and delay follow from how much heat the ground can store: little on land, much at sea, and
-little again once sea ice cuts the water off from the air.
+The seasons are one yearly wave around the mean. It comes from the tilt of the axis and the path around the Sun (`src/planet/orbit.rs`), which for now stay at their average over many ice ages: a tilt of 23.4° and a round path.
+How much light each latitude gets over the year follows the first terms of an exact series for any tilt (Nadeau & McGehee 2017 †), and is right to within 1.5 W/m² (RMS). Air and clouds send more of it back near the poles, where it comes in low, by as much as in the climate library
+[climlab](https://climlab.readthedocs.io/en/latest/api/climlab.surface.albedo.html). The wave's height and delay follow from how
+much heat the ground can store: little on land, much at sea, and little again once sea ice cuts the water off from the air. Four things shape it further, by the same rules everywhere:
 
-Four constants (mixing by storms, the depth of moving air, and the stores of sea and land) were **fitted** to today's Earth. For that, a test builds a rough map of the
+- **Snow follows the seasons.** It falls in the cold months, lies until warmth has melted it, and as long as it lies the ground sends light back. The melting is that of the [glaciers](#glaciers). 3 cm of water as snow hide half of the ground, since grass and stones stick out
+  of a thin cover (assumed). So snow in a dark winter costs little warmth, and snow in a bright spring much. Before, it was judged by the yearly mean alone, and the north lay as white at midsummer as at midwinter.
+- **The ground's seasons are wider than the air's.** Sunlight warms the ground first, so in summer it is warmer than the air above it and in winter colder, by as much as the [exchange of heat with the air](#what-life-does-to-temperature) allows, and less where water evaporates. Winds carry
+  this warmth some 350 km, so coasts have milder seasons than places inland. The warmth of dry ground over the year goes the same way.
+- **Melting ice stays at 0 °C**, however much light there is and however warm the air above. It takes heat from that air as any ground does. What the melting takes up in summer, freezing gives back in winter.
+- **Land stores** the heat of a column of air with its vapour, of the 2.6 m of soil that a year's warmth reaches, and of the water that freezes there.
+
+Five constants (mixing by storms, the depth of moving air, the stores of sea and land, and how far winds carry the ground's warmth) were **fitted** to today's Earth. For that, a test builds a rough map of the
 real continents and lets the model work out its climate. Temperatures of the real places come from [NASA POWER](https://power.larc.nasa.gov/) (2001–2025) and those by latitude
 from the [NCEP/NCAR reanalysis](https://psl.noaa.gov/data/gridded/data.ncep.reanalysis.derived.html) (1991–2020). All errors are root mean squares (RMS), so that places far off count for more and
 errors either way do not cancel. In a trial that made every other place 5 °C warmer and the rest 5 °C colder, the average error only went from 0.2 to 0.4 °C, while the RMS error rose from 4.2 to 6.4 °C and the test failed.
 
-| RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and storms (now) |
-|---|---|---|---|
-| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.1 °C |
-| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C |
-| Mean by latitude | 8.3 °C | 3.4 °C | 3.2 °C |
+| RMS error | One temperature per latitude (against figures from memory) | Heat balance, no currents | With currents and storms | With snow and warm ground through the year (now) |
+|---|---|---|---|---|
+| Yearly mean at 41 places | 5.3 °C | 4.6 °C | 4.1 °C | 4.3 °C |
+| Half the summer–winter difference there | 4.8 °C | 3.2 °C | 3.3 °C | 2.7 °C |
+| Mean by latitude | 8.3 °C | 3.4 °C | 3.2 °C | 3.4 °C |
 
-The planet as a whole comes out at 14.4 °C (14.2 in the reanalysis). The gain from the currents is around the North Atlantic: Western Europe rose from 3.0 to 4.8 °C (really 9.3) and the sea north of Norway from
+The planet as a whole comes out at 14.6 °C (14.2 in the reanalysis). The gain from the currents is around the North Atlantic: Western Europe rose from 3.0 to 4.8 °C (really 9.3) and the sea north of Norway from
 −15.7 to −6.7 (really 3.3). Since vapour is mixed by storms alone, less heat goes north with it, and both became about 1 °C colder again. Cold water that sinks in both hemispheres brought that degree back: London has 5.9 °C (really 10.4), Bergen 0.7 (7.4) and the North Atlantic 5.0 (8.1). Most of what is left by latitude is Antarctica, which is some 10 °C too warm. With storms of the same strength everywhere the yearly means would be 9.7 °C off.
-Left out: the heat that ice takes to melt and gives back as it freezes, and the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
+Left out: the heat that tropical rain releases and high winds then carry off (it leaves about where it arrived).
 Rivers report what their lakes evaporate one step late.
 
 ### Ocean currents
@@ -537,7 +546,7 @@ changes plants' need for water.
 | Rock weathers faster under plants, which takes up CO₂ | cools | lasting; set by the carbon cycle |
 | Carbon buried by plants and algae | cools | lasting; same CO₂ account |
 | Oxygen ends the early methane greenhouse | cools | up to 11 W/m², while there is oxygen |
-| Dark leaves, and trees that stand above the snow | warm | all paths but CO₂ together: grass instead of forest cools the planet by 0.6 °C |
+| Dark leaves, and trees that stand above the snow | warm | all paths but CO₂ together: grass instead of forest cools the planet by 1.7 °C |
 | Evaporation from leaves, and air stirred by trees | cool the ground, not the planet | the heat comes out where the vapour rains |
 | Clouds from evaporated water | cool a little | follow the humidity of the air |
 | Clouds seeded by algae | cool | 1.7 W/m², about 0.8 °C, since 659 Ma |
@@ -555,8 +564,8 @@ changes plants' need for water.
   this way: the heat that usual land would spend on evaporation under the same air, and no more than the sun leaves it.
 - **Check.** [Davin & de Noblet-Ducoudré 2010](https://boris-portal.unibe.ch/entities/publication/f4f6e10a-0235-49ff-9291-d0fad3dc0bbd) turned every forest into grass
   in a full climate model. Their planet cooled by 1.0 °C (reflection −1.36, evaporation +0.24, stirring +0.29), the tropics warmed by 0.5–1 °C and
-  the far north cooled by up to 3–4. The same swap on the rough map of today's Earth cools the planet by 0.4 °C, warms the tropics by 0.6 and cools what lies beyond 50° by 1.1.
-  So the pattern is right and the tropics respond as they should, but the far north, and with it the planet, responds too weakly. The strength of the stirring is taken from them; the rest is not fitted.
+  the far north cooled by up to 3–4. The same swap on the rough map of today's Earth cools the planet by 1.0 °C and what lies beyond 50° by 3.1, and warms the tropics by 0.5.
+  Before snow followed the seasons, the planet cooled by only 0.4 °C and the far north by 1.0. The strength of the stirring is taken from them; the rest is not fitted.
 - **Algae** give off a gas that seeds clouds, worth [1.7 W/m²](https://acp.copernicus.org/articles/18/10177/2018/) (Fiddes et al. 2018) to 2.
   [Goldblatt & Zahnle 2011](https://arxiv.org/pdf/1105.5425.pdf) put the most it could be at 7–22. Bacteria are taken to seed none, which is not certain.
 - **Left out** as too small or too uncertain: particles given off by forests ([about 0.1 W/m²](https://pmc.ncbi.nlm.nih.gov/articles/PMC5764971)), and methane from swamps.

@@ -1,0 +1,164 @@
+//! Sunlight through the year, and the snow that it melts.
+//!
+//! The tilt of the axis makes the seasons, and a path that is not quite round makes them stronger in one half of the planet and weaker in the other. Snow falls in
+//! the cold months, lies until warmth has melted it, and as long as it lies the ground sends light back. All this holds for any orbit, climate and age.
+use super::glaciers::{snow_share, MELT_SNOW};
+use std::sync::LazyLock;
+
+/// Moments of the year that are looked at.
+pub(super) const YEAR: usize = 24;
+/// Sunlight that arrives above the air, averaged over the planet and the year, W/m^2.
+const SUN: f32 = 340.2;
+/// Yearly cycle of sunlight at the pole, W/m^2 (North 1975: 0.796 x 340), and the tilt for which that holds, degrees.
+const CYCLE: f32 = 271.0;
+const TODAY: f32 = 23.44;
+/// Snow that hides half of the ground, m of water: grass and stones stick out of a thin cover.
+const HIDES: f32 = 0.03;
+
+/// Path of the planet around the Sun and the tilt of its axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Orbit {
+    /// Degrees.
+    pub tilt: f32,
+    /// How much nearer the Sun is at northern midsummer than on average, as a share: -0.016 today, and never beyond 0.06 either way.
+    pub near: f32,
+}
+crate::fields!(Orbit { tilt, near });
+impl Default for Orbit {
+    /// The average over many ice ages.
+    fn default() -> Orbit {
+        Orbit { tilt: TODAY, near: 0.0 }
+    }
+}
+impl Orbit {
+    #[cfg(test)]
+    pub const NOW: Orbit = Orbit { tilt: TODAY, near: -0.016 };
+    /// Yearly mean of sunlight at sine of latitude `y`, W/m^2, for a Sun as bright as today's: the start of a series for any tilt (Nadeau & McGehee 2017).
+    pub fn mean(&self, y: f32) -> f32 {
+        let two = |x: f32| 0.5 * (3.0 * x * x - 1.0);
+        let four = |x: f32| 0.125 * ((35.0 * x * x - 30.0) * x * x + 3.0);
+        let c = self.tilt.to_radians().cos();
+        SUN * (1.0 - 5.0 / 8.0 * two(c) * two(y) - 9.0 / 64.0 * four(c) * four(y))
+    }
+    /// Its yearly cycle, in step with the northern summer.
+    pub fn cycle(&self, y: f32) -> f32 {
+        CYCLE * y * self.tilt.to_radians().sin() / TODAY.to_radians().sin() + 2.0 * self.near * self.mean(y)
+    }
+    /// Sunlight at `YEAR` moments from northern midsummer on.
+    pub fn light(&self, y: f32) -> [f32; YEAR] {
+        let (tilt, cos) = (self.tilt.to_radians().sin(), (1.0 - y * y).max(0.0).sqrt());
+        std::array::from_fn(|k| {
+            // Nearer the Sun the planet moves faster, so a stronger summer is shorter and the year as a whole gets no more light.
+            let (sin, cos_k) = TURN[k];
+            let c = (moment(k) + 2.0 * self.near * sin + 2.5 * self.near * self.near * sin * cos_k).cos();
+            let down = tilt * c;
+            let flat = (1.0 - down * down).sqrt();
+            // Half of the day, as an angle.
+            let half = (-y * down / (cos * flat).max(1e-6)).clamp(-1.0, 1.0).acos();
+            4.0 * SUN / std::f32::consts::PI * (half * y * down + cos * flat * half.sin()).max(0.0) * ((1.0 + self.near * c) / (1.0 - self.near * self.near)).powi(2)
+        })
+    }
+}
+/// Angle travelled since northern midsummer.
+fn moment(k: usize) -> f32 {
+    (k as f32 + 0.5) * std::f32::consts::TAU / YEAR as f32
+}
+/// Its sine and cosine.
+static TURN: LazyLock<[(f32, f32); YEAR]> = LazyLock::new(|| std::array::from_fn(|k| moment(k).sin_cos()));
+
+/// Share of the ground that snow hides through the year, where `falls` m of rain and snow fall evenly in a year with mean `temp` and a cycle of `now` in step with the
+/// northern summer and `late` a quarter of a year behind, C.
+pub(super) fn snow_cover(temp: f32, [now, late]: [f32; 2], falls: f32) -> [f32; YEAR] {
+    let swing = now.hypot(late);
+    if falls <= 0.0 || temp - swing > 12.0 {
+        return [0.0; YEAR];
+    }
+    if temp + swing < -20.0 {
+        return [1.0; YEAR];
+    }
+    // What falls and what could melt between two moments, m of water.
+    let part = 1.0 / YEAR as f32;
+    let steps: [(f32, f32); YEAR] = std::array::from_fn(|k| {
+        let (sin, cos) = TURN[k];
+        let t = temp + now * cos + late * sin;
+        // Days scatter around the season, as in glaciers.rs.
+        let x = t / 2.88;
+        (falls * part * snow_share(t), 365.0 * part * MELT_SNOW * 2.88 * if x > 6.0 { x } else if x < -6.0 { 0.0 } else { x.exp().ln_1p() })
+    });
+    // Start in the warmest month. What still lies there after a year stays for good.
+    let warmest = (late.atan2(now).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU * YEAR as f32) as usize % YEAR;
+    let (mut lies, mut cover) = (0f32, [0f32; YEAR]);
+    for k in warmest..warmest + 2 * YEAR {
+        let (snow, melt) = steps[k % YEAR];
+        lies = (lies + snow - melt).max(0.0);
+        cover[k % YEAR] = lies / (lies + HIDES);
+        // Where none is left the next year is like the last.
+        if k + 1 == warmest + YEAR && lies <= 0.0 {
+            break;
+        }
+    }
+    cover
+}
+/// Sunlight that falls on what is hidden for a share `cover` of the time: its yearly mean, and its cycle in step with the northern summer and a quarter of a year behind.
+pub(super) fn falls_on(light: &[f32; YEAR], cover: &[f32; YEAR]) -> [f32; 3] {
+    let mut sum = [0f32; 3];
+    for (k, (l, c)) in light.iter().zip(cover).enumerate() {
+        let (sin, cos) = TURN[k];
+        let x = l * c / YEAR as f32;
+        sum = [sum[0] + x, sum[1] + 2.0 * x * cos, sum[2] + 2.0 * x * sin];
+    }
+    sum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planet::glaciers::degree_days;
+    const ORBITS: [Orbit; 4] = [Orbit { tilt: 23.44, near: 0.0 }, Orbit { tilt: 22.2, near: -0.045 }, Orbit { tilt: 24.4, near: 0.045 }, Orbit { tilt: 23.44, near: -0.016 }];
+
+    /// The light of the year moment by moment and the two short formulas for its mean and its cycle must say the same.
+    #[test]
+    fn sunlight_through_the_year_adds_up() {
+        for o in ORBITS {
+            let (mut all, mut planet, mut miss) = (0.0, 0.0, 0.0);
+            for k in 0..40 {
+                let y = (k as f32 + 0.5) / 20.0 - 1.0;
+                let [mean, now, late] = falls_on(&o.light(y), &[1.0; YEAR]);
+                assert!((mean - o.mean(y)).abs() < 7.5, "{o:?} at {y:.2}: {mean:.1} and {:.1} W/m^2 over the year", o.mean(y));
+                assert!((now - o.cycle(y)).abs() < 16.0 && late.abs() < 1.0, "{o:?} at {y:.2}: a cycle of {now:.1} and {:.1} W/m^2", o.cycle(y));
+                (all, planet, miss) = (all + mean / 40.0, planet + o.mean(y) / 40.0, miss + (mean - o.mean(y)).powi(2) / 40.0);
+            }
+            // A shorter series, which gives the poles too much, misses by 5 to 6.
+            assert!(miss.sqrt() < 2.5, "{o:?}: the two differ by {:.1} W/m^2 (RMS)", miss.sqrt());
+            // Neither the tilt nor the time of the nearest Sun changes what the planet gets.
+            assert!((all - 340.2).abs() < 1.0 && (planet - 340.2).abs() < 0.2, "{o:?}: the planet gets {all:.1} or {planet:.1} W/m^2");
+        }
+        // Midsummer at 65 degrees north: 480 W/m^2 today and some 440 when an ice age began 116,000 years ago (from memory).
+        let summer = |o: &Orbit| o.light(65f32.to_radians().sin())[0];
+        let (now, then) = (summer(&ORBITS[3]), summer(&Orbit { tilt: 22.5, near: -0.041 }));
+        assert!((470.0..490.0).contains(&now) && (425.0..455.0).contains(&then), "{now:.0} and {then:.0} W/m^2");
+    }
+    /// Snow lies longer where more of it falls. It never lies in the tropics and always on the ice sheets.
+    #[test]
+    fn snow_lies_until_warmth_has_melted_it() {
+        // Half a centimetre of water makes some 2 cm of snow, enough to count as a day with snow.
+        let months = |temp: f32, swing: f32, falls: f32| snow_cover(temp, [swing, 0.3 * swing], falls).iter().filter(|&&c| c > 0.005 / (0.005 + HIDES)).count() as f32 / 2.0;
+        let (siberia, quebec, moscow) = (months(-9.0, 27.0, 0.3), months(-4.0, 17.0, 0.9), months(4.0, 14.0, 0.7));
+        eprintln!("snow lies for {siberia:.1} months in Siberia, {quebec:.1} in Quebec and {moscow:.1} in Moscow");
+        assert!((5.5..8.5).contains(&siberia) && (5.5..8.5).contains(&quebec) && (3.0..6.0).contains(&moscow));
+        assert_eq!((months(26.0, 2.0, 2.0), months(-40.0, 15.0, 0.1)), (0.0, 12.0));
+        for (temp, swing) in [(-9.0, 27.0), (-4.0, 17.0), (4.0, 14.0), (-14.0, 15.0)] {
+            assert!(months(temp, swing, 1.2) > months(temp, swing, 0.3) + 0.3, "more snow at {temp} C lies no longer");
+        }
+        // It outlasts the summer just where glaciers find that more falls in a year than melts.
+        for (temp, swing) in [(-9.0, 14.0), (-14.0, 17.0), (-4.0, 10.0)] {
+            let melts = MELT_SNOW * degree_days(temp, swing);
+            let share = TURN.iter().map(|(_, cos)| snow_share(temp + swing * cos)).sum::<f32>() / YEAR as f32;
+            let least = |falls: f32| snow_cover(temp, [swing, 0.0], falls / share).iter().fold(1f32, |a, &b| a.min(b));
+            assert!(least(0.8 * melts) == 0.0 && least(1.25 * melts) > 0.0, "{melts:.2} m of snow can melt in a year of {temp} +- {swing} C");
+        }
+        // South of the equator the same comes half a year later.
+        let (north, south) = (snow_cover(-4.0, [17.0, 5.0], 0.5), snow_cover(-4.0, [-17.0, -5.0], 0.5));
+        assert!((0..YEAR).all(|k| (north[k] - south[(k + YEAR / 2) % YEAR]).abs() < 1e-3));
+    }
+}

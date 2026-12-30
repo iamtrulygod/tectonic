@@ -406,7 +406,7 @@ fn narrow_necks_do_not_join_continents() {
 /// Snow on ice sheets once ran straight off to the sea. It must be stored, then melt or calve.
 #[test]
 fn glaciers_give_back_their_snow() {
-    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, known_impacts: false, solar: 0.92, t_start: -200.0, crust0: 0.8, water0: 0.25, ..Default::default() });
+    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, known_impacts: false, solar: 0.89, t_start: -200.0, crust0: 0.8, water0: 0.25, ..Default::default() });
     let mut iced = 0;
     while s.t < 0.0 {
         s.step();

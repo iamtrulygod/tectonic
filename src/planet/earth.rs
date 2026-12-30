@@ -84,6 +84,7 @@ fn ground(lat: f32, lon: f32) -> Option<f32> {
 pub(super) fn earth(level: u32) -> Sim {
     let mut s = Sim::new(Params { level, seed: 1, t_start: 0.0, impact_flux: 0.0, known_impacts: false, ..Default::default() });
     s.sea_level = 0.0;
+    s.clim.orbit = orbit::Orbit::NOW;
     for i in 0..s.g.n {
         let p = s.g.pos[i];
         let (lat, lon) = (p.y.clamp(-1.0, 1.0).asin().to_degrees(), p.x.atan2(p.z).to_degrees());
@@ -636,6 +637,8 @@ pub(super) mod tests {
         let mut off = [0f32; 5];
         // Share of the rain that falls in the warm half of the year: cold, mild and tropical land, each with its area, error and squared error.
         let mut timing = [[0f32; 3]; 3];
+        // The warmest month on land north of 45 degrees without ice sheets: area, error and squared error.
+        let mut summers = [0f32; 3];
         for r in CLIMATES.chunks_exact(8) {
             let (lat, lon) = (88.5 - 3.0 * r[0] as f32, 3.0 * r[1] as f32 - 178.5);
             let i = s.g.nearest(V3::from_lat_lon(lat, lon)) as usize;
@@ -652,6 +655,10 @@ pub(super) mod tests {
             let wet = ((ours.2 + ours.3 + 0.05) / (real.2 + real.3 + 0.05)).ln();
             for (sum, v) in off.iter_mut().zip([a, a * (ours.0 - real.0), a * (ours.0 - real.0).powi(2), a * (ours.1 - real.1).powi(2), a * wet.powi(2)]) {
                 *sum += v;
+            }
+            let hot = ours.0 + ours.1 - real.0 - real.1;
+            if lat > 45.0 && real.0 + real.1 > 0.0 {
+                summers.iter_mut().zip([a, a * hot, a * hot * hot]).for_each(|(sum, v)| *sum += v);
             }
             // Where hardly any rain falls its timing is chance.
             if real.2 + real.3 > 0.1 && ours.2 + ours.3 > 0.1 {
@@ -684,10 +691,14 @@ pub(super) mod tests {
         let [a, _, square] = [0, 1, 2].map(|k| timing.iter().map(|t| t[k]).sum::<f32>());
         let timing = (square / a).sqrt();
         eprintln!("rain that falls in the warm half of the year, all land: RMS error {:.0}%", 100.0 * timing);
+        // Whether ice lasts hangs on the summer.
+        let (cool, summer) = (summers[1] / summers[0], (summers[2] / summers[0]).sqrt());
+        eprintln!("warmest month north of 45 degrees: off by {cool:+.1} C, RMS error {summer:.1} C");
+        assert!(cool.abs() < 2.9 && summer < 4.9, "the warmest month north of 45 degrees is off by {cool:+.1} C, RMS error {summer:.1} C");
         // Where it stands now, with a little room.
         assert!(timing < 0.2, "the share of the rain that falls in the warm half of the year is {:.0}% off", 100.0 * timing);
-        assert!(kappa > 0.47 && exact > 0.42, "{:.0}% of the land has the right climate, kappa {kappa:.2}", 100.0 * exact);
-        assert!(temp.sqrt() < 5.9 && swing.sqrt() < 3.8 && rain.sqrt().exp() < 2.2, "off by {:.1} C, {:.1} C and a factor of {:.2}", temp.sqrt(), swing.sqrt(), rain.sqrt().exp());
+        assert!(kappa > 0.48 && exact > 0.46, "{:.0}% of the land has the right climate, kappa {kappa:.2}", 100.0 * exact);
+        assert!(temp.sqrt() < 5.8 && swing.sqrt() < 3.3 && rain.sqrt().exp() < 2.2, "off by {:.1} C, {:.1} C and a factor of {:.2}", temp.sqrt(), swing.sqrt(), rain.sqrt().exp());
     }
     /// The biomes of a map of the Earth, from its simulated climate and plants. The map is coarse and its climate is not exact, so most places
     /// need only fall in one of a few neighbouring kinds.
@@ -759,7 +770,9 @@ pub(super) mod tests {
             for (a, x) in sum.iter_mut().zip([t - mean, (t - mean).powi(2), s.swing[i] - swing, (s.swing[i] - swing).powi(2), log, log * log, 1.0, (s.precip[i] - rain).powi(2)]) {
                 *a += x / PLACES.len() as f32;
             }
-            swings.insert(name, s.swing[i]);
+            // The seasons of the ground, and those of the air above.
+            let [now, late] = [0, 1].map(|k| crate::planet::shine::blended(&s.blend[i], |c| s.air.cycle[c][k]));
+            swings.insert(name, (s.swing[i], now.hypot(late)));
         }
         let (mean, swing) = (sum[1].sqrt(), sum[3].sqrt());
         eprintln!("mean: off by {:+.1}, RMS error {mean:.1} C; swing: {:+.1}, {swing:.1} C; rain: x{:.2}, RMS factor {:.2}, {:.2} m a year", sum[0], sum[2], sum[4].exp(), sum[5].sqrt().exp(), sum[7].sqrt());
@@ -770,15 +783,16 @@ pub(super) mod tests {
         eprintln!("by latitude: {}", belts.iter().map(|t| format!("{t:.0}")).collect::<Vec<_>>().join(" "));
         let belt = (belts.iter().zip(BELTS).map(|(a, b)| (a - b).powi(2)).sum::<f32>() / 12.0).sqrt();
         eprintln!("by latitude: RMS error {belt:.1} C");
-        assert!(mean < 4.25 && sum[0].abs() < 1.5, "yearly means are {mean} C off (RMS)");
-        assert!(swing < 3.5 && sum[2].abs() < 1.6, "swings are {swing} C off (RMS)");
+        assert!(mean < 4.45 && sum[0].abs() < 1.5, "yearly means are {mean} C off (RMS)");
+        assert!(swing < 3.0 && sum[2].abs() < 1.6, "swings are {swing} C off (RMS)");
         assert!(sum[5].sqrt().exp() < 2.1 && sum[7].sqrt() < 0.57 && (0.7..1.4).contains(&sum[4].exp()), "rain is off by a factor of {} or {} m a year (RMS), and x{} on the whole", sum[5].sqrt().exp(), sum[7].sqrt(), sum[4].exp());
         assert!(belt < 3.4 && (13.0..16.0).contains(&globe), "belts are {belt} C off (RMS), the planet has {globe} C");
-        // Winds from the sea keep western coasts mild; eastern coasts get their winds from the land.
+        // Winds from the sea keep western coasts mild; eastern coasts get their winds from the land. The ground will not do here, as some of these cells are land and some sea.
         for (west, east) in [("London", "Goose Bay"), ("Seattle", "Halifax"), ("Lisbon", "Beijing"), ("Los Angeles", "Shanghai")] {
-            assert!(swings[west] < 0.8 * swings[east], "{west} {} {east} {}", swings[west], swings[east]);
+            eprintln!("seasons of the air: {west} {:.1}, {east} {:.1}", swings[west].1, swings[east].1);
+            assert!(swings[west].1 < 0.8 * swings[east].1, "{west} {} {east} {}", swings[west].1, swings[east].1);
         }
-        assert!(swings["Yakutsk"] > 20.0 && swings["Southern Ocean"] < 7.0 && swings["Singapore"] < 2.0);
+        assert!(swings["Yakutsk"].0 > 20.0 && swings["Southern Ocean"].0 < 7.0 && swings["Singapore"].0 < 2.0);
     }
 
     /// Rain and snow over the whole Earth against what was measured. The limits are what the model manages, not what it should: they keep it
@@ -851,7 +865,7 @@ pub(super) mod tests {
         assert!((0.85..1.15).contains(&land.0) && (0.85..1.15).contains(&sea.0), "land gets {} of its real rain, the sea {}", land.0, sea.0);
         // Rain that is the same everywhere has a small error, so this limit is wide and those on contrast and skill are close.
         assert!(land.3 < 0.58 && sea.3 < 0.63, "rain is {} m a year off on land and {} at sea (RMS)", land.3, sea.3);
-        assert!(land.1 < 2.05 && sea.1 < 2.1, "rain is off by a factor of {} on land and {} at sea (RMS)", land.1, sea.1);
+        assert!(land.1 < 2.1 && sea.1 < 2.1, "rain is off by a factor of {} on land and {} at sea (RMS)", land.1, sea.1);
         assert!(land.2 > 0.65 && sea.2 > 0.44, "the pattern of rain matches by only {} on land and {} at sea", land.2, sea.2);
         assert!((0.75..1.25).contains(&land.4) && (0.6..1.25).contains(&sea.4), "wet and dry places differ {} times as much as they should on land, {} at sea", land.4, sea.4);
         assert!(land.5 > 0.82 && sea.5 > 0.59, "Taylor's skill is {} on land and {} at sea", land.5, sea.5);

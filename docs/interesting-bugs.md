@@ -822,6 +822,32 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Also:** the first version seemed to make a step a third slower. Most of that was the switch with which the test could turn the new cold off: it asked the operating system for its setting at every sum, which took ten times as long as the sum.
 - **Lessons:** hold each part against the Earth by itself, with the Earth's own numbers going in. And a measuring aid belongs outside the innermost loop.
 
+### Snow at midsummer
+- **Seen:** with nothing but the orbit and the CO₂ of an ice age, no ice grew on Canada. The ice ages had needed numbers of their own.
+- **Cause:** snow was judged by the yearly mean, so land was as white at midsummer as at midwinter, and neither the orbit nor the warmth of a summer could change that. Clearing all forests also cooled the planet by less than half of what full climate models find, since forests matter most
+  where snow lies in bright light.
+- **Fix:** snow falls, lies and melts through the year. Clearing the forests now does what it does in those models.
+- **Lesson:** if a special time needs numbers of its own, look for a fault in the ordinary rules.
+
+### One effect, carried by the wind only half of the time
+- **Seen:** once the ground could be warmer than the air in summer and colder in winter, seasons were right deep inland, but 1 to 3 °C too wide on coasts, and too wide in the subtropics.
+- **Cause:** the warmth of dry ground over the year was already carried to its neighbours by the wind. The new warmth of a season was not. The same thing had two rules.
+- **Fix:** both go through the same sum. The reach of the winds, once an estimate for a steady wind, turned out too long for both.
+- **Lesson:** before adding an effect, look whether a part of it is already there.
+
+### A gain that was not there
+- **Seen:** the new seasons seemed to raise the share of land in the right climate zone from 43 to 47%, and to mend northern summers that had been 5 °C too cool.
+- **Cause:** the figures for "before" came from an older version and from a trial that was set up differently. The version that was really being replaced had 47%, and summers 2.4 °C too cool. By the same test the first new version was no better, only wrong elsewhere.
+- **Fix:** both versions were built again with the same test in them. That showed what was still wrong, and led to the entry above.
+- **Lesson:** "before" has to be measured again, by the same test, in the same hour as "after".
+
+### Too much sunlight at the poles
+- **Seen:** a new test added up the light of the year moment by moment and compared it with the short formula that the program had used from its first day. At the poles they differed by 10 W/m².
+- **Cause:** the formula was cut off after its first term. It gave the poles 6 W/m² too much today, and up to 9 when the axis stands straighter, so the tilt that paces the ice ages mattered a third too little there. Another number, for how much light the air sends back near the poles, had
+  been set too low, which hid it at the equator.
+- **Fix:** one more term. The other number then turned out best at the value that others use.
+- **Lesson:** two ways to work out the same thing make a good test, even for a formula out of a textbook.
+
 ### Tests that failed by chance
 - **Seen:** three tests failed after the plates moved differently: the darkest rock under mud, the borders of cells, and how much land has a deep valley.
 - **Cause:** each looked at one planet, or at one moment. Seven other planets showed that the first had failed on six of them all along, before any change. For the third, 10 to 29% of land had a deep valley from one planet to the next, and the limit was 25%,

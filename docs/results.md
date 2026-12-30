@@ -60,6 +60,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Rivers that wear land down alike on any grid ([figures](#rivers-that-wear-land-down-alike-on-any-grid)) | 233 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Rivers held against real ones, tests for all that had been checked without one, and planets shared between tests; the physics is the same ([figures](#rivers-next-to-real-ones)) | 238 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
 | Ice ages with ice sheets, and coasts ragged where they lay ([figures](#ice-ages-with-ice-sheets)) | 242 pass | 4.2 | 3.3 | 0.54 / 0.60 | 0.69 / 0.47 | 0.97 / 0.62 | 0.84 / 0.60 | 16 | 0.31 |
+| Snow, seasons and melting ice by one rule for all times ([figures](#seasons-by-one-rule)) | 244 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -699,6 +700,50 @@ really 1.42.
 **A ruler that lied.** That last figure was first measured by the area around the shores of one kind alone. Where pieces of iced and other shores alternate, each piece then counts the whole circle around it, and the wide ruler finds too much. Cut into patches 1,000 km wide, the coasts of
 the real Earth went from 1.54 to 1.22 and 1.32. Now each place counts for the nearest shore only, and the same patches have 1.52 and 1.56.
 
+### Seasons by one rule
+
+The [ice ages](#ice-ages-with-ice-sheets) had rules of their own, because the ordinary ones did not let snow follow the seasons. Now snow falls, lies and melts through the year by the [same rules](MODEL.md#heat-at-the-surface) everywhere, the ground's seasons are wider than the air's,
+melting ice stays at 0 °C, and the sunlight of the year follows a better formula. Two numbers were fitted: the heat that land stores (0.8 instead of 0.38 W yr/m² per degree) and how far winds carry the ground's warmth (350 km instead of 800).
+
+Both versions, by the same test on the map of the Earth. Errors are RMS, with the average error before them where there are two:
+
+| | Really | Before | After |
+|---|---|---|---|
+| Half the summer–winter difference, all land, °C | – | 3.4 | 3.1 |
+| beyond 60° N, °C | – | −3.3, 5.3 | −3.2, 4.9 |
+| 45 to 60° N, °C | – | −1.3, 3.3 | +0.4, 2.9 |
+| 23 to 45° N, °C | – | +0.1, 4.1 | +1.2, 4.0 |
+| in the tropics, °C | – | +0.1, 1.4 | +0.7, 2.0 |
+| south of them, °C | – | −2.5, 2.9 | +0.5, 1.8 |
+| The same at the 41 places, °C | – | 3.3 | 2.7 |
+| Warmest month on land north of 45°, average error, °C | – | −2.4 | −2.4 |
+| Yearly mean at the 41 places, °C | – | 4.2 | 4.3 |
+| Land in the right one of 13 climate zones, % | 100 | 47 | 49 |
+| Sunlight of the year by latitude, W/m² | – | 5.4 | 1.5 |
+| Grass instead of all forest: the planet, °C | [−1.0](https://boris-portal.unibe.ch/entities/publication/f4f6e10a-0235-49ff-9291-d0fad3dc0bbd) | −0.4 | −1.0 |
+| beyond 50° north and south, °C | up to −3 to −4 | −1.0 | −3.1 |
+| in the tropics, °C | +0.5 to +1 | +0.6 | +0.5 |
+
+**Still wrong:** the far north has seasons a fifth too narrow, and its summers are as cool as before. The tropics, whose seasons were right, are now a little off. Rain on land is off by a factor of 2.05 (RMS) instead of 2.01.
+
+Four whole histories on 240 km cells, mean of the four planets at the end. All 50 quantities are in range, before and after. These changed by twice the scatter between planets or about that:
+
+| | Earth | Before | After |
+|---|---|---|---|
+| Temperature, °C | 14 | 13.0 | 14.6 |
+| Ice cover, % of the planet | 10 | 9.5 | 6.3 |
+| Land with less than 0.25 m of rain a year, % | 20–33 | 14 | 19 |
+| Forest, % of the land | 40 | 29 | 34 |
+| Grass instead of forest, °C | −1.0 | −0.9 | −1.7 |
+
+Deserts and forests come nearer to the Earth's, ice moves away from it. Clearing forests cools these planets by more than it should, near the limit of the test (−2), while on the map of the Earth the same rules give −1.0. Why is not known yet.
+
+**Flicker** is no worse. Over the last 60 million years of two planets on 240 km cells, 0.46 and 0.33% of the map changes for a single step only, against 0.50 and 0.49% before.
+
+**Planted faults:** eight, such as snow that melts at half speed or winds that lose warmth. The new tests catch all of them, the first only after the snow test had been tied to the glaciers' own rule: snow outlasts the summer just where more falls in a year than melts.
+
+**What it costs:** 3% more processor time a step on 120 km cells (289 instead of 280 ms), and 3 to 6% on 240 km cells. Measured side by side on a busy computer, in processor time.
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -812,6 +857,7 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | The run still had the first limits for the new quantities and missed one: 55.9 thousand km³ of river water a year (limit 55, now 62, as single planets on 240 km cells reach 58). Held against the limits as they are now, all 48 are in range. Rivers are 1.167 times as long as the straight line |
 | Ice ages with ice sheets | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets |
 | | Whole history on 120 km cells ends near the Earth | Pass: all 50 quantities in range. Trenches 103.9 thousand km, erosion 51.4 m per million years, 16.8 Gt of mud a year, shores that never lay under ice 1.30 times as long with a ruler of 120 km as with one of 960 km |
+| Seasons by one rule | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#seasons-by-one-rule) |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

@@ -11,7 +11,7 @@ use super::*;
 /// Donohoe & Battisti (2011) these give the 184-189 W/m^2 that reach land and the 136 that it keeps (Wild et al. 2015).
 const AIR: f32 = 0.09;
 const DECK: f32 = 0.26;
-const SOAK: f32 = 0.22;
+pub(super) const SOAK: f32 = 0.22;
 /// Heat that a full deck of cloud keeps in, W/m^2: ~26 for today's two thirds.
 const BLANKET: f32 = 39.0;
 /// Today's land: what it reflects without snow, its cloud, and evaporation over what the air could take up (0.5 m of ~1.1 m a year).
@@ -27,7 +27,7 @@ const SNOWY_WOOD: f32 = 0.25;
 /// Share of snow's extra glare that a forest hides, from the values above under average cloud.
 pub(super) const VEIL: f32 = 0.75;
 /// Heat that a degree of extra warmth on land sends to space and to the sea, W/m^2.
-const SPREAD: f32 = COOLING + BREEZE;
+pub(super) const SPREAD: f32 = COOLING + BREEZE;
 /// Tall trees stir the air, which cools the ground by about this much, C, compared with grass (Davin & de Noblet-Ducoudre 2010: 0.29 C over
 /// the planet, all of it on land). It takes sunshine: `SUNNY` is what today's land keeps, W/m^2.
 const STIR: f32 = 1.0;
@@ -119,11 +119,11 @@ impl Cover {
     }
 }
 
-/// How far air goes before it has taken on the warmth of the ground below, km: a layer 1.5 km deep (1800 kJ/m^2 per degree) in a wind of
-/// 5 m/s loses its own warmth at `SPREAD` in two days.
-const CARRY: f32 = 800.0;
+/// How far air goes before it has taken on the warmth of the ground below, km. A layer 1.5 km deep (1800 kJ/m^2 per degree) loses its own warmth at `SPREAD` in two days,
+/// in which a wind of 5 m/s would go 800 km, but winds turn. This is what suits the seasons of the real Earth best, and what the tropics gain without their forests.
+const CARRY: f32 = 350.0;
 /// Winds carry warmth to cooler places near by: own = w - CARRY^2 d2w/dx2. None is gained or lost.
-fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
+pub(super) fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
     let reach = CARRY * CARRY;
     // The ties stay the same all the while, and a pentagon has none to a sixth neighbour.
     let ties: Vec<([f32; 6], f32)> = (0..g.n)
@@ -199,7 +199,7 @@ impl Sim {
             cover: self.cover[i],
             sun: self.clim.sun(y),
             temp: self.temp[i],
-            snow: snowy(self.fine(&self.air.mean, i)),
+            snow: self.fine(&self.air.snow, i),
             damp: self.damp[i],
             rain: self.precip[i],
             need,
@@ -222,10 +222,16 @@ impl Sim {
     pub(super) fn fine(&self, v: &[f32], i: usize) -> f32 {
         blended(&self.blend[i], |c| v[c])
     }
+    /// How much warmer than the air above it the ground gets for every W/m^2 of sunlight that the place keeps, C: less where water evaporates. In summer the ground is
+    /// warmer than the air by this, and in winter colder, so its seasons are wider.
+    fn skin_at(&self, i: usize) -> f32 {
+        let spent = if self.ice[i] > 0.05 { 0.0 } else { self.evap.get(i).map_or(0.0, |e| sat(LATENT * e / SUNNY)) };
+        if self.sea[i] { 0.0 } else { heat::SKIN * (1.0 - spent) }
+    }
     /// How much warmer the half-year around northern midsummer is than the year, C: negative in the south, and little where the year's cycle
     /// lags far behind the Sun.
     pub(super) fn lean(&self, i: usize) -> f32 {
-        let [now, late] = [0, 1].map(|k| blended(&self.blend[i], |c| self.air.cycle[c][k]));
+        let [now, late] = [0, 1].map(|k| blended(&self.blend[i], |c| self.air.cycle[c][k] + self.air.ground[c][k]));
         winds::HALF_YEAR * self.swing[i] * now / now.hypot(late).max(1e-6)
     }
     /// What lies in each cell of the coarse grid, for the balance of heat.
@@ -243,12 +249,15 @@ impl Sim {
                 if land { w } else { 0.0 },
                 if land && icy { w } else { 0.0 },
                 if land && !icy { w * self.cover[i].wood } else { 0.0 },
+                if land && !icy { w * self.precip[i] } else { 0.0 },
+                if land && !icy { w * (self.z[i] - self.sea_level).max(0.0) } else { 0.0 },
+                w * self.skin_at(i),
             ]
         });
         sums.into_iter()
-            .map(|[all, glare, kept, vapour, top, land, sheet, wood]| {
-                let all = all.max(1.0);
-                Under { land: land / all, sheet: sheet / land.max(1.0), wood: wood / (land - sheet).max(1.0), glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
+            .map(|[all, glare, kept, vapour, top, land, sheet, wood, falls, high, skin]| {
+                let (all, open) = (all.max(1.0), (land - sheet).max(1.0));
+                Under { land: land / all, sheet: sheet / land.max(1.0), wood: wood / open, falls: falls / open, high: high / open, skin: skin / land.max(1.0), glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
             })
             .collect()
     }
@@ -362,7 +371,12 @@ mod tests {
         let sum = |v: &[f32]| v.iter().zip(&g.area).map(|(x, a)| x * a).sum::<f32>();
         assert!((sum(&w) / sum(&own) - 1.0).abs() < 0.02, "{} of {}", sum(&w), sum(&own));
         let at = |km: f32| w[g.nearest((spot + spot.east_north().0 * (km / R_EARTH)).norm()) as usize];
-        assert!((3.0..8.0).contains(&at(0.0)) && at(1500.0) < 0.5 * at(0.0) && at(6000.0) < 0.02 * at(0.0), "{} {} {}", at(0.0), at(1500.0), at(6000.0));
+        // The middle of a round spot on flat ground keeps 1 - x K1(x) of its warmth, where x is its radius over the reach of the winds and K1 a Bessel function.
+        let x = 0.985f32.acos() * R_EARTH / CARRY;
+        let bessel = (0..200).map(|k| 0.05 * k as f32 + 0.025).map(|t| 0.05 * (-x * t.cosh()).exp() * t.cosh()).sum::<f32>();
+        let exact = 10.0 * (1.0 - x * bessel);
+        assert!((at(0.0) - exact).abs() < 0.5, "{:.2} C in the middle instead of {exact:.2}", at(0.0));
+        assert!(at(1500.0) < 0.5 * at(0.0) && at(6000.0) < 0.02 * at(0.0), "{} {} {}", at(0.0), at(1500.0), at(6000.0));
         let flat = even_out(&g, &vec![3.0; g.n]);
         assert!(flat.iter().all(|x| (x - 3.0).abs() < 1e-3));
     }
@@ -391,7 +405,7 @@ mod tests {
     }
     /// Davin & de Noblet-Ducoudre (2010) turned all forests into grass in a model of air, sea and land. The planet cooled by 1.0 C: 1.36 C from
     /// more reflected sunlight, less 0.24 C from less evaporation and 0.29 C from smoother ground. The tropics warmed by 0.5-1 C and the far north
-    /// cooled by up to 3-4 C. Here the planet and the north respond too weakly, so their limits only keep them from getting weaker.
+    /// cooled by up to 3-4 C. As long as snow did not follow the seasons, the planet and the north responded by a third of that. The tropics warm by 0.5 C here.
     #[test]
     fn clearing_every_forest_cools_the_planet_but_warms_the_tropics() {
         // Each world starts from the same state. One after another, they differed by 0.15 C with the order.
@@ -412,8 +426,8 @@ mod tests {
         eprintln!("forest {forest:.2?} grass {all:+.2} tropics {low:+.2} beyond 50 degrees {high:+.2}, bare {:+.2?}", [0, 1, 2].map(|k| bare[k] - forest[k]));
         assert!((11.0..18.0).contains(&forest[0]));
         // Less cloud over drier land makes up for part of the lost sunlight.
-        assert!((-1.6..-0.3).contains(&all), "{all}");
-        assert!((0.4..1.1).contains(&low) && (-4.0..-0.8).contains(&high), "{low} {high}");
+        assert!((-1.6..-0.7).contains(&all), "{all}");
+        assert!((0.35..1.1).contains(&low) && (-4.3..-2.3).contains(&high), "{low} {high}");
     }
     /// The ground once heated itself in hot damp air, until the temperature had no value.
     #[test]

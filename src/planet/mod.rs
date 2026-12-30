@@ -9,6 +9,7 @@ use std::sync::{Arc, LazyLock};
 mod aftermath;
 pub mod books;
 mod carbon;
+pub mod orbit;
 mod climate;
 mod coasts;
 mod crust;

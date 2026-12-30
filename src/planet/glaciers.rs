@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// Melt per degree-day, m of water: 3 mm for snow, 8 mm for ice (Huybrechts et al. 1991).
-const MELT_SNOW: f32 = 0.003;
+pub(super) const MELT_SNOW: f32 = 0.003;
 const MELT_ICE: f32 = 0.008;
 /// Ice yields at 0.5-1 bar; 0.55 bar over its weight gives this height, km.
 pub(super) const YIELD: f32 = 0.0061;

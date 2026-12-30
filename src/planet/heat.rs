@@ -10,7 +10,9 @@
 //! Air that rises in the tropics is left out on purpose. It gives off a great deal of heat as it rains, but carries nearly as much
 //! away again at height, and the sum is small. So only vapour moved by storms and by winds along the parallels counts here, and the
 //! little that is left over counts as mixing of dry warmth.
-use super::climate::{co_albedo, radiates, KELVIN};
+use super::climate::{keeps, radiates, BREEZE, KELVIN};
+use super::orbit::Orbit;
+use super::shine::{even_out, SOAK};
 use super::currents::Currents;
 use super::winds::{self, Belts};
 use super::*;
@@ -24,17 +26,19 @@ const MIX: f32 = 0.08;
 const TURNS: f32 = 1.0e6;
 /// Warmth of the layer of air that the prevailing winds move, W yr/m^2 per degree: 2.5 km deep.
 const LAYER: f32 = 0.08;
-/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea, or a column of air with 1 m of soil. Under sea ice a metre melts
+/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea, or a column of air with its vapour, the 2.6 m of soil that the warmth of a year reaches and the water that freezes there (fitted, see earth.rs). Under sea ice a metre melts
 /// and freezes again each year, which holds back as much warmth again (roughly).
 const SEA: f32 = 7.2;
-const LAND: f32 = 0.38;
+const LAND: f32 = 0.8;
 const ICE: f32 = 0.8;
+/// How much warmer than the air the ground gets for every W/m^2 of sunlight that it keeps and does not spend on evaporation, C.
+pub(super) const SKIN: f32 = 1.0 / super::shine::SPREAD;
+/// Warmest month on melting ice, C.
+const OVER_ICE: f32 = 1.0;
 /// Heat that turns a metre of water a year to vapour, W/m^2.
 pub(super) const LATENT: f32 = 77.6;
 /// Vapour in saturated air grows by this share per degree.
 const MOIST: f32 = 0.062;
-/// Yearly cycle of sunlight at the top of the air, W/m^2, times the sine of latitude (North 1975: 0.796 x 340).
-const CYCLE: f32 = 271.0;
 
 /// Edges of the cells of the coarse grid, as the operator needs them.
 #[derive(Clone, Default)]
@@ -78,15 +82,21 @@ impl Edges {
 pub struct Warmth {
     /// Yearly mean, C.
     pub mean: Vec<f32>,
-    /// The year's cycle around it, C: the part in step with the northern summer, and the part a quarter of a year behind.
+    /// The year's cycle around it, C: the part in step with the northern summer, and, as a negative number, the part a quarter of a year behind.
     pub cycle: Vec<[f32; 2]>,
+    /// Share of the light over open ground that falls on snow.
+    pub(super) snow: Vec<f32>,
+    /// How much wider the year's cycle of the ground is than that of the air, C, in the same two parts.
+    pub(super) ground: Vec<[f32; 2]>,
+    /// Heat that melting ice takes up in summer and gives back as it freezes, W/m^2 per degree of the year's cycle.
+    pub(super) melts: Vec<f32>,
     /// Mixing by storms, m^2/s, which follows the contrasts it wears down with a lag.
     pub(super) storms: Vec<f32>,
     pub(super) sea: Currents,
     /// Sunlight kept, heat from inside and heat radiated to space by the whole planet, W/m^2.
     pub books: [f32; 3],
 }
-crate::fields!(Warmth { mean, cycle, storms, sea, books });
+crate::fields!(Warmth { mean, cycle, snow, ground, melts, storms, sea, books });
 /// What lies under the air in each cell of the coarse grid.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Under {
@@ -101,6 +111,11 @@ pub(super) struct Under {
     pub vapour: f32,
     /// Height of ground and ice above the sea, km.
     pub top: f32,
+    /// Land without a sheet of ice: rain and snow, m a year, and its height, km.
+    pub falls: f32,
+    pub high: f32,
+    /// How much warmer than the air above it all the land here would get for every W/m^2 of light that it keeps, C.
+    pub skin: f32,
 }
 
 /// How strongly each cell is tied to its neighbours.
@@ -345,16 +360,25 @@ pub(super) fn storms(g: &Grid, warm: &[f32], spin: f32) -> Vec<f32> {
 
 impl Warmth {
     pub fn new(g: &Grid) -> Warmth {
-        Warmth { mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: vec![[0.0; 2]; g.n], ..Default::default() }
+        Warmth { mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: g.pos.iter().map(|p| [20.0 * p.y, 5.0 * p.y]).collect(), snow: vec![0.0; g.n], ground: vec![[0.0; 2]; g.n], melts: vec![0.0; g.n], ..Default::default() }
     }
     /// Move towards balance in `rounds` rounds. The sun gives `solar` times today's light, `forcing` W/m^2 are held back beyond today's
     /// and `inner` come from below.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn settle(&mut self, g: &Grid, e: &Edges, belts: &Belts, under: &[Under], solar: f32, forcing: f32, inner: f32, rounds: usize) {
+    pub(super) fn settle(&mut self, g: &Grid, e: &Edges, belts: &Belts, under: &[Under], orbit: Orbit, solar: f32, forcing: f32, inner: f32, rounds: usize) {
         // Ice that spreads makes the cold worse, so a round falls short of the answer and never overshoots it. A little less than a full
         // step keeps ice from flickering all the same.
         const LAG: f32 = 0.2;
-        let sun = |i: usize| 340.2 * solar * (1.0 - 0.482 * 0.5 * (3.0 * g.pos[i].y.powi(2) - 1.0));
+        // Snow feels the cycle of the ground, which is wider than that of the air above, see `Sim::climate_step`.
+        let turned: Vec<[f32; 2]> = self.cycle.iter().zip(&self.ground).map(|(c, w)| [c[0] + w[0], c[1] + w[1]]).collect();
+        // What each place keeps, and the temperature for which it was worked out: in the last rounds little changes.
+        let (mut light, mut known) = (vec![None; g.n], vec![(f32::MAX, [0f32; 4]); g.n]);
+        let mut sun = |i: usize, t: f32| {
+            if (known[i].0 - t).abs() > 0.01 {
+                known[i] = (t, keeps(g.pos[i].y, t, [turned[i][0], -turned[i][1]], &under[i], &orbit, &mut light[i]).map(|x| x * solar));
+            }
+            known[i].1
+        };
         let now = storms(g, &self.mean, belts.spin);
         self.storms = if self.storms.len() == g.n { self.storms.iter().zip(&now).map(|(a, b)| 0.5 * (a + b)).collect() } else { now };
         let mut ties = Ties::new(g, e, belts, under, &self.mean, &self.storms, &self.sea);
@@ -372,7 +396,7 @@ impl Warmth {
                 .map(|i| {
                     let t = x[i];
                     let (out, more) = radiates(t + KELVIN, forcing + under[i].kept);
-                    let light = sun(i) * co_albedo(g.pos[i].y, t, &under[i]);
+                    let light = sun(i, t)[0];
                     (more * (1.0 + LAG), light + inner + ties.rest[i] - out + more * (1.0 + LAG) * t)
                 })
                 .unzip();
@@ -402,17 +426,46 @@ impl Warmth {
             // Sea ice cuts the sea off from the air.
             let open = smooth(-9.0, -1.0, t);
             let (_, more) = radiates(t + KELVIN, forcing + u.kept);
-            own.push(Complex(more as f64, (YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))) as f64));
-            rhs.push(Complex((CYCLE * solar * g.pos[i].y * co_albedo(g.pos[i].y, t, u)) as f64, 0.0));
+            own.push(Complex((more + self.melts[i]) as f64, (YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))) as f64));
+            let [_, now, late, snow] = sun(i, t);
+            self.snow[i] = snow / solar.max(1e-6);
+            // Time runs as e^(it), so what comes late counts as negative.
+            rhs.push(Complex(now as f64, -late as f64));
         }
+        // Light that the ground keeps and does not spend on evaporation makes it warmer than the air above in summer, and the lack of it colder in winter. Winds even that out
+        // as they do with the warmth of dry ground over the year.
+        let lit: Vec<[f32; 2]> = under.iter().enumerate().map(|(i, u)| {
+            if u.land <= 0.0 {
+                return [0.0; 2];
+            }
+            let y = g.pos[i].y;
+            let keeps = keeps(y, self.mean[i], [turned[i][0], -turned[i][1]], &Under { land: 1.0, ..*u }, &orbit, &mut None);
+            [(keeps[1] - SOAK * orbit.cycle(y)) * solar, -keeps[2] * solar].map(|x| x * u.land * u.skin)
+        }).collect();
+        let [now, late] = [0, 1].map(|k| even_out(g, &lit.iter().map(|x| x[k]).collect::<Vec<_>>()));
+        self.ground = now.into_iter().zip(late).map(|(a, b)| [a, b]).collect();
         let mut cycle: Vec<Complex> = self.cycle.iter().map(|c| Complex(c[0] as f64, c[1] as f64)).collect();
         iterate(g, &ties, &own, &rhs, &mut cycle, 1e-2);
+        // Melting ice stays at the freezing point until it is gone, however much light there is and however warm the air above. It takes heat from that air as any ground
+        // does, but no more than keeps the warmest month there. What it takes in summer it gives back in winter, when water freezes again.
+        for i in 0..g.n {
+            let (u, t) = (&under[i], self.mean[i]);
+            let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t)) + u.land * u.sheet;
+            let most = (OVER_ICE - t + 6.0 * u.top).max(OVER_ICE);
+            let ties = Complex(own[i].0 - self.melts[i] as f64 + ties.here[i] as f64, own[i].1);
+            let (ties, wide) = (ties.0.hypot(ties.1) as f32, cycle[i].0.hypot(cycle[i].1) as f32);
+            let needs = if ice > 0.02 { ((ties + self.melts[i]) * (wide / most).powf(ice) - ties).clamp(0.0, BREEZE * ice) } else { 0.0 };
+            let less = ice * (1.0 - most / wide.max(most));
+            self.ground[i] = [self.ground[i][0] - less * cycle[i].0 as f32, self.ground[i][1] - less * cycle[i].1 as f32];
+            // Halfway, or it would swing to and fro with the snow around it.
+            self.melts[i] = 0.5 * (self.melts[i] + needs);
+        }
         self.cycle = cycle.iter().map(|c| [c.0 as f32, c.1 as f32]).collect();
         let (mut books, mut all) = ([0f64; 3], 0f64);
         for i in 0..g.n {
             let t = self.mean[i];
             let a = g.area[i] as f64;
-            books[0] += a * (sun(i) * co_albedo(g.pos[i].y, t, &under[i])) as f64;
+            books[0] += a * sun(i, t)[0] as f64;
             books[2] += a * radiates(t + KELVIN, forcing + under[i].kept).0 as f64;
             all += a;
         }
@@ -459,7 +512,7 @@ impl Even {
         Even { air: Warmth::new(g), under, edges: Edges::new(g) }
     }
     pub fn settle(&mut self, g: &Grid, c: &Climate, rounds: usize) {
-        self.air.settle(g, &self.edges, &Belts::new(24.0, 14.0, 0.0), &self.under, c.solar, c.forcing, c.inner, rounds);
+        self.air.settle(g, &self.edges, &Belts::new(24.0, 14.0, 0.0), &self.under, c.orbit, c.solar, c.forcing, c.inner, rounds);
     }
 }
 
@@ -473,7 +526,7 @@ mod tests {
         g.pos.iter().map(|&p| {
             let x = |k: u32| (0.5 + 1.2 * fbm(p * 1.7, k, 4)).clamp(0.0, 1.0);
             let land = x(3);
-            Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
+            Under { land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), falls: x(9), high: 3.0 * (x(8) - 0.5).max(0.0), skin: 0.05, vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
         }).collect()
     }
     /// Storms feed on the contrast between warm and cold belts, not on that of a single island or bay.
@@ -553,7 +606,7 @@ mod tests {
             let (mut still, mut rounds) = (0, 0);
             while still < 2 && rounds < 100 {
                 let was = w.mean.clone();
-                w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, solar, forcing, inner, 50);
+                w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, Orbit::default(), solar, forcing, inner, 50);
                 let most = w.mean.iter().zip(&was).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
                 still = if most < 0.05 { still + 1 } else { 0 };
                 rounds += 1;
@@ -608,7 +661,7 @@ mod tests {
         let run = |vapour: &dyn Fn(V3) -> f32| {
             let under: Vec<Under> = g.pos.iter().map(|&p| Under { vapour: vapour(p), ..Default::default() }).collect();
             let mut w = Warmth::new(&g);
-            w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, c.solar, 0.0, 0.0, 100);
+            w.settle(&g, &e, &Belts::new(24.0, 14.0, 0.0), &under, c.orbit, c.solar, 0.0, 0.0, 100);
             w
         };
         let side = |w: &Warmth, on: bool| {
