@@ -526,6 +526,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Cause:** it needed more lava than nearly any cell ever has.
 - **Test:** `full_history_ends_near_earth`, by the share of land where the maps show volcanoes
 
+### A mountain and a volcano that took turns
+- **Seen:** two runs of the same program over the same planet gave the same mountains, trees and ships, but not in the same order. Between 2 and 110 of them had changed places.
+- **Cause:** a volcano and a summit can stand on the same spot, and then neither comes before the other. What broke the tie was the order of a hash map, which Rust shuffles anew each time a program starts. So now the volcano was drawn in front, now the mountain.
+- **Fix:** the kinds of symbols are kept in a sorted map.
+- **Test:** none of its own, since on the small planets of the tests no two stand on one spot. It showed when a faster way to find room for symbols was compared with the old one on a whole planet.
+- **Lesson:** the old way did not even agree with itself. Before blaming the new program for a difference, run the old one twice.
+
 ### An ocean in camouflage
 - **Seen:** the open sea of the fantasy map was covered in patches of brown.
 - **Cause:** thin lines follow the shore, one of them at a certain distance. Distances were only worked out up to 700 km, so all water farther out was "at" 700 km, and where the map was small enough the fourth line fell on it.

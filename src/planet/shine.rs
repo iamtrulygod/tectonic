@@ -123,7 +123,7 @@ impl Cover {
 /// in which a wind of 5 m/s would go 800 km, but winds turn. This is what suits the seasons of the real Earth best, and what the tropics gain without their forests.
 const CARRY: f32 = 350.0;
 /// Winds carry warmth to cooler places near by: own = w - CARRY^2 d2w/dx2. None is gained or lost.
-pub(super) fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
+pub(super) fn even_out<const N: usize>(g: &Grid, own: &[[f32; N]]) -> Vec<[f32; N]> {
     carried(g, own, &vec![0.0; g.n], CARRY)
 }
 /// Dust that winds raise from bare, dry ground in a year, g/m^2, so that all of the Earth's comes to 5,000 million tons (Kok et al. 2021), and how far they carry it on average, km, so that
@@ -134,7 +134,7 @@ const FLIES: f32 = 600.0;
 /// How much of that the wind takes is known only roughly: a third to a half on the plains of Iceland, about a hundredth on the Copper River in Alaska.
 const SILT: f32 = 100.0;
 /// Spread out what winds carry so many km on average, and lose none. It hangs low, as vapour does, so less of it gets up to high ground; `top` is the height of ground and ice, km.
-pub(super) fn carried(g: &Grid, own: &[f32], top: &[f32], reach: f32) -> Vec<f32> {
+pub(super) fn carried<const N: usize>(g: &Grid, own: &[[f32; N]], top: &[f32], reach: f32) -> Vec<[f32; N]> {
     let reach = reach * reach;
     // The ties stay the same all the while, and a pentagon has none to a sixth neighbour.
     let ties: Vec<([f32; 6], f32)> = (0..g.n)
@@ -142,7 +142,7 @@ pub(super) fn carried(g: &Grid, own: &[f32], top: &[f32], reach: f32) -> Vec<f32
             let (mut tie, mut all) = ([0.0; 6], 1.0);
             for (k, &j) in g.nb(i).iter().enumerate() {
                 let (up, both) = (top[j as usize] - top[i], reach * g.elen[i][k] / (g.dist[i][k] * g.area[i]));
-                let climbs = |up: f32| (-up.max(0.0) / water::CLIMB).exp();
+                let climbs = |up: f32| if up > 0.0 { (-up / water::CLIMB).exp() } else { 1.0 };
                 tie[k] = both * climbs(-up);
                 all += both * climbs(up);
             }
@@ -153,7 +153,12 @@ pub(super) fn carried(g: &Grid, own: &[f32], top: &[f32], reach: f32) -> Vec<f32
     for _ in 0..60 {
         std::mem::swap(&mut w, &mut old);
         for ((w, &own), (ring, (tie, all))) in w.iter_mut().zip(own).zip(g.ring.iter().zip(&ties)) {
-            *w = ring.iter().zip(tie).fold(own, |s, (&j, t)| s + t * old[j as usize]) / all;
+            // Several quantities at once cost hardly more than one.
+            let mut sum = own;
+            for (&j, t) in ring.iter().zip(tie) {
+                sum.iter_mut().zip(&old[j as usize]).for_each(|(s, old)| *s += t * old);
+            }
+            *w = sum.map(|s| s / all);
         }
     }
     w
@@ -283,16 +288,17 @@ impl Sim {
         if self.steps == 0 {
             return vec![0.0; self.cg.n];
         }
+        // Three cells of the coarse grid draw on each cell of the map.
+        let loose: Vec<f32> = (0..self.g.n).into_par_iter().with_min_len(1024).map(|i| if !self.sea[i] && self.ice[i] <= 0.05 && self.lake[i] <= 0.002 { self.loose(i) } else { 0.0 }).collect();
         let own = self.gather.sum(|i, w| {
-            let open = !self.sea[i] && self.ice[i] <= 0.05 && self.lake[i] <= 0.002;
             let top = (self.z[i] - self.sea_level).max(0.0) + self.ice[i] * 0.7;
             let w = w * self.g.area[i];
-            [w, if open { w * self.loose(i) } else { 0.0 }, w * top]
+            [w, w * loose[i], w * top]
         });
-        let part = |k: usize, much: f32| -> Vec<f32> { own.iter().map(|x| much * x[k] / x[0].max(1.0)).collect() };
+        let (raised, top): (Vec<[f32; 1]>, Vec<f32>) = own.iter().map(|[all, loose, top]| ([RAISED * loose / all.max(1.0)], top / all.max(1.0))).unzip();
         // Silt is coarse and falls near the ground that it was raised from: if it went 100 km on average, the middle of Greenland would get 15 times the dust that its ice holds. It once rose from all cold bare
         // ground, and dropped 20 to 70 g a year on each m^2 of Baffin and Ellesmere Island, a thousand times what the ice there holds. No ice age could begin.
-        carried(&self.cg, &part(1, RAISED), &part(2, 1.0), FLIES)
+        carried(&self.cg, &raised, &top, FLIES).into_iter().flatten().collect()
     }
     /// What lies in each cell of the coarse grid, for the balance of heat.
     pub(super) fn under(&self, shine: &[Shine]) -> Vec<Under> {
@@ -333,10 +339,10 @@ impl Sim {
     pub(super) fn dry_out(&mut self, shine: &[Shine]) {
         // Gather on the coarse grid, let winds even it out, and give it back.
         let sums = self.gather.sum(|i, w| [w * shine[i].dries * self.g.area[i], w * self.g.area[i]]);
-        let own: Vec<f32> = sums.iter().map(|[x, all]| x / all.max(1.0)).collect();
+        let own: Vec<[f32; 1]> = sums.iter().map(|[x, all]| [x / all.max(1.0)]).collect();
         // As a share of warmth in kelvin, which stays above -1 however it is averaged or eased.
         let air: Vec<f32> =
-            even_out(&self.cg, &own).iter().zip(&self.air.mean).map(|(&heat, t)| place_warmth(t + KELVIN, self.clim.forcing, heat)).collect();
+            even_out(&self.cg, &own).iter().zip(&self.air.mean).map(|(&[heat], t)| place_warmth(t + KELVIN, self.clim.forcing, heat)).collect();
         // Slowly enough for the water cycle to follow: each acts on what the other did a step ago.
         let rate = 1.0 - (-self.dt / 2.0).exp();
         for i in 0..self.g.n {
@@ -434,19 +440,19 @@ mod tests {
         let g = Grid::new(4);
         let spot = v3(0.3, 0.5, 0.8).norm();
         // A desert 1100 km across the middle, 10 C too warm.
-        let own: Vec<f32> = g.pos.iter().map(|p| if p.dot(spot) > 0.985 { 10.0 } else { 0.0 }).collect();
+        let own: Vec<[f32; 1]> = g.pos.iter().map(|p| [if p.dot(spot) > 0.985 { 10.0 } else { 0.0 }]).collect();
         let w = even_out(&g, &own);
-        let sum = |v: &[f32]| v.iter().zip(&g.area).map(|(x, a)| x * a).sum::<f32>();
+        let sum = |v: &[[f32; 1]]| v.iter().zip(&g.area).map(|([x], a)| x * a).sum::<f32>();
         assert!((sum(&w) / sum(&own) - 1.0).abs() < 0.02, "{} of {}", sum(&w), sum(&own));
-        let at = |km: f32| w[g.nearest((spot + spot.east_north().0 * (km / R_EARTH)).norm()) as usize];
+        let at = |km: f32| w[g.nearest((spot + spot.east_north().0 * (km / R_EARTH)).norm()) as usize][0];
         // The middle of a round spot on flat ground keeps 1 - x K1(x) of its warmth, where x is its radius over the reach of the winds and K1 a Bessel function.
         let x = 0.985f32.acos() * R_EARTH / CARRY;
         let bessel = (0..200).map(|k| 0.05 * k as f32 + 0.025).map(|t| 0.05 * (-x * t.cosh()).exp() * t.cosh()).sum::<f32>();
         let exact = 10.0 * (1.0 - x * bessel);
         assert!((at(0.0) - exact).abs() < 0.5, "{:.2} C in the middle instead of {exact:.2}", at(0.0));
         assert!(at(1500.0) < 0.5 * at(0.0) && at(6000.0) < 0.02 * at(0.0), "{} {} {}", at(0.0), at(1500.0), at(6000.0));
-        let flat = even_out(&g, &vec![3.0; g.n]);
-        assert!(flat.iter().all(|x| (x - 3.0).abs() < 1e-3));
+        let flat = even_out(&g, &vec![[3.0]; g.n]);
+        assert!(flat.iter().all(|[x]| (x - 3.0).abs() < 1e-3));
     }
     /// Dry ground warms the surface at no cost to the planet.
     #[test]

@@ -558,9 +558,8 @@ impl Warmth {
             let (soaks, gets) = (SOAK * solar, land * u.skin);
             [(now - soaks * orbit.cycle(y)) * gets, -late * gets, (twice - soaks * orbit.twice(y)) * gets, -behind * gets, land + u.land * u.sheet * lowly(u.rims)]
         }).collect();
-        let [now, late, twice, behind, land] = [0, 1, 2, 3, 4].map(|k| even_out(g, &lit.iter().map(|x| x[k]).collect::<Vec<_>>()));
-        let over = |a: &[f32], b: &[f32]| -> Vec<[f32; 2]> { (0..g.n).map(|i| if land[i] > 1e-4 { [a[i] / land[i], b[i] / land[i]] } else { [0.0; 2] }).collect() };
-        (self.ground, self.ground2) = (over(&now, &late), over(&twice, &behind));
+        (self.ground, self.ground2) =
+            even_out(g, &lit).into_iter().map(|[now, late, twice, behind, land]| if land > 1e-4 { ([now / land, late / land], [twice / land, behind / land]) } else { ([0.0; 2], [0.0; 2]) }).unzip();
         let wave = |waves: &mut [[f32; 2]], own: &[Complex], rhs: &[Complex]| {
             let mut x: Vec<Complex> = waves.iter().map(|c| Complex(c[0] as f64, c[1] as f64)).collect();
             iterate(g, &ties, own, rhs, &mut x, 1e-2);

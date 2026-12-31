@@ -138,7 +138,7 @@ Neither is drawn here. The age of the floor and the way it spread are known, so 
 ## Later: still faster
 
 The program was measured and sped up on the processor: a step takes about half as long on the default grid, and [the planets are the same](results.md#speed) to the last bit.
-Three things are left.
+Then the maps: the app only works out the one on screen. Four things are left.
 
 1. **The graphics card: not worth it for now.** A quarter of the work in a step on 120 km cells has to be done in order: water comes down from the divides before the river
    below can be reckoned, hollows fill from the lowest up, and the global winds, currents and temperatures live on only 2,562 cells. A graphics card is slow at all of these. On one core they
@@ -147,10 +147,8 @@ Three things are left.
    Cards also round differently, so the same seed would give another planet on another computer.
 2. **Climate and ground side by side.** Rivers wait for the rain of the same step. If each took what the other gave one step earlier, they could run at the same time.
    An estimated quarter of the time would go. It gives other planets, so it needs the whole set of checks against the Earth.
-3. **Do not calculate what is not used.** The satellite view and the fantasy map are always worked out together, with clouds even if they are switched off. In a timelapse of the satellite view without clouds, the clouds and the paint of
-   the fantasy map took a quarter to a half of the time for each picture (384 pixels to a side, `finish` in `atlas.rs`). Work them out when someone first looks at them. Then look for the same in the simulation: quantities that only
-   a map or a chart shows need no value at every step, only when a moment is kept.
-4. **Faster tests.** Most quick tests still make a planet of their own. Many must, since they change it by hand, but the longest are worth a look: those of landforms and coasts on the maps, of rivers in a steady state, and of young planets.
+3. **Do not calculate what is not used.** The maps [no longer do](results.md#speed). Look for the same in the simulation: quantities that only a map or a chart shows need no value at every step, only when a moment is kept.
+4. **Faster tests.** Those of young planets now share two. Most other quick tests still make a planet of their own. Many must, since they change it by hand, but the longest are worth a look: those of landforms and coasts on the maps, and of rivers in a steady state.
 
 ## Later: the Moon
 

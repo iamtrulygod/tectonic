@@ -195,10 +195,11 @@ impl Sim {
             let (then, now) = (need(self.temp[i], gmst + c.warmer, lean[i]), need(c.temp[i], gmst, now[i]));
             [then[0] / now[0], then[1] / now[1]]
         };
-        self.cover = cells().map(|i| self.grows(i, lean[i], self.fine(&c.wet, i), dries(i), &biota)).collect();
+        let dries: Vec<[f32; 2]> = cells().map(dries).collect();
+        self.cover = cells().map(|i| self.grows(i, lean[i], self.fine(&c.wet, i), dries[i], &biota)).collect();
         // Snow that the air takes back never turns to ice.
         let left: Vec<f32> = cells().map(|i| {
-            let ([a, b], [x, y], ice) = (&self.seasons, dries(i), if self.ice[i] > 0.05 { 0.4 } else { 1.0 });
+            let ([a, b], [x, y], ice) = (&self.seasons, dries[i], if self.ice[i] > 0.05 { 0.4 } else { 1.0 });
             let rain = self.precip[i];
             rain * (1.0 - water::evaporated_share(rain, (0.5 * (a.need[i] * x + b.need[i] * y) * ice).max(0.02), self.cover[i].reach()))
         }).collect();
@@ -226,7 +227,7 @@ mod tests {
         let (mut r, gmst) = (Rains::default(), s.clim.gmst);
         s.rains(&mut r, &lean, gmst, 0);
         // The two halves of the year feed each other, so let both come to rest.
-        let mut rest = |s: &mut Sim, r: &mut Rains, gmst: f32, times: usize, rounds: usize| (0..times).for_each(|_| { s.rains(r, &lean, gmst, rounds); s.steps += 1; });
+        let rest = |s: &mut Sim, r: &mut Rains, gmst: f32, times: usize, rounds: usize| (0..times).for_each(|_| { s.rains(r, &lean, gmst, rounds); s.steps += 1; });
         rest(&mut s, &mut r, gmst, 12, 100);
         let warm = r.clone();
         s.temp.iter_mut().chain(&mut s.air.mean).for_each(|t| *t -= 1.0);

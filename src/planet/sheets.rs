@@ -327,7 +327,10 @@ pub(super) fn creep(g: &Grid, floor: impl Fn(usize) -> f32 + Sync, weather: impl
         // Ice of unknown age has pressed its ground down for long.
         *sunk = vec![f32::NAN; n];
     }
-    let snowy: Vec<u32> = (0..n as u32).into_par_iter().with_min_len(1024).filter(|&i| floor(i as usize) <= 0.0 && weather(i as usize).gain(0.0, false) > 0.0).collect();
+    // What is known of the weather is not asked for again. A cell counts as looked at only once ice comes near, see `deep`.
+    let known: Vec<Option<Weather>> = (0..n).into_par_iter().with_min_len(1024).map(|i| (floor(i) <= 0.0).then(|| weather(i))).collect();
+    let snowy: Vec<u32> = (0..n as u32).into_par_iter().with_min_len(1024).filter(|&i| known[i as usize].is_some_and(|w| w.gain(0.0, false) > 0.0)).collect();
+    let weather = |i: usize| known[i].unwrap_or_else(|| weather(i));
     let all = (0..n as u32).filter(|&i| on[i as usize]).collect();
     let mut s = Growth { g, look: weather, weather: vec![None; n], on, all, inward: vec![f32::MAX; n], into: vec![0.0; n], flow: vec![0.0; n], net: vec![0.0; n], seen: vec![(0, f32::MAX); n], lost: vec![false; n], sunk: Some(sunk) };
     // An edge crosses some 100 km in a thousand years at most.
@@ -491,9 +494,12 @@ impl Sim {
         let near = self.blend[i].0[0] as usize;
         // In the ice ages less falls than the seasons say.
         let part = falls / (0.5 * (a + b)).max(1e-9);
-        let [wide, bends] = orbit::crest(self.year(i));
+        let year = self.year(i);
+        let [wide, bends] = orbit::crest(year);
+        // As `lean` says, but the year is known already.
+        let lean = winds::HALF_YEAR * self.swing[i] * year[0] / wide.max(1e-6);
         let bends = if wide > 1e-3 { self.swing[i] * bends / wide } else { self.swing[i] };
-        Weather { temp: self.temp[i] + up, swing: self.swing[i], bends, high: (self.z[i] - self.sea_level).max(0.0), sea: self.sea[i], lean: self.lean(i), falls: [a * part, b * part], most: f32::MAX, thickest: YIELD / self.steep(i).max(1e-6), dust: self.air.dust[near] / falls.max(0.01), silt: self.air.silt.get(near).copied().unwrap_or(0.0) / falls.max(0.01) }
+        Weather { temp: self.temp[i] + up, swing: self.swing[i], bends, high: (self.z[i] - self.sea_level).max(0.0), sea: self.sea[i], lean, falls: [a * part, b * part], most: f32::MAX, thickest: YIELD / self.steep(i).max(1e-6), dust: self.air.dust[near] / falls.max(0.01), silt: self.air.silt.get(near).copied().unwrap_or(0.0) / falls.max(0.01) }
     }
 }
 

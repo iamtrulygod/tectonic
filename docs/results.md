@@ -64,6 +64,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | One rule for all ice, from mountain glaciers to the sheets of the ice ages ([figures](#one-rule-for-all-ice)) | 245 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
 | Snow that ages, gathers dust and takes up heat as it melts ([figures](#dust-old-snow-and-the-heat-of-melting)) | 247 pass | 4.3 | 3.3 | 0.56 / 0.60 | 0.67 / 0.47 | 1.00 / 0.62 | 0.84 / 0.60 | 19 | 0.31 |
 | Ice ages by the ordinary rules, with the real swings of the orbit; sunlight sent back as satellites measure it; ice that melts as the land beside it is warm ([figures](#ice-ages-by-the-ordinary-rules)) | 260 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
+| Only the map on screen is worked out, and a step takes 6 to 10% less work; the planets are the same ([figures](#speed)) | 260 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -1046,6 +1047,33 @@ What it came from:
 - **Less waiting for memory.** Windows takes each big list back when it is dropped, and wipes the pages before it hands them out again. That took 7% of the time. The program now keeps such lists, up to 256 MB.
 - **Only the cells that matter.** Waves, mud on shelves and seas that rise and fall were worked out for the whole planet, although most of it cannot change.
 - **Work that is done once.** Which cell lies nearest, how the ground drains and how the seasons run was worked out several times a step.
+
+**The maps** came next. The satellite view, its clouds and the fantasy map were always worked out together, whichever was on screen. Now the app works out what the view shows, and adds the rest to the same land when another view is chosen.
+Seconds of processor time for one moment on 240 km cells, with the mountains and trees of the fantasy map. The quick map is there first (384 pixels to each of six sides), the fine one (1536) replaces it:
+
+| | Quick map | Fine map |
+|---|---|---|
+| Everything, as before | 8.9 | 114 |
+| Satellite view with clouds | 6.1 | 111 |
+| Satellite view without clouds | 5.3 | 96 |
+| Fantasy map | 6.1 | 79 |
+| Added later: the fantasy map | 1.9 | 3 |
+| Added later: the satellite view with clouds | 3.8 | 64 |
+
+Every map is the same to the last bit in whatever order its parts are added, and eight pictures of the app that switches between views are the same to the pixel as those of the old one.
+
+**The climate** had become dearer, since the planet also [walks through its ice ages](#ice-ages-by-the-ordinary-rules). Some of what it did was done twice, such as the thawing of the same 24 moments of a year, the crest of the year, or dust that three coarse cells
+draw from the same ground, and five quantities were spread by the wind one after another. Thousandths of a second of processor time per step, seed 1:
+
+| Cells | Before | Now | Of that on one core only, before | Now |
+|---|---|---|---|---|
+| 240 km | 150 | 135 | 63 | 55 |
+| 120 km | 363 | 341 | 94 | 81 |
+
+Planets are the same to the last bit: four on 240 km cells after 12 to 14 steps, one on 120 km after 7 and on 60 km after 5. What is left to win there is little: the largest parts of a step on 240 km cells are the snow through the year (18%) and the solver for heat, winds and currents (15%).
+
+**The tests** of young planets each grew their own. Five of them now look at the same two planets, grown once for 500 million years, one of them under heavy fire. That takes 90 seconds instead of 640, and rock, water and inner heat are followed on two planets, not one.
+Three others share a planet without impacts: 55 seconds instead of 94.
 
 **Tried and left out:** solving the heat of the air less exactly. That part would take less than half as long (4 to 5 instead of 12 thousandths of a second), but temperatures would be 0.16 to 0.27 °C off instead of 0.05.
 

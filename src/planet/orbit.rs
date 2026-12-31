@@ -28,7 +28,8 @@ pub(super) fn crest(y: Year) -> [f32; 2] {
     const N: usize = 12;
     static AT: LazyLock<[[f32; 4]; N]> = LazyLock::new(|| std::array::from_fn(|k| { let x = k as f32 * std::f32::consts::TAU / N as f32; [x.cos(), x.sin(), (2.0 * x).cos(), (2.0 * x).sin()] }));
     let waves = |k: usize| { let a = &AT[k % N]; (y[0] * a[0] + y[1] * a[1], y[2] * a[2] + y[3] * a[3]) };
-    let at = |k: usize| { let (a, b) = waves(k); a + b };
+    let all: [f32; N] = std::array::from_fn(|k| { let (a, b) = waves(k); a + b });
+    let at = |k: usize| all[k % N];
     let top = (0..N).max_by(|&a, &b| at(a).total_cmp(&at(b))).unwrap();
     // A parabola through the highest moment and its neighbours.
     let (low, mid, high) = (at(top + N - 1), at(top), at(top + 1));
@@ -125,24 +126,29 @@ fn warmth(year: &Year, k: usize) -> f32 {
 /// Share of the ground that snow hides through the year, and how much more light it sends back than bare ground, against fresh snow that hides everything, where `falls` m of rain and snow fall evenly in a year with mean `temp` and a cycle of `now` in step with the
 /// northern summer and `late` a quarter of a year behind, C.
 pub(super) fn snow_cover(temp: f32, year: Year, falls: f32, dust: f32) -> [[f32; YEAR]; 3] {
+    snow_where(temp, year, falls, dust, |_, t| thaw(t))
+}
+/// The same where `thaws` tells how warm above freezing each moment is, see `thaw`.
+fn snow_where(temp: f32, year: Year, falls: f32, dust: f32, thaws: impl Fn(usize, f32) -> f32) -> [[f32; YEAR]; 3] {
     let swing = year[0].hypot(year[1]) + year[2].hypot(year[3]);
     if falls <= 0.0 || temp - swing > 12.0 {
         return [[0.0; YEAR]; 3];
     }
-    // What falls and what could melt between two moments, m of water.
+    // What falls and what could melt between two moments, m of water, and how much of the old snow still shows through what falls.
     let part = 1.0 / YEAR as f32;
-    let steps: [(f32, f32); YEAR] = std::array::from_fn(|k| {
+    let steps: [(f32, f32, f32); YEAR] = std::array::from_fn(|k| {
         let t = temp + warmth(&year, k);
-        (falls * part * snow_share(t), 365.0 * part * thaw(t))
+        let snow = falls * part * snow_share(t);
+        (snow, 365.0 * part * thaws(k, t), if snow > 0.0 { (-snow / SKIN).exp() } else { 1.0 })
     });
     // Start in the warmest month, and look at the second year.
     let warmest = (0..YEAR).max_by(|&a, &b| steps[a].1.total_cmp(&steps[b].1)).unwrap();
-    let (mut lies, mut cover, mut light, mut heat) = (0f32, [0f32; YEAR], [0f32; YEAR], [0f32; YEAR]);
+    let (mut lies, mut cover, mut tops, mut heat) = (0f32, [0f32; YEAR], [(0f32, 0f32); YEAR], [0f32; YEAR]);
     // Dust in what falls, g per ton, and at the surface.
     let in_snow = dust / falls.max(0.01);
     let (mut dirt, mut fresh, mut lasts) = (in_snow, 1f32, true);
     for k in warmest..warmest + 2 * YEAR {
-        let (snow, melt) = steps[k % YEAR];
+        let (snow, melt, old) = steps[k % YEAR];
         // Bare ground, or as good as.
         if lies + snow < 1e-6 {
             (lies, cover[k % YEAR], heat[k % YEAR]) = (0.0, 0.0, 0.0);
@@ -153,12 +159,15 @@ pub(super) fn snow_cover(temp: f32, year: Year, falls: f32, dust: f32) -> [[f32;
             lasts &= k < warmest + YEAR;
             continue;
         }
-        let old = (-snow / SKIN).exp();
         (dirt, fresh) = (lerp(in_snow, dirt, old), 1.0 - (1.0 - fresh) * old);
         // Look ahead to the middle of the step, since snow darkens fast while it melts.
         let goes = |fresh: f32, dirt: f32| (melt * melts(brightness(fresh, dirt))).min(lies + snow);
-        let half = 0.5 * goes(fresh, dirt);
-        let gone = if melt > 0.0 { goes(fresh * (-half / AGES).exp(), dirt + in_snow * half / SKIN) } else { 0.0 };
+        let gone = if melt > 0.0 {
+            let half = 0.5 * goes(fresh, dirt);
+            goes(fresh * (-half / AGES).exp(), dirt + in_snow * half / SKIN)
+        } else {
+            0.0
+        };
         lies = (lies + snow) - gone;
         // What was in the melted snow stays on top. Water hardly washes it away (Skiles & Painter 2017).
         if gone > 0.0 {
@@ -166,7 +175,7 @@ pub(super) fn snow_cover(temp: f32, year: Year, falls: f32, dust: f32) -> [[f32;
             fresh *= (-gone / AGES).exp();
         }
         cover[k % YEAR] = lies / (lies + HIDES);
-        light[k % YEAR] = (brightness(fresh, dirt) - BARE) / (FRESH - BARE);
+        tops[k % YEAR] = (fresh, dirt);
         heat[k % YEAR] = FREEZES * (snow - gone) / part;
         // Where none is left the next year is like the last.
         if k + 1 == warmest + YEAR && lies <= 0.0 {
@@ -179,20 +188,21 @@ pub(super) fn snow_cover(temp: f32, year: Year, falls: f32, dust: f32) -> [[f32;
     if lasts {
         cover = [1.0; YEAR];
     }
-    light.iter_mut().zip(&cover).for_each(|(l, c)| *l *= c);
+    let light = std::array::from_fn(|k| if cover[k] > 0.0 { (brightness(tops[k].0, tops[k].1) - BARE) / (FRESH - BARE) * cover[k] } else { 0.0 });
     [cover, light, heat]
 }
 /// How much less light an ice sheet sends back through the year than under fresh snow, as a share of what fresh snow adds to that of bare ground, and the heat that freezing snow gives off and melting takes up, W/m^2.
 /// As `snow_cover`, but there is ice below.
 pub(super) fn ice_through_the_year(temp: f32, year: Year, falls: f32, dust: f32) -> [[f32; YEAR]; 2] {
-    let [cover, light, mut heat] = snow_cover(temp, year, falls, dust);
+    let warm: [f32; YEAR] = std::array::from_fn(|k| thaw(temp + warmth(&year, k)));
+    let [cover, light, mut heat] = snow_where(temp, year, falls, dust, |k, _| warm[k]);
     let bare = brightness(0.0, 0.0).min(ICE);
     let dark = std::array::from_fn(|k| (1.0 - light[k] - (1.0 - cover[k]) * (bare - BARE) / (FRESH - BARE)).max(0.0));
     for k in 0..YEAR {
         // What the warmth could melt beyond the snow comes out of the ice.
         let left = 1.0 - cover[k];
         if left > 0.0 {
-            heat[k] -= FREEZES * 365.0 * thaw(temp + warmth(&year, k)) * melts(bare) * left;
+            heat[k] -= FREEZES * 365.0 * warm[k] * melts(bare) * left;
         }
     }
     [dark, heat]
