@@ -124,20 +124,29 @@ impl Cover {
 const CARRY: f32 = 350.0;
 /// Winds carry warmth to cooler places near by: own = w - CARRY^2 d2w/dx2. None is gained or lost.
 pub(super) fn even_out(g: &Grid, own: &[f32]) -> Vec<f32> {
-    carried(g, own, CARRY)
+    carried(g, own, &vec![0.0; g.n], CARRY)
 }
 /// Dust that winds raise from bare, dry ground in a year, g/m^2, so that all of the Earth's comes to 5,000 million tons (Kok et al. 2021), and how far they carry it on average, km, so that
 /// 7 to 24 mg/m^2 come down on Greenland.
 const RAISED: f32 = 160.0;
 const FLIES: f32 = 600.0;
-/// Spread out what winds carry so many km on average, and lose none.
-pub(super) fn carried(g: &Grid, own: &[f32], reach: f32) -> Vec<f32> {
+/// Silt that wind raises again for every m^3 of meltwater from ice sheets, g. The water brings a kilogram of it: rivers from the ice of Greenland carry 0.9 thousand million tons a year (Overeem et al. 2017).
+/// How much of that the wind takes is known only roughly: a third to a half on the plains of Iceland, about a hundredth on the Copper River in Alaska.
+const SILT: f32 = 100.0;
+/// Spread out what winds carry so many km on average, and lose none. It hangs low, as vapour does, so less of it gets up to high ground; `top` is the height of ground and ice, km.
+pub(super) fn carried(g: &Grid, own: &[f32], top: &[f32], reach: f32) -> Vec<f32> {
     let reach = reach * reach;
     // The ties stay the same all the while, and a pentagon has none to a sixth neighbour.
     let ties: Vec<([f32; 6], f32)> = (0..g.n)
         .map(|i| {
-            let tie: [f32; 6] = std::array::from_fn(|k| if k < g.nb(i).len() { reach * g.elen[i][k] / (g.dist[i][k] * g.area[i]) } else { 0.0 });
-            (tie, tie.iter().fold(1.0, |s, t| s + t))
+            let (mut tie, mut all) = ([0.0; 6], 1.0);
+            for (k, &j) in g.nb(i).iter().enumerate() {
+                let (up, both) = (top[j as usize] - top[i], reach * g.elen[i][k] / (g.dist[i][k] * g.area[i]));
+                let climbs = |up: f32| (-up.max(0.0) / water::CLIMB).exp();
+                tie[k] = both * climbs(-up);
+                all += both * climbs(up);
+            }
+            (tie, all)
         })
         .collect();
     let (mut w, mut old) = (own.to_vec(), own.to_vec());
@@ -186,7 +195,11 @@ impl Gather {
 pub(super) fn blended(b: &Blend, v: impl Fn(usize) -> f32) -> f32 {
     b.0.iter().zip(&b.1).map(|(&c, w)| v(c as usize) * w).sum()
 }
-/// The same for several values at once, which the processor can do side by side.
+/// Share of the sea that ice covers all year where the year averages `mean` at its level.
+pub(super) fn frozen(sea: bool, mean: f32) -> f32 {
+    if sea { 1.0 - smooth(-9.0, -1.0, mean) } else { 0.0 }
+}
+/// Several values of the coarse grid at once, which the processor can do side by side.
 pub(super) fn blended_all<const N: usize>(b: &Blend, v: &[[f32; N]]) -> [f32; N] {
     let mut s = [0f32; N];
     for (&c, w) in b.0.iter().zip(&b.1) {
@@ -233,16 +246,38 @@ impl Sim {
     /// How much warmer than the air above it the ground gets for every W/m^2 of sunlight that the place keeps, C: less where water evaporates. In summer the ground is
     /// warmer than the air by this, and in winter colder, so its seasons are wider.
     fn skin_at(&self, i: usize) -> f32 {
-        let spent = if self.ice[i] > 0.05 { 0.0 } else { self.evap.get(i).map_or(0.0, |e| sat(LATENT * e / SUNNY)) };
-        if self.sea[i] { 0.0 } else { heat::SKIN * (1.0 - spent) }
+        let spent = self.evap.get(i).map_or(0.0, |e| sat(LATENT * e / SUNNY));
+        if self.sea[i] || self.ice[i] > 0.05 { 0.0 } else { heat::SKIN * (1.0 - spent) }
+    }
+    /// How much a place gets of the warmth that the ground gives to the air above it: all on open land, none at sea and high on an ice sheet, and the low rims of ice in between.
+    pub(super) fn shares(&self, i: usize) -> f32 {
+        if self.sea[i] { 0.0 } else if self.ice[i] > 0.05 { heat::lowly(self.rims(i)) } else { 1.0 }
     }
     /// How much warmer the half-year around northern midsummer is than the year, C: negative in the south, and little where the year's cycle
     /// lags far behind the Sun.
     pub(super) fn lean(&self, i: usize) -> f32 {
-        let [now, late] = [0, 1].map(|k| blended(&self.blend[i], |c| self.air.cycle[c][k] + self.air.ground[c][k]));
-        winds::HALF_YEAR * self.swing[i] * now / now.hypot(late).max(1e-6)
+        let year = self.year(i);
+        winds::HALF_YEAR * self.swing[i] * year[0] / orbit::crest(year)[0].max(1e-6)
     }
-    /// Dust that settles on each cell of the coarse grid, g/m^2 a year. Winds raise it from dry ground that no plant holds, and carry it on until it falls or is washed out.
+    /// The year at a place, C, before cold ground runs out of heat to lose, see `climate::seasonal`.
+    pub(super) fn year(&self, i: usize) -> orbit::Year {
+        let mut both = [[0f32; 4]; 2];
+        for (&c, w) in self.blend[i].0.iter().zip(&self.blend[i].1) {
+            for (both, of) in both.iter_mut().zip([self.air.aloft(c as usize), self.air.above(c as usize)]) {
+                both.iter_mut().zip(of).for_each(|(a, b)| *a += w * b);
+            }
+        }
+        heat::turns(both[0], both[1], self.shares(i), frozen(self.sea[i], self.fine(&self.air.mean, i)), self.temp[i])
+    }
+    /// Share of the ground from which wind raises dust: dry, and held neither by plants nor by snow.
+    pub(super) fn loose(&self, i: usize) -> f32 {
+        (1.0 - smooth(0.1, 0.4, self.wetness(i))) * sat(1.0 - self.cover[i].green()) * (1.0 - self.fine(&self.air.snow, i))
+    }
+    /// Silt that wind raises from the plains where the meltwater of `ice` leaves it, and drops again in the same cell of the coarse grid, g/m^2 a year.
+    pub(super) fn silt(&self, ice: &sheets::Sheets) -> Vec<f32> {
+        self.gather.sum(|i, w| [w * self.g.area[i], if self.sea[i] { 0.0 } else { w * self.g.area[i] * ice.melt[i] }]).iter().map(|[all, melt]| SILT * melt / all.max(1.0)).collect()
+    }
+    /// Dust that settles in each cell of the coarse grid on open ground and the rims of ice, g/m^2 a year. Winds raise it from dry ground that no plant holds, and carry it on until it falls or is washed out.
     /// Which way they blow is left out.
     pub(super) fn dust(&self) -> Vec<f32> {
         if self.steps == 0 {
@@ -250,15 +285,19 @@ impl Sim {
         }
         let own = self.gather.sum(|i, w| {
             let open = !self.sea[i] && self.ice[i] <= 0.05 && self.lake[i] <= 0.002;
-            let loose = if open { sat(1.0 - self.cover[i].green()) * (1.0 - smooth(0.1, 0.4, self.wetness(i))) } else { 0.0 };
-            [w * self.g.area[i], w * self.g.area[i] * loose]
+            let top = (self.z[i] - self.sea_level).max(0.0) + self.ice[i] * 0.7;
+            let w = w * self.g.area[i];
+            [w, if open { w * self.loose(i) } else { 0.0 }, w * top]
         });
-        let own: Vec<f32> = own.into_iter().map(|[all, dry]| RAISED * dry / all.max(1.0)).collect();
-        carried(&self.cg, &own, FLIES)
+        let part = |k: usize, much: f32| -> Vec<f32> { own.iter().map(|x| much * x[k] / x[0].max(1.0)).collect() };
+        // Silt is coarse and falls near the ground that it was raised from: if it went 100 km on average, the middle of Greenland would get 15 times the dust that its ice holds. It once rose from all cold bare
+        // ground, and dropped 20 to 70 g a year on each m^2 of Baffin and Ellesmere Island, a thousand times what the ice there holds. No ice age could begin.
+        carried(&self.cg, &part(1, RAISED), &part(2, 1.0), FLIES)
     }
     /// What lies in each cell of the coarse grid, for the balance of heat.
     pub(super) fn under(&self, shine: &[Shine]) -> Vec<Under> {
         let [a, b] = &self.seasons;
+        let steps: Vec<[f32; 3]> = (0..self.g.n).into_par_iter().with_min_len(2048).map(|i| if self.sea[i] { [0.0; 3] } else { self.rims(i) }).collect();
         let sums = self.gather.sum(|i, w| {
             let w = w * self.g.area[i];
             let (land, icy) = (!self.sea[i], self.ice[i] > 0.05);
@@ -274,13 +313,19 @@ impl Sim {
                 if land && !icy { w * self.precip[i] } else { 0.0 },
                 if land && !icy { w * (self.z[i] - self.sea_level).max(0.0) } else { 0.0 },
                 w * self.skin_at(i),
+                if land && icy { w * self.precip[i] } else { 0.0 },
+                if land && icy { w * steps[i][0] } else { 0.0 },
+                if land && icy { w * steps[i][1] } else { 0.0 },
+                if land && icy { w * steps[i][2] } else { 0.0 },
             ]
         });
         sums.into_iter()
             .zip(&self.air.dust)
-            .map(|([all, glare, kept, vapour, top, land, sheet, wood, falls, high, skin], &dust)| {
+            .enumerate()
+            .map(|(c, ([all, glare, kept, vapour, top, land, sheet, wood, falls, high, skin, snows, low, mid, up], &dust))| {
+                let dust = dust + self.air.silt.get(c).unwrap_or(&0.0);
                 let (all, open) = (all.max(1.0), (land - sheet).max(1.0));
-                Under { dust, land: land / all, sheet: sheet / land.max(1.0), wood: wood / open, falls: falls / open, high: high / open, skin: skin / land.max(1.0), glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
+                Under { dust, snows: snows / sheet.max(1.0), rims: [low, mid, up].map(|x| x / sheet.max(1.0)), land: land / all, sheet: sheet / land.max(1.0), wood: wood / open, falls: falls / open, high: high / open, skin: skin / open, glare: glare / all, kept: kept / all, vapour: vapour / all, top: top / all }
             })
             .collect()
     }

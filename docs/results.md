@@ -63,6 +63,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Snow, seasons and melting ice by one rule for all times ([figures](#seasons-by-one-rule)) | 244 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
 | One rule for all ice, from mountain glaciers to the sheets of the ice ages ([figures](#one-rule-for-all-ice)) | 245 pass | 4.3 | 3.4 | 0.56 / 0.60 | 0.67 / 0.46 | 1.00 / 0.62 | 0.83 / 0.60 | 19 | 0.31 |
 | Snow that ages, gathers dust and takes up heat as it melts ([figures](#dust-old-snow-and-the-heat-of-melting)) | 247 pass | 4.3 | 3.3 | 0.56 / 0.60 | 0.67 / 0.47 | 1.00 / 0.62 | 0.84 / 0.60 | 19 | 0.31 |
+| Ice ages by the ordinary rules, with the real swings of the orbit; sunlight sent back as satellites measure it; ice that melts as the land beside it is warm ([figures](#ice-ages-by-the-ordinary-rules)) | 260 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -101,6 +102,8 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Trenches as wide as real ones, and waves tuned to the higher sea | 14.6 | 554 | 7 | 32 | 1.06 | 0.78 | 21 | 31 | 48 | 55 |
 | Low land that stays when the cells are halved (dry land not counted) | 13.3 | 457 | 9 | 31 | 1.02 | 0.83 | – | 28 | 49 | 56 |
 | Ice ages with ice sheets | 13.0 | 408 | 10 | 31 | 1.06 | 0.83 | 14 | 28 | 51 | 61 |
+| Snow, seasons, dust and all ice by one rule | 13.3 | 441 | 10 | 33 | 1.02 | 0.83 | 20 | 29 | 45 | 49 |
+| Ice ages by the ordinary rules, with the real swings of the orbit | 13.3 | 449 | 12 | 37 | 1.10 | 0.84 | 20 | 32 | 36 | 54 |
 
 **Storms and ocean currents** brought a step back that its tests did not see: rain falls too evenly, and deserts all but vanished. The limits
 were on the error and the pattern, and both had improved. On 480 km cells its planets also began frozen for some 400 million years, which the next change mended.
@@ -880,7 +883,96 @@ If the first requirement holds, an ice age needs no rules of its own: the same c
   The model's own winds bring less than 1 g.
 - **Today's climate matters:** the model's own summers in Canada are 2 °C cooler than real ones, so ice lasts there more easily than it should.
 
-So the ice ages keep their hand-set cooling for now. The trial is on the branch `ice-ages-by-orbit`.
+So the ice ages kept their hand-set cooling for the time being. The trial is on the branch `ice-ages-by-orbit`. The [next try](#ice-ages-by-the-ordinary-rules) found out why.
+
+### Ice ages by the ordinary rules
+
+The ice ages have lost their own rules. The planet now [walks through the real swings of its orbit](MODEL.md#ice-ages), 5,000 years with each step, and the ice comes and goes by the rules that hold for all times. For that, these rules first had to be right on today's Earth:
+
+| On the map of the Earth | Really | Before | After |
+|---|---|---|---|
+| Mean by latitude, RMS error, °C | – | 3.3 | 2.5 |
+| 41 places, RMS error of the yearly mean, °C | – | 4.3 | 4.1 |
+| Warmest month on land north of 45°, RMS error, °C | – | 4.5 | 3.7 |
+| the same, average error, °C | – | −1.9 | +0.2 |
+| All land, RMS error of the yearly mean, °C | – | 5.5 | 5.3 |
+| Rain on land, m a year | 0.83 | 0.76 | 0.83 |
+| Rain at sea, m a year | 1.05 | 1.02 | 1.09 |
+| Rain on land, RMS error, m a year | – | 0.56 | 0.59 |
+| Land in the right one of 13 climate zones, % | 100 | 48 | 52 |
+| Sunlight that land takes in, W/m² | [211](https://link.springer.com/article/10.1007/s00382-014-2430-z) | – | 219 |
+| Sunlight that the sea takes in, W/m² | [252](https://link.springer.com/article/10.1007/s00382-014-2430-z) | – | 250 |
+| Melt at eight heights in west Greenland, RMS error, m of water a year | – | – | 0.28 |
+| Snow lines of fifteen glaciers, RMS error, km | – | – | 0.27 |
+| Planet as a whole, °C | 14.2 | 14.7 | 15.3 |
+
+Two things got worse: the planet as a whole is 1.1 °C too warm, and the error of rain on land is a little larger. Rain now varies more from place to place than it really does, where it varied just as much before.
+
+**The last 250,000 years**, mean of the last 150,000, on cells of 240 and 120 km. The old way had 16 million km² of ice on America because it was told how cold and how low the sea should be:
+
+| | Really | Old rules, 240 km | 240 km | 120 km |
+|---|---|---|---|---|
+| Colder than today by, °C | 3.3 to 7.2 at the coldest | set by hand | 2.8 | 2.9 |
+| CO₂, ppm | 174 to 299 | not counted | 223 | 222 |
+| Sea lower by, m | 120 to 134 at the lowest | 120, set by hand | 122 | 121 |
+| Ice on North America, million km² | 18.4 at the most, none in warm times | 16.5 | 9.5 | 10.2 |
+| Wear of North America, m per million years | 27 to 46 | 29, set by a share of time | 30, fitted | 38 |
+| Ice left on America after 60,000 years of the summers of 127,000 years ago, % | 0 | – | 62 | 89 |
+
+**It works in part.** Cold, ice on Canada, a falling sea and less CO₂ come by themselves. But once an ice age has come it stays, there is too much ice in Asia and Alaska and too little in Europe, and Antarctica's ice has become more stubborn: at 9 °C more it loses 12 to 21% and not 40 to 43% as before. Really it is more than 70%.
+
+What was in the way, each with an entry among the [interesting bugs](interesting-bugs.md#ice): a cap on the air above ice that made the heat of melting vanish; half of the orbit's summer light missing; CO₂ that only ever fell; silt from every cold field; rims that knew only their own cold; and ice that paid for the thirst of another continent.
+
+**Tried and left out: ground that thaws under thick ice.** Ice on wet ground slides and lies thinner. In eight walks through the last 250,000 years it ended no ice age either, and Asia's ice grew from 5.3 to 7.2 million km². It is on the branch `ice-on-thawed-ground`.
+
+**Speed work found a bug.** At first a step took twice as long on 240 km cells. One way to save time was to work out the rain of only one half of the year per step, and the ice age suddenly became 7 °C cold instead of 3. The saving was not at fault. The vapour of the ice ages had too few rounds to follow the cooling, so
+[too much snow fell as long as it got colder](interesting-bugs.md#rain-that-lagged-behind-the-cold), and with the saving it lagged twice as long. Now it follows, both ways of counting agree, and so do the two grids: before, there were 10.1 and 13.4 million km² of ice on America.
+
+**The same bug sat in the average climate, and froze planets.** The cure first went only into the ice ages. In whole histories one of four planets then fell into a snowball three times in 900 million years, once from 16 °C and 2,100 ppm of CO₂.
+So the ice on the map of the Earth was set free to grow, under less CO₂ and a dimmer Sun. Ice on land north of the equator, million km²:
+
+| | Published version | Rain lags in the average climate | Rain follows |
+|---|---|---|---|
+| 280 ppm of CO₂ | 0 | 0 | 0 |
+| 140 ppm | 10 | 62 | 3 |
+| 100 ppm | 21 | 69 | 20 |
+| The sea freezes over at this share of today's sunlight, % (really [91 to 94](https://pure.mpg.de/pubman/item/item_993665_7/component/file_1618274/ClimDyn-35-2010-887.pdf) in a full climate model) | 94 | 97 | 94 |
+| Snowballs in four whole histories (the Earth had two or three †) | 1 | 3 | 0 |
+
+The published version has the same lag, but its ice fed back less on the climate. With the lag gone, both grids also agree on the ice ages. It hid one weakness: on 120 km cells the hot summers now melt only a tenth of America's ice instead of three tenths.
+They leave 9 million km² either way, but there is less to melt.
+
+**Whole histories,** four planets each, their last 250 million years, before (version 29db818) and after:
+
+| | Earth | 240 km, before | after | 120 km, before | after |
+|---|---|---|---|---|---|
+| Temperature, °C | 14 today | 13.3 | 13.3 | 14.3 | 12.5 |
+| CO₂, ppm | 280, but some 1000 for much of that time | 441 | 449 | 458 | 415 |
+| Ice, % of surface | 10 | 10 | 12 | 8 | 14 |
+| Land, % of surface | 29 | 33 | 37 | 28 | 34 |
+| Crust, today's = 1 | 1 | 1.02 | 1.10 | 1.03 | 1.05 |
+| Wear of land, m per million years | 50 | 45 | 36 | 53 | 34 |
+| Mud to the sea, Gt a year | 17.8 | 14.8 | 12.4 | 15.2 | 11.3 |
+| River water to the sea, thousand km³ a year | 36–46 | 49 | 52 | 49 | 54 |
+| Land with valleys over 1 km deep, % | 21 | 21 | 18 | 26 | 18 |
+| River deltas, million km² | 0.85 | 0.56 | 0.49 | 0.56 | 0.44 |
+| Shores beyond 55° that ice has shaped, % | 92 | 100 | 84 | 100 | 98 |
+| Closing at trenches, mm a year | 55 | 46 | 44 | 39 | 40 |
+| Forest, % of land | 40 | 29 | 32 | 35 | 32 |
+**What got worse is wear.** Land wears down by a fifth less, and rivers bring a sixth less mud, on 240 km cells. The old rules gave every planet with any ice full ice ages, down to the same latitudes each time. Now ice ages are as large as the climate makes them, and most planets have smaller ones:
+from the same four saved planets, ice did 6 to 41% of the wear before and 1 to 15% now. Less wear also leaves more land and thicker crust.
+On 120 km cells the planets are also 1.8 °C colder than before and have 14% ice instead of 8, which is further from today's Earth (10%).
+
+All 50 figures of the coarse histories lie in their ranges. On 120 km cells 49 do. The raggedness of shores that never lay under ice comes to 1.149 where 1.15 is asked: one planet with many small islands has 0.96. The history on fine cells that belongs to the tests (planet 1) has 1.23.
+
+**Four limits were changed,** since good planets failed them:
+
+- CO₂ in whole histories may now lie between 200 and 1400 ppm, not 750. This was needed for one planet of a version in between; all eight now lie between 317 and 490. The real Earth, with about [1000 ppm](https://pmc.ncbi.nlm.nih.gov/articles/PMC8251552/) for most of the time of the dinosaurs, would have failed.
+- Sediment in sight may change by 4% when cells are halved, not 1%. Of 24 planets 5 went beyond 1% before and 12 do now. No sediment is lost, it only lies thicker or thinner on the map. Why it now scatters twice as much is open.
+- Lakes that last a single step are counted on twelve planets or more, not on six. Over 48 planets 13% of them reached the map before and 15% do now, a quarter are allowed.
+- Sand on land and in the deep sea is compared after 300 steps, not 150, where the published version misses the limit on one planet of eleven, too. After 150 hardly 1% of the planet is land. The whole test passes on eight planets.
+
+**What it costs.** Processor time of a step, against the published version: 84% more on 240 km cells, 32% more on 120 km. Walking through the ice ages adds some 70 to 85 ms to each step, whatever the size of the cells.
 
 ### Seas, old and new
 

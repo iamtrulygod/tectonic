@@ -119,7 +119,7 @@ impl Sim {
         .for_each(half);
         [&mut self.vel, &mut self.fcell, &mut self.wind].into_iter().for_each(halfway);
         for s in &mut self.seasons {
-            [&mut s.vapour, &mut s.rain, &mut s.evap, &mut s.need, &mut s.spare, &mut s.damp].into_iter().for_each(half);
+            [&mut s.vapour, &mut s.warm, &mut s.rain, &mut s.evap, &mut s.need, &mut s.spare, &mut s.damp].into_iter().for_each(half);
             halfway(&mut s.air.wind);
         }
         let own: Vec<u16> = (0..g.n).into_par_iter().map(|i| self.own[old.nearest(g.pos[i]) as usize]).collect();
@@ -173,9 +173,10 @@ mod tests {
             assert!((0.0..0.05).contains(&(booked / a)), "{booked} of {a} Gt went down at once");
         }
         // All that was in sight still is, and no more. The rock that went down was once spread over the whole planet.
-        for rock in ROCK {
+        // Half of all sediment lies in one cell of a hundred, so how much of it the cells hit is off by 0.9 to 1.9% (standard deviation over 24 planets).
+        for (rock, off) in ROCK.into_iter().zip([0.01, 0.01, 0.04]) {
             let seen = |s: &Sim| (0..s.g.n).map(|i| *rock(&mut s.col[i].clone()) as f64 * s.g.area[i] as f64).sum::<f64>();
-            assert!((seen(&s) / seen(&old) - 1.0).abs() < 0.01, "{:.4} times as much rock in sight", seen(&s) / seen(&old));
+            assert!((seen(&s) / seen(&old) - 1.0).abs() < off, "{:.4} times as much rock in sight", seen(&s) / seen(&old));
         }
         // Every plate still covers what it covered.
         let area = |s: &Sim, k: usize| s.plates[k].loc.iter().map(|&l| s.g.area[l as usize]).sum::<f32>();

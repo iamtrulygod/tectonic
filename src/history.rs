@@ -682,10 +682,11 @@ mod tests {
     /// stored moment.
     #[test]
     fn the_map_shows_water_that_lasts() {
-        // Many planets of this size have next to no lakes, and which ones do changes with the climate. So go on until there are enough.
+        // Many planets of this size have next to no lakes, and which ones do changes with the climate. So go on until there are enough. Over 48 planets 13 to 15% of blinks
+        // reach the map. On six planets it once was a quarter, by chance.
         let mut all: Vec<[u32; 4]> = vec![];
         let sum = |all: &[[u32; 4]]| -> [u32; 4] { std::array::from_fn(|k| all.iter().map(|a| a[k]).sum()) };
-        for some in [1, 2, 8, 13, 14, 18, 3, 4, 5, 6, 7, 9, 10, 11, 12, 15, 16, 17].chunks(6) {
+        for some in [1, 2, 8, 13, 14, 18, 3, 4, 5, 6, 7, 9, 10, 11, 12, 15, 16, 17, 19, 20, 21, 22, 23, 24].chunks(12) {
             all.extend(some.par_iter().map(|&seed| lasting_water(seed)).collect::<Vec<_>>());
             let [lakes, blinks, ..] = sum(&all);
             if blinks > 100 && lakes > 300 {

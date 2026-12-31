@@ -3,7 +3,7 @@
 //! weathering, in the form used by Krissansen-Totton et al. (2018), and against the carbon that life buries (carbon.rs).
 use super::carbon::{self, Drive, Store};
 use super::heat::Under;
-use super::orbit::Orbit;
+use super::orbit::{self, Orbit, Year};
 use super::shine::{Shine, VEIL};
 use super::*;
 
@@ -13,7 +13,7 @@ const F_OUT: f32 = 8.0;
 /// Share of it that seafloor takes up today. Rocks on land take the rest, or CO2 would not have held steady before industry.
 const SEAFLOOR: f32 = 0.22;
 /// What `wland` adds up to on a map of today's Earth with 280 ppm, km2 of ground that weathers at the standard rate.
-const ROCKS: f32 = 1.326e8;
+const ROCKS: f32 = 1.604e8;
 /// Carbon in the present ocean + atmosphere, Tmol.
 const M0: f32 = 3.2e6;
 
@@ -144,6 +144,10 @@ impl Climate {
     pub(super) fn sun(&self, y: f32) -> f32 {
         self.solar * self.orbit.mean(y)
     }
+    /// Heat held back, W/m^2, after the sea has taken up CO2 so that its logarithm changes by `change`.
+    pub(super) fn colder_sea(&self, change: f32) -> f32 {
+        self.forcing + co2_forcing(self.co2 * change.exp()) - co2_forcing(self.co2)
+    }
     #[cfg(test)]
     pub(super) fn hold(&mut self, ppm: f32) {
         (self.co2, self.carbon) = (ppm, M0 * (ppm / 280.0).sqrt());
@@ -222,9 +226,10 @@ impl Climate {
 const FREEZES: f32 = -2.0;
 /// How well air and sea spread heat, W/m^2 per degree over the planet's radius squared.
 const MERIDIONAL: f32 = 0.58;
-/// Heat radiated to space per degree, W/m^2, and all of it at 0 C (North 1975).
+/// Heat radiated to space per degree, W/m^2: 3.20 for warmth alone, less 1.15 for the vapour that warmer air holds (Sherwood et al. 2020). And all of it at 0 C, so that today's Earth
+/// radiates the 240 W/m^2 that satellites see (CERES; Loeb et al. 2018).
 pub(super) const COOLING: f32 = 2.05;
-const AT_ZERO: f32 = 203.0;
+const AT_ZERO: f32 = 211.4;
 /// 0 C in kelvin.
 pub(super) const KELVIN: f32 = 273.15;
 
@@ -272,41 +277,84 @@ fn seasonal(k: f32, swing: f32) -> f32 {
     swing * k / swing.hypot(k)
 }
 
-/// Share of sunlight that a planet without ice or land sends back, like today's with its clouds.
-const CLEAR: f32 = 0.306;
-/// Light that comes in low is turned away more easily, so the poles send back this much more of it than the planet as a whole (the climate library climlab uses the same).
-const LOW: f32 = 0.078;
-/// Share of sunlight that a place without ice or snow sends back.
-fn clear(y: f32, u: &Under) -> f32 {
-    CLEAR + LOW * 0.5 * (3.0 * y * y - 1.0) + 0.035 * u.land + u.glare
+/// Share of sunlight that land and its clouds send back without snow, over the whole planet, and how much more the poles do, where light comes in low and is turned away more easily.
+/// These two, `SHEET` and `FLOE` were fitted to the light that five belts of today's Earth send back (CERES; Stephens et al. 2015), see `real_belts_send_back_their_real_sunlight`.
+const CLEAR: f32 = 0.31;
+/// Open sea is so much darker.
+const DARKER: f32 = 0.016;
+const LOW: f32 = 0.125;
+/// The same for ice sheets, which stand high under thin, clear air, for the sea under ice, with its cracks, ponds and clouds, and for land that fresh snow hides.
+const SHEET: f32 = 0.71;
+const FLOE: f32 = 0.525;
+const WHITE: f32 = 0.55;
+/// Share of sunlight that clouds over a sea of 15 C send back (47 W/m^2 of 340 over the whole planet, CERES), and the warming that would leave e times fewer of them, C. Low clouds thin over warmer
+/// water: that is worth 0.25 W/m^2 per degree in the tropics and 0.12 beyond them (Sherwood et al. 2020), or 1% of these clouds.
+const DECKS: f32 = 0.15;
+const THINS: f32 = 100.0;
+/// Share of sunlight that a place without ice or snow sends back: land, and the open sea where the year averages `t`.
+fn clear(y: f32, t: f32) -> [f32; 2] {
+    let land = CLEAR + LOW * 0.5 * (3.0 * y * y - 1.0);
+    [land, land - DARKER + DECKS * (((15.0 - t) / THINS).min(1.0).exp() - 1.0)]
+}
+/// Share of sunlight that a place sends back where the year averages `t` by the sea, but for the snow on its open land.
+fn sends_back(y: f32, t: f32, u: &Under) -> f32 {
+    let [land, sea] = clear(y, t);
+    (1.0 - u.land) * lerp(FLOE, sea, smooth(-9.0, -1.0, t)) + u.land * lerp(land, SHEET, u.sheet) + u.glare
 }
 /// Share of sunlight that a place keeps where the year averages `t` by the sea.
 pub(super) fn co_albedo(y: f32, t: f32, u: &Under) -> f32 {
-    let clear = clear(y, u);
     // Trees stand above the snow and keep the land dark.
-    let snow = u.sheet + (snowy(t) - u.sheet).max(0.0) * (1.0 - VEIL * u.wood);
-    let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t)) + u.land * snow.min(1.0);
-    1.0 - clear - (0.61 - clear) * ice
+    let snow = (snowy(t) - u.sheet).max(0.0) * (1.0 - VEIL * u.wood);
+    1.0 - sends_back(y, t, u) - (WHITE - clear(y, t)[0]) * u.land * snow
 }
-/// Sunlight that a place keeps over the year where it averages `t` by the sea, W/m^2, and the cycle of what it keeps, in step with the northern summer and a quarter of a
-/// year behind. `cycle` is that of the ground, and `light` is worked out when first needed. The fourth number is the share of the light over open ground that falls on snow.
-pub(super) fn keeps(y: f32, t: f32, cycle: [f32; 2], u: &Under, orbit: &Orbit, solar: f32, light: &mut Option<[f32; orbit::YEAR]>) -> [f32; 4] {
-    let clear = clear(y, u);
-    let (mean, wave) = (orbit.mean(y), orbit.cycle(y));
-    let [cover, bright, heat] = if u.land > 0.0 { orbit::snow_cover(t - 6.0 * u.high, cycle, u.falls, u.dust) } else { [[0.0; orbit::YEAR]; 3] };
-    let (mut lit, mut hidden, mut spent) = ([0.0; 3], 0.0, [0.0; 3]);
-    if cover.iter().any(|&c| c > 0.0) {
-        let light = light.get_or_insert_with(|| orbit.light(y));
-        (lit, hidden) = (orbit::falls_on(light, &bright), orbit::falls_on(light, &cover)[0]);
-        // Snow takes up heat where and when it melts, and gives it off as it freezes.
-        spent = orbit::falls_on(&heat, &[1.0; orbit::YEAR]).map(|x| x * u.land * (1.0 - u.sheet));
+/// What sunlight does at a place through the year, W/m^2.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Kept {
+    /// What the place keeps on average and the `Year` around it, with the heat that melting takes up and freezing gives off in the course of the year.
+    pub all: [f32; 5],
+    /// The same for its open land alone.
+    pub open: [f32; 5],
+    /// Share of the light over open ground that falls on snow.
+    pub snow: f32,
+    /// Heat that the rims of ice sheets give off over the year as snow freezes there, or take up if negative because more melts.
+    pub freezes: f32,
+}
+/// What a place keeps of the sunlight where it averages `t` by the sea. `ground` is the year of open land, C, and `light` is worked out when first needed.
+pub(super) fn keeps(y: f32, t: f32, ground: Year, u: &Under, orbit: &Orbit, solar: f32, light: &mut Option<[f32; orbit::YEAR]>) -> Kept {
+    let comes = [orbit.mean(y), orbit.cycle(y), 0.0, orbit.twice(y), 0.0];
+    let by = |u: &Under| comes.map(|x| x * (1.0 - sends_back(y, t, u)) * solar);
+    let mut k = Kept { all: by(u), ..Default::default() };
+    // Heat that ice takes up counts where and when it melts, and what snow gives off as it freezes.
+    let evenly = [1.0; orbit::YEAR];
+    let add = |to: &mut [f32; 5], x: [f32; 5], much: f32| to.iter_mut().zip(x).for_each(|(to, x)| *to += much * x);
+    if u.land > 0.0 {
+        k.open = by(&Under { land: 1.0, sheet: 0.0, ..*u });
+        let [cover, bright, heat] = orbit::snow_cover(t - 6.0 * u.high, ground, u.falls, u.dust);
+        if cover.iter().any(|&c| c > 0.0) {
+            let light = light.get_or_insert_with(|| orbit.light(y));
+            k.snow = orbit::falls_on(light, &cover)[0] / comes[0];
+            // Trees stand above the snow and keep the land dark.
+            let (back, whiter) = (orbit::falls_on(light, &bright), (WHITE - clear(y, t)[0]) * (1.0 - VEIL * u.wood) * solar);
+            let [_, spent @ ..] = orbit::falls_on(&heat, &evenly);
+            for (to, open) in [(&mut k.all, u.land * (1.0 - u.sheet)), (&mut k.open, 1.0)] {
+                add(to, back, -whiter * open);
+                add(to, [0.0, spent[0], spent[1], spent[2], spent[3]], open);
+            }
+        }
     }
-    // Ice on land and at sea stays all year. Trees stand above the snow and keep the land dark.
-    let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t)) + u.land * u.sheet;
-    let open = u.land * (1.0 - u.sheet) * (1.0 - VEIL * u.wood);
-    let more = 0.61 - clear;
-    let kept = 1.0 - clear - more * ice;
-    [(mean * kept - more * open * lit[0]) * solar, (wave * kept - more * open * lit[1]) * solar + spent[1], -more * open * lit[2] * solar + spent[2], hidden / mean]
+    // The rims of ice sheets obey the same rule. Where the snow has melted, ice lies bare, which is darker. They once shone like the middle of Antarctica however fast they melted, and no summer could drive them back.
+    let lift = SHEET - clear(y, t)[0];
+    for (share, high) in u.rims.iter().zip(heat::RIMS) {
+        if *share > 0.0 && u.land * u.sheet > 0.0 {
+            let light = light.get_or_insert_with(|| orbit.light(y));
+            let [dark, heat] = orbit::ice_through_the_year(t - 6.0 * high, ground, u.snows, u.dust);
+            add(&mut k.all, orbit::falls_on(light, &dark), u.land * u.sheet * share * lift * solar);
+            let [year, spent @ ..] = orbit::falls_on(&heat, &evenly);
+            add(&mut k.all, [0.0, spent[0], spent[1], spent[2], spent[3]], u.land * u.sheet * share);
+            k.freezes += u.land * u.sheet * share * year;
+        }
+    }
+    k
 }
 /// Sine of latitude at the centre of band i.
 fn x_of(i: usize) -> f32 {
@@ -335,6 +383,58 @@ impl Season {
     }
 }
 impl Sim {
+    /// The winds of the northern summer (`sign` 1) or winter half of the year on the coarse grid: those of the belts, what warm land and cold ice add, m/s, with the part of it that air returning above undoes,
+    /// and how strongly storms mix. `icy` is the share of ice around each cell, and `press` goes on from the last state.
+    pub(super) fn blows(&self, sign: f32, gmst: f32, icy: &[f32], press: &mut Vec<f32>) -> (Belts, Vec<(V3, V3)>, Vec<f32>) {
+        let cg = &*self.cg;
+        let belts = Belts::new(day_length(self.t as f32), gmst, sign);
+        let cold = winds::off_ice(cg, icy, belts.spin);
+        let driven = winds::driven(cg, &self.edges, &self.air.beyond_latitude(cg, sign), belts.spin, press);
+        let push = driven.iter().zip(&cold).map(|(v, c)| (*v + *c, *c * winds::RETURNS)).collect();
+        let warm: Vec<f32> = (0..cg.n).map(|i| self.air.mean[i] + sign * winds::HALF_YEAR * self.air.cycle[i][0]).collect();
+        let storms = heat::storms(cg, &warm, belts.spin);
+        (belts, push, storms)
+    }
+    /// Height of ground and ice above the sea, km. Ice presses the ground down.
+    pub(super) fn tops(&self) -> Vec<f32> {
+        (0..self.g.n).into_par_iter().with_min_len(2048).map(|i| (self.z[i] - self.sea_level).max(0.0) + self.ice[i] * 0.7).collect()
+    }
+    /// Work out the warmth of every place from that of the air at sea level. `near` is the share of land around each cell of the coarse grid. Returns how much warmer the ground makes each place, times its area,
+    /// and how much warmer the northern summer half of the year is, see `lean`.
+    pub(super) fn feel(&mut self, near: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        let top = self.tops();
+        let shares: Vec<f32> = (0..self.g.n).into_par_iter().with_min_len(2048).map(|i| self.shares(i)).collect();
+        let coarse: Vec<[f32; 10]> = (0..self.cg.n).map(|c| {
+            let (a, b) = (self.air.aloft(c), self.air.above(c));
+            [self.air.mean[c], near[c], a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3]]
+        }).collect();
+        let (g, blend, warmth, sea) = (&*self.g, &self.blend, &self.warmth, &self.sea);
+        self.temp.par_iter_mut().zip(&mut self.shelter).zip(&mut self.swing).with_min_len(1024).enumerate().map(|(i, ((temp, shelter), swing))| {
+            let [mean, near, year @ ..] = shine::blended_all(&blend[i], &coarse);
+            let k = uphill((mean + KELVIN) * (1.0 + warmth[i]), top[i]);
+            let year = heat::turns([0, 1, 2, 3].map(|k| year[k]), [4, 5, 6, 7].map(|k| year[k]), shares[i], shine::frozen(sea[i], mean), k - KELVIN);
+            let [wide, _] = orbit::crest(year);
+            (*temp, *shelter, *swing) = (k - KELVIN, near, seasonal(k, wide));
+            ((mean + KELVIN) * warmth[i] * g.area[i], winds::HALF_YEAR * *swing * year[0] / wide.max(1e-6))
+        }).unzip()
+    }
+    /// The plants of a place where the northern summer half of the year is `lean` warmer, and which gets `wet` times the rain of this step in air that takes up `dries` times as much in each half.
+    pub(super) fn grows(&self, i: usize, lean: f32, wet: f32, dries: [f32; 2], biota: &life::Biota) -> Cover {
+        // Nothing grows under the sea, ice or a lake.
+        if self.sea[i] || self.ice[i] > 0.05 || self.lake[i] > 0.002 {
+            return Cover::default();
+        }
+        let [a, b] = &self.seasons;
+        let halves = if lean >= 0.0 { [(a, dries[0]), (b, dries[1])] } else { [(b, dries[1]), (a, dries[0])] };
+        biota.grow(&life::Site {
+            temp: self.temp[i],
+            swing: self.swing[i],
+            rain: halves.map(|(s, _)| s.rain[i] * wet),
+            thirst: halves.map(|(s, dries)| s.thirst(i) * dries),
+            banks: 1.0 - (1.0 - self.banks[i]) * (1.0 - self.swamp[i]),
+            sand: self.col[i].sandy(),
+        })
+    }
     /// A year's rain over what the air could take from leaves: under 0.2 is desert, over 1 can carry forest.
     pub fn wetness(&self, i: usize) -> f32 {
         let [a, b] = &self.seasons;
@@ -514,26 +614,14 @@ impl Sim {
 
         // Local climate: temperature, the water cycle in each season, then what grows and freezes.
         let gmst = self.clim.gmst;
-        let cg = &*self.cg;
+        let cg = &*self.cg.clone();
         let sums = self.gather.sum(|i, w| if self.sea[i] { [w, 0.0, 0.0] } else { [w, w, w * sat(self.ice[i] / 0.5)] });
         let (dry, icy): (Vec<f32>, Vec<f32>) = sums.into_iter().map(|[all, dry, icy]| (dry / all.max(1e-6), icy / all.max(1e-6))).unzip();
         let (near, icy) = (winds::landness(cg, &dry), winds::landness(cg, &icy));
         let blend = self.blend.clone();
         let to_fine = |v: &(dyn Fn(usize) -> f32 + Sync), i: usize| shine::blended(&blend[i], v);
-        let top: Vec<f32> = (0..g.n).into_par_iter().with_min_len(2048).map(|i| (z[i] - sl).max(0.0) + self.ice[i] * 0.7).collect();
-        let coarse: Vec<[f32; 4]> = (0..cg.n).map(|c| {
-            let ([now, late], [a, b]) = (self.air.cycle[c], self.air.ground[c]);
-            [self.air.mean[c], near[c], now + a, late + b]
-        }).collect();
-        let warmth = &self.warmth;
-        // How much warmer the ground makes each place, and how much warmer the northern summer half of the year is, see `lean`.
-        let (extra, lean): (Vec<f32>, Vec<f32>) = self.temp.par_iter_mut().zip(&mut self.shelter).zip(&mut self.swing).with_min_len(1024).enumerate().map(|(i, ((temp, shelter), swing))| {
-            let [mean, near, now, late] = shine::blended_all(&blend[i], &coarse);
-            let k = uphill((mean + KELVIN) * (1.0 + warmth[i]), top[i]);
-            let cycle = now.hypot(late);
-            (*temp, *shelter, *swing) = (k - KELVIN, near, seasonal(k, cycle));
-            ((mean + KELVIN) * warmth[i] * g.area[i], winds::HALF_YEAR * *swing * now / cycle.max(1e-6))
-        }).unzip();
+        let top = self.tops();
+        let (extra, lean) = self.feel(&near);
         self.clim.local = extra.iter().sum::<f32>() / g.area.iter().sum::<f32>();
         // One season per step; both settle within a few steps because they start from the last state.
         let first = self.steps == 0;
@@ -542,10 +630,9 @@ impl Sim {
                 continue;
             }
             let sign = [1.0, -1.0][s];
-            let belts = Belts::new(day_length(t), gmst, sign);
-            let cold = winds::off_ice(cg, &icy, belts.spin);
-            let driven = winds::driven(cg, &self.edges, &self.air.beyond_latitude(cg, sign), belts.spin, &mut self.press[s]);
-            let push: Vec<(V3, V3)> = driven.iter().zip(&cold).map(|(v, c)| (*v + *c, *c * winds::RETURNS)).collect();
+            let mut press = std::mem::take(&mut self.press[s]);
+            let (belts, push, storms) = self.blows(sign, gmst, &icy, &mut press);
+            self.press[s] = press;
             let (own, o) = (&self.seasons[s], &self.seasons[1 - s]);
             let ground: Vec<water::Ground> = (0..g.n)
                 .into_par_iter()
@@ -563,8 +650,6 @@ impl Sim {
                 })
                 .collect();
             let e = &mut self.seasons[s];
-            let warm: Vec<f32> = (0..cg.n).map(|i| self.air.mean[i] + sign * winds::HALF_YEAR * self.air.cycle[i][0]).collect();
-            let storms = heat::storms(cg, &warm, belts.spin);
             e.push = (0..cg.n)
                 .map(|i| {
                     let wind = belts.wind(cg.pos[i]) + push[i].0;
@@ -577,6 +662,7 @@ impl Sim {
                 let [a, b, c, d, e, f] = shine::blended_all(&blend[i], &push);
                 (v3(a, b, c), v3(d, e, f))
             });
+            water::follow(&mut e.vapour, &mut e.warm, &ground);
             let w = water::cycle(&g, &e.air, &mut e.vapour, &ground, gmst, if first { 800 } else { 8 });
             self.rain_closure = w.closure;
             (e.rain, e.evap, e.need, e.damp) = (w.rain, w.evap, w.need, w.damp);
@@ -599,20 +685,7 @@ impl Sim {
         self.ice = ice;
         let grown: Vec<(Cover, f32, f32)> = (0..g.n).into_par_iter().with_min_len(1024).map(|i| {
             let (sea, half) = (self.sea[i], lean[i]);
-            // Nothing grows under the sea, ice or a lake.
-            let mut cover = if sea || self.ice[i] > 0.05 || self.lake[i] > 0.002 {
-                Cover::default()
-            } else {
-                let halves = if half >= 0.0 { [a, b] } else { [b, a] };
-                biota.grow(&life::Site {
-                    temp: self.temp[i],
-                    swing: self.swing[i],
-                    rain: halves.map(|s| s.rain[i]),
-                    thirst: halves.map(|s| s.thirst(i)),
-                    banks: 1.0 - (1.0 - self.banks[i]) * (1.0 - self.swamp[i]),
-                    sand: self.col[i].sandy(),
-                })
-            };
+            let mut cover = self.grows(i, half, 1.0, [1.0; 2], &biota);
             #[cfg(test)]
             if let (Some(c), true) = (self.planted, !sea && self.ice[i] <= 0.05) {
                 cover = c;
@@ -651,6 +724,7 @@ impl Sim {
         self.water -= sink;
         self.deep_water += sink;
         self.space();
+        self.pass_ages(&near, &lean);
     }
 }
 
@@ -714,8 +788,8 @@ mod tests {
     #[test]
     fn melting_snow_takes_up_heat_in_spring() {
         let under = |sheet: f32| Under { land: 1.0, falls: 0.6, sheet, ..Default::default() };
-        let of = |sheet: f32| keeps(0.85, -4.0, [17.0, 0.0], &under(sheet), &Orbit::default(), 0.0, &mut None);
-        let [mean, now, late, _] = of(0.0);
+        let of = |sheet: f32| keeps(0.85, -4.0, [17.0, 0.0, 0.0, 0.0], &under(sheet), &Orbit::default(), 0.0, &mut None).all;
+        let [mean, now, late, ..] = of(0.0);
         eprintln!("{mean:.2} W/m2 over the year, {now:.1} more in midsummer and {late:.1} in autumn");
         assert!(mean == 0.0 && (-15.0..-1.0).contains(&now) && (2.0..15.0).contains(&late));
         assert_eq!(of(1.0)[1..3], [0.0, 0.0], "an ice sheet has its own account");

@@ -185,10 +185,6 @@ pub(super) fn carve(g: &Grid, v: &Rivers, old: &[Valley], w: &Work) -> (Vec<Vall
     (new, fjord)
 }
 
-/// Ice ages come and go tens of times in a step. Ice is at its greatest for this share of the time. Fitted so that the ice sheet of North America wears the land down
-/// as fast as the real one did, by 27 to 46 m per million years.
-pub(super) const COLD: f32 = 0.3;
-
 #[cfg(test)]
 mod tests {
     use super::*;

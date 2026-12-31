@@ -188,23 +188,18 @@ impl Sim {
         let (runoff, loss): (Vec<f32>, Vec<f32>) =
             cells().map(|i| (self.spare[i], if self.ice[i] > 0.05 { 0.0 } else { (water::demand(self.temp[i], gmst) - (self.precip[i] - self.spare[i])).max(0.0) })).unzip();
         // Snow that lasts turns to ice, which gives its water back where it melts.
-        // Ice ages come and go many times within a step, if there is ice on the planet at all. Work out the ice at its
-        // greatest too: it digs where there is none now, as in Norway.
-        let ice_now = self.stats.last().map_or(0.0, |k| k.ice);
-        let ages = smooth(0.005, 0.03, ice_now);
-        let (gl, peak) = rayon::join(|| self.ice_today(&runoff), || (ages > 0.0).then(|| self.ice_sheets(ages)));
+        let gl = self.ice_today(&runoff);
+        self.air.silt = self.silt(&gl);
+        // The orbit swings many times within a step, and the ice comes and goes with it, see ice_ages.rs. So the ice of its swings digs, not that of the average climate, and also where there is none now, as in Norway.
+        let ages = std::mem::take(&mut self.ages);
+        let swings = (ages.sheets.thick.len() == n).then_some(&ages.sheets);
         let water: Vec<f32> = cells().map(|i| runoff[i] - gl.gain[i] + gl.melt[i]).collect();
         // Rivers follow their valley floors, so they can hold their course through land that rises across it.
         let old = &lie.valley;
         let mut v = Rivers::run(&g, z, old, hollows, sea, sl, &water, &loss, &self.swamp);
         let timing = v.summer_flow(&g, &water, &self.first_half());
-        let mostly = |i: usize| peak.as_ref().map_or(gl.thick[i], |p| p.thick[i].max(gl.thick[i]));
-        let ground: Vec<f32> = cells()
-            .map(|i| {
-                let now = gl.grind(i, g.area[i], self.temp[i]);
-                dt * self.p.erosion * peak.as_ref().map_or(now, |p| lerp(now, p.grind(i, g.area[i], self.ice_age_temp(i, ages)), valleys::COLD))
-            })
-            .collect();
+        let mostly = |i: usize| swings.map_or(gl.thick[i], |p| p.thick[i].max(gl.thick[i]));
+        let ground: Vec<f32> = cells().map(|i| dt * self.p.erosion * swings.map_or_else(|| gl.grind(i, g.area[i], self.temp[i]), |p| p.grind(i, g.area[i], ages.temp[i]))).collect();
         v.hold = self.cover.par_iter().with_min_len(1024).map(|c| c.holds()).collect();
 
         // What the surface is made of, and how fast hillslopes and ice wear it down.
@@ -393,6 +388,7 @@ impl Sim {
         self.lake_evap = v.lake_evap;
         (self.banks, self.plain) = (v.banks, v.plain);
         self.discharge = v.q;
+        self.ages = ages;
         moved
     }
 }

@@ -10,8 +10,8 @@
 //! Air that rises in the tropics is left out on purpose. It gives off a great deal of heat as it rains, but carries nearly as much
 //! away again at height, and the sum is small. So only vapour moved by storms and by winds along the parallels counts here, and the
 //! little that is left over counts as mixing of dry warmth.
-use super::climate::{keeps, radiates, BREEZE, KELVIN};
-use super::orbit::Orbit;
+use super::climate::{keeps, radiates, Kept, BREEZE, KELVIN};
+use super::orbit::{crest, Orbit, Year};
 use super::shine::{even_out, SOAK};
 use super::currents::Currents;
 use super::winds::{self, Belts};
@@ -26,14 +26,29 @@ const MIX: f32 = 0.08;
 const TURNS: f32 = 1.0e6;
 /// Warmth of the layer of air that the prevailing winds move, W yr/m^2 per degree: 2.5 km deep.
 const LAYER: f32 = 0.08;
-/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea (fitted, see earth.rs), or on land a column of air (0.32) with its vapour (0.12), the 2.6 m of
-/// soil that the warmth of a year reaches (0.13) and the water that freezes there (0.08). Under sea ice a metre melts and freezes again each year, which holds back
-/// as much warmth again (roughly).
+/// Heat of what follows the seasons, W yr/m^2 per degree: 55 m of sea (fitted, see earth.rs). Under sea ice a metre melts and freezes again each year, which holds back as much warmth again as air and vapour do
+/// (roughly).
 const SEA: f32 = 7.2;
-const LAND: f32 = 0.65;
 const ICE: f32 = 0.8;
-/// How much warmer than the air the ground gets for every W/m^2 of sunlight that it keeps and does not spend on evaporation, C.
-pub(super) const SKIN: f32 = 1.0 / super::shine::SPREAD;
+/// The same for a column of air that reaches down to the sea, and how high ground has to stand to have e times less air above it, km.
+const COLUMN: f32 = 0.32;
+const THINS: f32 = 7.5;
+/// The same for the 2.6 m of soil that the warmth of a year reaches, for the water that freezes and thaws there, and for the snow on an ice sheet, which holds little and passes it on badly.
+const SOIL: f32 = 0.13;
+const FROST: f32 = 0.08;
+const FIRN: f32 = 0.04;
+/// Counted alone these parts give the middle of continents seasons 2.3 C too wide. The seasons of the real Earth want so many times as much; where the rest goes is not known.
+const MORE: f32 = 1.7;
+/// Heat that a degree takes over land. Thin, dry air over high ice holds little and swings widely, damp air by the equator much. One number for all land once gave the middle of Antarctica 5 C too little of a
+/// season and the subtropics 3 C too much.
+fn stores(u: &Under, mean: f32, wide: f32) -> f32 {
+    let t = mean - 6.0 * u.top;
+    let frost = smooth(6.0, -2.0, t - wide) * smooth(-2.0, 6.0, t + wide);
+    MORE * (COLUMN * (-u.top / THINS).exp() + LATENT * MOIST * u.vapour + lerp(SOIL + FROST * frost, FIRN, u.sheet))
+}
+/// How much warmer than the air the ground gets in its season for every W/m^2 of sunlight that it keeps and does not spend on evaporation, C. That is somewhat more than what counts for the whole year, fitted to
+/// the warmest months of coasts and of the far north.
+pub(super) const SKIN: f32 = 1.3 / super::shine::SPREAD;
 /// Warmest month on melting ice, C.
 const OVER_ICE: f32 = 1.0;
 /// Heat that turns a metre of water a year to vapour, W/m^2.
@@ -85,21 +100,28 @@ pub struct Warmth {
     pub mean: Vec<f32>,
     /// The year's cycle around it, C: the part in step with the northern summer, and, as a negative number, the part a quarter of a year behind.
     pub cycle: Vec<[f32; 2]>,
+    /// The second wave of the year in the same way, see `orbit::Year`.
+    pub(super) cycle2: Vec<[f32; 2]>,
     /// Share of the light over open ground that falls on snow.
     pub(super) snow: Vec<f32>,
-    /// How much wider the year's cycle of the ground is than that of the air, C, in the same two parts.
+    /// How much wider the year's cycle of open land is than that of the air above it, C, in the same two parts. Seas and ice have none of it.
     pub(super) ground: Vec<[f32; 2]>,
+    pub(super) ground2: Vec<[f32; 2]>,
     /// Heat that melting ice takes up in summer and gives back as it freezes, W/m^2 per degree of the year's cycle.
     pub(super) melts: Vec<f32>,
     /// Mixing by storms, m^2/s, which follows the contrasts it wears down with a lag.
     pub(super) storms: Vec<f32>,
     pub(super) sea: Currents,
-    /// Dust that settles in a year, g/m^2.
+    /// Dust that settles in a year on open ground and the rims of ice, g/m^2.
     pub(super) dust: Vec<f32>,
+    /// The part of it that ice ground from the rock, and that its meltwater laid out for the wind.
+    pub(super) silt: Vec<f32>,
     /// Sunlight kept, heat from inside and heat radiated to space by the whole planet, W/m^2.
     pub books: [f32; 3],
 }
-crate::fields!(Warmth { mean, cycle, snow, ground, melts, storms, sea, dust, books });
+crate::fields!(Warmth { mean, cycle, cycle2, snow, ground, ground2, melts, storms, sea, dust, silt, books });
+/// Heights of the parts of an ice sheet that may melt, km above the sea.
+pub(super) const RIMS: [f32; 3] = [0.25, 0.75, 1.5];
 /// What lies under the air in each cell of the coarse grid.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Under {
@@ -117,12 +139,73 @@ pub(super) struct Under {
     /// Land without a sheet of ice: rain and snow, m a year, and its height, km.
     pub falls: f32,
     pub high: f32,
-    /// How much warmer than the air above it all the land here would get for every W/m^2 of light that it keeps, C.
+    /// How much warmer than the air above it the open land here gets for every W/m^2 of light that it keeps, C.
     pub skin: f32,
     /// Dust that settles in a year, g/m^2.
     pub dust: f32,
+    /// Shares of the ice sheets here whose top stands at the heights `RIMS`, and what falls there, m a year.
+    pub rims: [f32; 3],
+    pub snows: f32,
 }
 
+/// The year at the surface, C. Open land has wider seasons than the air by what the `ground` adds; `shares` tells how much of that the place gets, see `Sim::shares`. No sea gets warmer than melting ice in its
+/// warmest month where ice covers such a share of it. `mean` is the year's mean, C.
+///
+/// Ice on land has no such limit: its surface stays at the freezing point just because it takes heat from warmer air, and that heat melts it. It once had one, and hardly any ice could melt.
+pub(super) fn turns(air: Year, ground: Year, shares: f32, frozen: f32, mean: f32) -> Year {
+    let keeps = if frozen > 0.0 { let ([wide, _], most) = (crest(air), (OVER_ICE - mean).max(OVER_ICE)); 1.0 - frozen * (1.0 - most / wide.max(most)) } else { 1.0 };
+    [0, 1, 2, 3].map(|k| air[k] * keeps + ground[k] * shares)
+}
+/// Share of the ice of a sheet that lies within 2 km of the height of the sea and gets as much of the warmth of open ground as the land beside it. In west Greenland the ice melts at eight heights from 0.4 to 1.85 km
+/// as the warmth of the tundra beside it says (van de Wal et al. 2012), see `glaciers::tests::ice_melts_as_the_land_beside_it_is_warm`.
+pub(super) fn lowly(rims: [f32; 3]) -> f32 {
+    rims.iter().sum()
+}
+/// Which ice sheet each cell belongs to, `u32::MAX` for none. Cells with ice that touch hold one sheet.
+fn sheets(g: &Grid, under: &[Under]) -> Vec<u32> {
+    let icy = |i: usize| under[i].land * under[i].sheet > 0.0;
+    let (mut of, mut count, mut todo) = (vec![u32::MAX; g.n], 0, Vec::new());
+    for i in 0..g.n {
+        if !icy(i) || of[i] != u32::MAX {
+            continue;
+        }
+        of[i] = count;
+        todo.push(i);
+        while let Some(i) = todo.pop() {
+            for &j in g.nb(i) {
+                if icy(j as usize) && of[j as usize] == u32::MAX {
+                    of[j as usize] = count;
+                    todo.push(j as usize);
+                }
+            }
+        }
+        count += 1;
+    }
+    of
+}
+/// Heat that the ice sheets move about, W/m^2. What melts at the rims of a sheet fell on it as snow, so it takes up no more heat than that snow gave off as it froze, and each sheet's account adds up to nothing. What
+/// does not melt breaks off, and neither side of it is counted. `gains` tells what the rims of a cell give off by themselves, below 0 where more could melt than falls there.
+/// When the rims alone were counted, a planet without a sun still got heat, from snow that froze and never melted. When their thirst had no limit and all the ice of the planet paid for it, warm rims heated the middle
+/// of Antarctica, its rims melted too, and the temperatures ran off to infinity.
+fn shared(g: &Grid, under: &[Under], sheet: &[u32], mut gains: impl FnMut(usize) -> f32) -> Vec<f32> {
+    let count = sheet.iter().filter(|&&s| s != u32::MAX).max().map_or(0, |s| *s as usize + 1);
+    let mut sums = vec![[0f64; 2]; count];
+    // What freezes in each cell beyond what melts there, and what melts beyond what freezes.
+    let mut own = vec![[0f32; 2]; g.n];
+    for i in (0..g.n).filter(|&i| sheet[i] != u32::MAX) {
+        let (u, rims) = (&under[i], gains(i));
+        let middle = orbit::FREEZES * u.snows * u.land * u.sheet * (1.0 - u.rims.iter().sum::<f32>()).max(0.0);
+        own[i] = [middle + rims.max(0.0), (-rims).max(0.0)];
+        (0..2).for_each(|k| sums[sheet[i] as usize][k] += (own[i][k] * g.area[i]) as f64);
+    }
+    (0..g.n)
+        .map(|i| {
+            let Some([freezes, melts]) = sums.get(sheet[i] as usize) else { return 0.0 };
+            let both = freezes.min(*melts);
+            if both <= 0.0 { 0.0 } else { own[i][0] * (both / freezes) as f32 - own[i][1] * (both / melts) as f32 }
+        })
+        .collect()
+}
 /// How strongly each cell is tied to its neighbours.
 pub(super) struct Ties {
     /// W/m^2 per degree in the neighbour, for each neighbour, and per degree here.
@@ -169,7 +252,9 @@ impl Ties {
                 // High ground holds back storms and what they carry, as in water.rs.
                 let hold = (-(under[i].top - under[j].top).abs() / water::CLIMB).exp();
                 let storm = 0.5 * (storms[i] + storms[j]) * hold;
-                let heat = MIX * (hold * TURNS + storm) * 1e-6 * e.tie[i][k];
+                // Only the air above the higher of the two can cross, and over a plateau 3 km high a third is missing. When it was not, the middle of Antarctica was 10 C too warm.
+                let thin = (-under[i].top.max(under[j].top) / THINS).exp();
+                let heat = thin * MIX * (hold * TURNS + storm) * 1e-6 * e.tie[i][k];
                 // Winds bring vapour from the cell they come from, as in water.rs. The mean of both cells would do only where storms mix well: elsewhere
                 // a damp place would cool its neighbours upwind, and the solver would hardly find an answer.
                 let damp = LATENT * (storm * 31.557 / (R_EARTH * R_EARTH) * e.tie[i][k] + 0.5 * flow.abs());
@@ -365,7 +450,19 @@ pub(super) fn storms(g: &Grid, warm: &[f32], spin: f32) -> Vec<f32> {
 
 impl Warmth {
     pub fn new(g: &Grid) -> Warmth {
-        Warmth { dust: vec![0.0; g.n], mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: g.pos.iter().map(|p| [20.0 * p.y, 5.0 * p.y]).collect(), snow: vec![0.0; g.n], ground: vec![[0.0; 2]; g.n], melts: vec![0.0; g.n], ..Default::default() }
+        Warmth { dust: vec![0.0; g.n], mean: g.pos.iter().map(|p| 30.0 - 45.0 * p.y * p.y).collect(), cycle: g.pos.iter().map(|p| [20.0 * p.y, 5.0 * p.y]).collect(), snow: vec![0.0; g.n], ground: vec![[0.0; 2]; g.n], cycle2: vec![[0.0; 2]; g.n], ground2: vec![[0.0; 2]; g.n], melts: vec![0.0; g.n], ..Default::default() }
+    }
+    /// The year of the air over cell `i`, C, and how much wider that of open land there is.
+    pub(super) fn aloft(&self, i: usize) -> Year {
+        Self::year(&self.cycle, &self.cycle2, i)
+    }
+    pub(super) fn above(&self, i: usize) -> Year {
+        Self::year(&self.ground, &self.ground2, i)
+    }
+    fn year(one: &[[f32; 2]], two: &[[f32; 2]], i: usize) -> Year {
+        // Files from before have no second wave.
+        let [a, b] = [one, two].map(|x| x.get(i).copied().unwrap_or_default());
+        [a[0], -a[1], b[0], -b[1]]
     }
     /// Move towards balance in `rounds` rounds. The sun gives `solar` times today's light, `forcing` W/m^2 are held back beyond today's
     /// and `inner` come from below.
@@ -374,19 +471,25 @@ impl Warmth {
         // Ice that spreads makes the cold worse, so a round falls short of the answer and never overshoots it. A little less than a full
         // step keeps ice from flickering all the same.
         const LAG: f32 = 0.2;
-        // Snow feels the cycle of the ground, which is wider than that of the air above, see `Sim::climate_step`.
-        let turned: Vec<[f32; 2]> = self.cycle.iter().zip(&self.ground).map(|(c, w)| [c[0] + w[0], c[1] + w[1]]).collect();
+        // Snow feels the year of the ground, whose seasons are wider than those of the air above, see `Sim::climate_step`.
+        for x in [&mut self.cycle2, &mut self.ground2] {
+            x.resize(g.n, [0.0; 2]);
+        }
+        let cycles: Vec<Year> = (0..g.n).map(|i| self.aloft(i)).collect();
+        let turned: Vec<Year> = (0..g.n).map(|i| { let (a, b) = (cycles[i], self.above(i)); [0, 1, 2, 3].map(|k| a[k] + b[k]) }).collect();
         // What each place keeps, and the temperature for which it was worked out: in the last rounds little changes.
-        let (mut light, mut known) = (vec![None; g.n], vec![(f32::MAX, [0f32; 4]); g.n]);
-        let mut sun = |i: usize, t: f32| {
-            if (known[i].0 - t).abs() > 0.01 {
-                known[i] = (t, keeps(g.pos[i].y, t, [turned[i][0], -turned[i][1]], &under[i], &orbit, solar, &mut light[i]));
-            }
-            known[i].1
+        let mut known = vec![(f32::MAX, Kept::default(), None); g.n];
+        let look = |known: &mut Vec<(f32, Kept, Option<[f32; orbit::YEAR]>)>, x: &[f32]| {
+            known.par_iter_mut().with_min_len(128).enumerate().for_each(|(i, (at, kept, light))| {
+                if (*at - x[i]).abs() > 0.01 {
+                    (*at, *kept) = (x[i], keeps(g.pos[i].y, x[i], turned[i], &under[i], &orbit, solar, light));
+                }
+            });
         };
         let now = storms(g, &self.mean, belts.spin);
         self.storms = if self.storms.len() == g.n { self.storms.iter().zip(&now).map(|(a, b)| 0.5 * (a + b)).collect() } else { now };
         let mut ties = Ties::new(g, e, belts, under, &self.mean, &self.storms, &self.sea);
+        let sheet = sheets(g, under);
         let mut drawn = self.mean.clone();
         let mut x = self.mean.clone();
         for _ in 0..rounds {
@@ -397,12 +500,14 @@ impl Warmth {
                 ties = Ties::new(g, e, belts, &now, &drawn, &self.storms, &self.sea);
             }
             let old = x.clone();
+            look(&mut known, &x);
+            let ice = shared(g, under, &sheet, |i| known[i].1.freezes);
             let (own, rhs): (Vec<f32>, Vec<f32>) = (0..g.n)
                 .map(|i| {
                     let t = x[i];
                     let (out, more) = radiates(t + KELVIN, forcing + under[i].kept);
-                    let light = sun(i, t)[0];
-                    (more * (1.0 + LAG), light + inner + ties.rest[i] - out + more * (1.0 + LAG) * t)
+                    let light = known[i].1.all[0];
+                    (more * (1.0 + LAG), light + ice[i] + inner + ties.rest[i] - out + more * (1.0 + LAG) * t)
                 })
                 .unzip();
             solve(g, &ties, &own, &rhs, &mut x, 1e-3);
@@ -422,55 +527,63 @@ impl Warmth {
             }
         }
         self.mean.iter_mut().zip(&x).for_each(|(t, x)| *t = x.max(-KELVIN + 1.0));
+        look(&mut known, &self.mean);
         // The year's cycle. Its size and lag follow from how much heat the ground can store.
         const YEAR: f32 = 2.0 * std::f32::consts::PI;
         // The rays reach furthest north when `y` is positive, so the cycle is in step with the northern summer.
-        let (mut own, mut rhs) = (Vec::with_capacity(g.n), Vec::with_capacity(g.n));
+        let (mut own, mut rhs, mut own2, mut rhs2) = (Vec::with_capacity(g.n), Vec::with_capacity(g.n), Vec::with_capacity(g.n), Vec::with_capacity(g.n));
         for i in 0..g.n {
             let (u, t) = (&under[i], self.mean[i]);
             // Sea ice cuts the sea off from the air.
             let open = smooth(-9.0, -1.0, t);
             let (_, more) = radiates(t + KELVIN, forcing + u.kept);
-            own.push(Complex((more + self.melts[i]) as f64, (YEAR * (u.land * LAND + (1.0 - u.land) * lerp(ICE, SEA, open))) as f64));
-            let [_, now, late, snow] = sun(i, t);
-            self.snow[i] = snow;
-            // Time runs as e^(it), so what comes late counts as negative.
+            let holds = u.land * stores(u, t, cycles[i][0].hypot(cycles[i][1])) + (1.0 - u.land) * lerp(ICE, SEA, open);
+            let [_, now, late, twice, behind] = known[i].1.all;
+            self.snow[i] = known[i].1.snow;
+            // Time runs as e^(it), so what comes late counts as negative. The second wave runs twice as fast, and leaves less time to warm up.
+            own.push(Complex((more + self.melts[i]) as f64, (YEAR * holds) as f64));
             rhs.push(Complex(now as f64, -late as f64));
+            own2.push(Complex((more + self.melts[i]) as f64, (2.0 * YEAR * holds) as f64));
+            rhs2.push(Complex(twice as f64, -behind as f64));
         }
         // Light that the ground keeps and does not spend on evaporation makes it warmer than the air above in summer, and the lack of it colder in winter. Winds even that out
-        // as they do with the warmth of dry ground over the year.
-        let lit: Vec<[f32; 2]> = under.iter().enumerate().map(|(i, u)| {
-            if u.land <= 0.0 {
-                return [0.0; 2];
+        // among the lands, as they do with the warmth of dry ground over the year, and the low rims of ice sheets get their part of it. The sea beside them has no share in it: when it had, every coast had the seasons of an island.
+        let lit: Vec<[f32; 5]> = under.iter().enumerate().map(|(i, u)| {
+            let land = u.land * (1.0 - u.sheet);
+            if land <= 0.0 {
+                return [0.0, 0.0, 0.0, 0.0, u.land * u.sheet * lowly(u.rims)];
             }
             let y = g.pos[i].y;
-            let keeps = keeps(y, self.mean[i], [turned[i][0], -turned[i][1]], &Under { land: 1.0, ..*u }, &orbit, solar, &mut None);
-            [keeps[1] - SOAK * orbit.cycle(y) * solar, -keeps[2]].map(|x| x * u.land * u.skin)
+            let [_, now, late, twice, behind] = known[i].1.open;
+            let (soaks, gets) = (SOAK * solar, land * u.skin);
+            [(now - soaks * orbit.cycle(y)) * gets, -late * gets, (twice - soaks * orbit.twice(y)) * gets, -behind * gets, land + u.land * u.sheet * lowly(u.rims)]
         }).collect();
-        let [now, late] = [0, 1].map(|k| even_out(g, &lit.iter().map(|x| x[k]).collect::<Vec<_>>()));
-        self.ground = now.into_iter().zip(late).map(|(a, b)| [a, b]).collect();
-        let mut cycle: Vec<Complex> = self.cycle.iter().map(|c| Complex(c[0] as f64, c[1] as f64)).collect();
-        iterate(g, &ties, &own, &rhs, &mut cycle, 1e-2);
-        // Melting ice stays at the freezing point until it is gone, however much light there is and however warm the air above. It takes heat from that air as any ground
-        // does, but no more than keeps the warmest month there. What it takes in summer it gives back in winter, when water freezes again.
+        let [now, late, twice, behind, land] = [0, 1, 2, 3, 4].map(|k| even_out(g, &lit.iter().map(|x| x[k]).collect::<Vec<_>>()));
+        let over = |a: &[f32], b: &[f32]| -> Vec<[f32; 2]> { (0..g.n).map(|i| if land[i] > 1e-4 { [a[i] / land[i], b[i] / land[i]] } else { [0.0; 2] }).collect() };
+        (self.ground, self.ground2) = (over(&now, &late), over(&twice, &behind));
+        let wave = |waves: &mut [[f32; 2]], own: &[Complex], rhs: &[Complex]| {
+            let mut x: Vec<Complex> = waves.iter().map(|c| Complex(c[0] as f64, c[1] as f64)).collect();
+            iterate(g, &ties, own, rhs, &mut x, 1e-2);
+            waves.iter_mut().zip(&x).for_each(|(c, x)| *c = [x.0 as f32, x.1 as f32]);
+        };
+        rayon::join(|| wave(&mut self.cycle, &own, &rhs), || wave(&mut self.cycle2, &own2, &rhs2));
+        // Melting sea ice stays at the freezing point until it is gone, however much light there is and however warm the air above. It takes heat from that air as any ground does, but no more than keeps the warmest
+        // month there. What it takes in summer it gives back in winter, when water freezes again. On land the account of the melting ice does the same, see `keeps`.
         for i in 0..g.n {
             let (u, t) = (&under[i], self.mean[i]);
-            let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t)) + u.land * u.sheet;
-            let most = (OVER_ICE - t + 6.0 * u.top).max(OVER_ICE);
-            let ties = Complex(own[i].0 - self.melts[i] as f64 + ties.here[i] as f64, own[i].1);
-            let (ties, wide) = (ties.0.hypot(ties.1) as f32, cycle[i].0.hypot(cycle[i].1) as f32);
+            let ice = (1.0 - u.land) * (1.0 - smooth(-9.0, -1.0, t));
+            let most = (OVER_ICE - t).max(OVER_ICE);
+            let ties = (own[i].0 - self.melts[i] as f64 + ties.here[i] as f64).hypot(own[i].1) as f32;
+            let [wide, _] = crest(self.aloft(i));
             let needs = if ice > 0.02 { ((ties + self.melts[i]) * (wide / most).powf(ice) - ties).clamp(0.0, BREEZE * ice) } else { 0.0 };
-            let less = ice * (1.0 - most / wide.max(most));
-            self.ground[i] = [self.ground[i][0] - less * cycle[i].0 as f32, self.ground[i][1] - less * cycle[i].1 as f32];
             // Halfway, or it would swing to and fro with the snow around it.
             self.melts[i] = 0.5 * (self.melts[i] + needs);
         }
-        self.cycle = cycle.iter().map(|c| [c.0 as f32, c.1 as f32]).collect();
         let (mut books, mut all) = ([0f64; 3], 0f64);
         for i in 0..g.n {
             let t = self.mean[i];
             let a = g.area[i] as f64;
-            books[0] += a * sun(i, t)[0] as f64;
+            books[0] += a * known[i].1.all[0] as f64;
             books[2] += a * radiates(t + KELVIN, forcing + under[i].kept).0 as f64;
             all += a;
         }
@@ -531,7 +644,7 @@ mod tests {
         g.pos.iter().map(|&p| {
             let x = |k: u32| (0.5 + 1.2 * fbm(p * 1.7, k, 4)).clamp(0.0, 1.0);
             let land = x(3);
-            Under { dust: 0.0, land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), falls: x(9), high: 3.0 * (x(8) - 0.5).max(0.0), skin: 0.05, vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
+            Under { dust: 0.0, rims: [0.0; 3], snows: 0.3, land, sheet: if p.y > 0.85 { 0.8 } else { 0.0 }, wood: x(4), glare: 0.1 * (x(5) - 0.5), kept: 10.0 * (x(6) - 0.5), top: 3.0 * (x(8) - 0.5).max(0.0), falls: x(9), high: 3.0 * (x(8) - 0.5).max(0.0), skin: 0.05, vapour: 0.05 * x(7) * (-2.5 * p.y * p.y).exp() }
         }).collect()
     }
     /// Storms feed on the contrast between warm and cold belts, not on that of a single island or bay.
@@ -655,6 +768,25 @@ mod tests {
             solve(&g, &t, &own, &rhs, &mut x, 1e-3);
             assert!(x.iter().all(|x| x.is_finite()) && off(&x) <= start, "seed {seed}: {} off, {start} before", off(&x));
         }
+    }
+    /// The rims of an ice sheet melt only what fell on the same sheet, however warm they are, and the heat of it adds up to nothing. A sheet that hardly melts lets the rest break off.
+    #[test]
+    fn an_ice_sheet_melts_only_its_own_snow() {
+        let g = Grid::new(4);
+        let under: Vec<Under> = g.pos.iter().map(|p| Under { land: 1.0, sheet: if p.y.abs() > 0.85 { 0.8 } else { 0.0 }, snows: 0.3, rims: if p.y.abs() < 0.92 { [0.2; 3] } else { [0.0; 3] }, ..Default::default() }).collect();
+        let sheet = sheets(&g, &under);
+        assert_eq!((sheet.iter().filter(|&&s| s == u32::MAX).count() > g.n / 2, sheet.iter().filter(|&&s| s != u32::MAX).max()), (true, Some(&1)), "two sheets, one at each pole");
+        // The north could melt a hundred times what falls there, the south a little.
+        let heat = shared(&g, &under, &sheet, |i| if under[i].rims[0] == 0.0 { 0.0 } else if g.pos[i].y > 0.0 { -300.0 } else { -0.5 });
+        for north in [true, false] {
+            let cap = || (0..g.n).filter(|&i| sheet[i] != u32::MAX && (g.pos[i].y > 0.0) == north);
+            let sum = |of: &dyn Fn(f32) -> f32| cap().map(|i| (of(heat[i]) * g.area[i]) as f64).sum::<f64>();
+            let falls = cap().map(|i| (orbit::FREEZES * 0.3 * 0.8 * g.area[i]) as f64).sum::<f64>();
+            let (net, given) = (sum(&|x| x) / falls, sum(&|x| x.max(0.0)) / falls);
+            assert!(net.abs() < 1e-3, "north {north}: {net} of the heat of its snow is left over");
+            assert!(if north { given > 0.3 && given <= 1.0 } else { given > 0.0 && given < 0.3 }, "north {north}: {given} of its snow melts");
+        }
+        assert!((0..g.n).all(|i| heat[i] < orbit::FREEZES * 0.3 * 0.8 * 1.001 && (sheet[i] != u32::MAX || heat[i] == 0.0)));
     }
     /// Rain gives back the heat that evaporation took, so a place with damp air next to a dry one is warmed by it.
     #[test]

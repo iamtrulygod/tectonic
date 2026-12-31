@@ -549,7 +549,9 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
         ("river water to the sea, thousand km3/yr (36-46)", mean(|k| k.runoff), 25.0, 62.0),
         ("dissolved rock to the sea, Gt/yr (4)", mean(|k| k.sol_flux), 2.0, 8.0),
         // 280 before people burnt coal, and more for most of the last 250 million years.
-        ("CO2, ppm (280 and more)", mean(|k| k.co2), 200.0, 750.0),
+        // The means go over 250 million years, and for three quarters of them the Earth had some 1000 ppm (Landwehrs et al. 2021), not the 280 before people burnt coal.
+        // The limit once was 750, which the real Earth would have failed. CO2 warms by its ratio, so both ends are off by a factor of 1.4.
+        ("CO2, ppm (280 to 1000)", mean(|k| k.co2), 200.0, 1400.0),
         // Bird (2003) counts 52, of which 14 are large.
         ("plates (14-52)", mean(|k| k.plates), 14.0, 45.0),
         // Without the ice sheets the Earth's land stands about 650 m high on average; the 800 m in books include the ice.

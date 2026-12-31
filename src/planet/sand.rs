@@ -98,7 +98,8 @@ mod tests {
     #[test]
     fn sand_is_only_moved_and_the_deep_sea_gets_little() {
         let mut s = Sim::new(Params { level: 5, impact_flux: 0.0, ..Default::default() });
-        for _ in 0..150 {
+        // Earlier there is hardly any land, and a few cells decide.
+        for _ in 0..300 {
             s.step();
         }
         assert!(s.plates.iter().flat_map(|p| &p.cols).all(|c| (0.0..=1.0).contains(&c.sand)));

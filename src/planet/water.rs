@@ -61,9 +61,11 @@ pub(super) fn drying(damp: f32, wind: f32) -> f32 {
     let u = wind.hypot(2.0);
     1.0 - AIR + AIR * (1.0 + 0.54 * u) / (1.0 + 0.54 * 3.0) * (1.0 - damp).clamp(0.0, 1.0) / 0.3
 }
+/// Air holds this much more vapour, as a share, for every degree that it is warmer.
+const HOLDS: f32 = 0.062;
 /// Water in a saturated column of air, m.
-fn capacity(temp: f32) -> f32 {
-    0.065 * (0.062 * (temp.min(45.0) - 27.0)).exp()
+pub(super) fn capacity(temp: f32) -> f32 {
+    0.065 * (HOLDS * (temp.min(45.0) - 27.0)).exp()
 }
 /// Rain from a column of `w` m of vapour that could hold `full`, m/yr, and how fast it grows with `w`. For `wring` see `Air`.
 fn pours(w: f32, full: f32, wring: f32) -> (f32, f32) {
@@ -185,6 +187,15 @@ pub(super) struct Weather {
     pub closure: f32,
 }
 
+/// Air that has cooled since the last step holds less vapour, and warmer air more. `cycle` passes vapour from cell to cell in too few rounds to find that out by itself: rain once lagged behind the cold, and fed ice as if it
+/// were still warmer, a third too much in the ice ages. `warm` is how warm the air was then. This is a first guess, and no better than none after an impact or when a sun goes out.
+pub(super) fn follow(vapour: &mut [f32], warm: &mut Vec<f32>, ground: &[Ground]) {
+    for ((v, x), was) in vapour.iter_mut().zip(ground).zip(&*warm) {
+        *v *= (capacity(x.air) / capacity(*was)).clamp(0.5, 2.0);
+    }
+    warm.clear();
+    warm.extend(ground.iter().map(|x| x.air));
+}
 /// Move `vapour` towards balance and return the year's rain and evaporation, m/yr.
 pub(super) fn cycle(g: &Grid, air: &Air, vapour: &mut Vec<f32>, ground: &[Ground], gmst: f32, sweeps: usize) -> Weather {
     // Constants of each cell: demand (from the sea into dry air), saturation, rain-out rate, and what leaves in proportion to the vapour there is.

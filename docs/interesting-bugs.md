@@ -17,13 +17,70 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ## Ice
 
+### Rain that lagged behind the cold
+- **Seen:** a change that should only save time, one half of the year per step instead of both, made ice ages 7 °C cold instead of 3.
+- **Cause:** colder air holds less vapour, and the model finds out how much by passing it from cell to cell. In the ice ages it got eight rounds for that each time, and needs some forty. So as long as the planet cooled, it snowed as if it were still warmer. That fed the ice, which cooled the planet further.
+  Half as many rounds made the lag twice as long. But the version before had it too: on 120 km cells a third of America's ice was there only because of it.
+- **Fix:** the vapour first shrinks by as much as the colder air holds less, and then gets its rounds. Sixteen now give what two hundred did.
+- **Also found:** the heat balance of the ice ages guessed its vapour from how much colder they are. When a sun went out the average planet froze first, and by that guess the air held a million times too much. It now takes the vapour that is really there.
+- **And again:** the cure went into the ice ages only. The average climate worked out its rain in the same way, eight rounds per step, and lagged as well. All tests passed. Then a planet at 15 °C with 1,500 ppm of CO₂ froze over within ten million years, because each cold step fed the next. On the map of the
+  Earth 140 ppm were enough to bury the north. Both now share one function.
+- **Test:** `rain_keeps_up_with_the_cold`, `the_earth_freezes_over_only_when_it_should`.
+- **Lesson:** if a harmless change makes a large difference, the version before it may be wrong as well. And a bug found in one place should be looked for wherever the same thing is done.
+
+### Ice that paid for the thirst of another continent
+- **Seen:** a planet whose Sun goes out gave off 0.7% more heat than it had, some 80 steps after it had frozen. The first cure passed that test and all others of the climate. Then the replay test, which has a planet of its own, ran off to infinity.
+- **Cause:** snow gives off heat as it freezes, and ice takes it up again as it melts. Only the rims of ice sheets were counted, so snow that froze there and never melted warmed a planet for nothing. The cure spread the heat of all rims over all ice. But a warm rim *could*
+  melt far more than ever falls on it, and that wish was paid for by the ice of the whole planet: rims in one place heated the middle of Antarctica, whose own rims then melted more, and so on.
+- **Fix:** a sheet melts only what fell on the same sheet, and takes up only the heat which that snow gave off.
+- **Test:** `an_ice_sheet_melts_only_its_own_snow`, `a_planet_without_a_sun_stays_above_absolute_zero`, and the test of land and sea in sunlight, `belts_send_back_their_real_sunlight`, which now also asks that no more leaves the Earth than comes in.
+- **Lesson:** what could happen and what does are two numbers. An account needs the second.
+
+### The cap that ate the heat
+- **Seen:** Greenland's ice lost hardly any water, and no ice age ever ended. (They still do not end, but that has [other reasons](ROADMAP.md#later-better-coastlines).)
+- **Cause:** air above ice was held to +1 °C, because a melting surface stays at 0 °C. That is true, but it stays there *because* it draws heat out of warmer air, and that heat does the melting. With the cap the heat was simply gone.
+- **Fix:** no cap over land, and the edge of the ice melts as the open land beside it is warm, as stakes in Greenland show.
+- **Test:** `ice_melts_as_the_land_beside_it_is_warm`.
+
+### The larger the cells, the larger the ice
+- **Seen:** the same ice age covered twice as much on 480 km cells as on 120.
+- **Cause:** a cell at the rim was treated as if ice ended on one side of it only, so a patch of one cell stood as high as the edge of a continent of ice. After that was mended it went the other way, a quarter too little on coarse cells: the warmth at the edge was taken from the middle of the next cell,
+  which is far inland if cells are wide.
+- **Fix:** ice thins out towards every side where it ends, and its edge lies halfway between two cells.
+- **Test:** `ice_covers_as_much_on_cells_of_any_size`.
+
+### CO₂ that only ever fell
+- **Seen:** in warm spells between ice ages the air had 230 ppm of CO₂ and not 280, and no ice age ended. With a tenth more of the same effect the whole planet froze.
+- **Cause:** two mistakes. Cold seas take up CO₂, and that was counted from a climate without the ice of the ice ages. Such a climate is always warmer, so the seas only took and never gave. And the whole real fall of CO₂ had been laid to the cold sea, which made one degree of cold bring just enough
+  less CO₂ for another degree. Nothing held it.
+- **Fix:** counted from the mean of the swings themselves, and only what cold water really takes up.
+- **Test:** `ice_ages_come_with_the_orbit`.
+
+### Half of the summer sun was missing
+- **Seen:** by adding up the light of single days. An orbit with hot summers gives the far north more light at midsummer, and the model knew of only half of it.
+- **Cause:** the year was a single wave. When the Earth is closest to the Sun in June, summer is not only higher but also sharper, and a plain wave has no way to show that.
+- **Fix:** a second wave, twice a year.
+- **Test:** `summers_answer_to_the_orbit`, `sunlight_through_the_year_adds_up`.
+
+### Silt from every cold field
+- **Seen:** no ice age could begin. Baffin Island, where the last one started, lost its snow each summer.
+- **Cause:** silt that meltwater leaves darkens the ice beside it. It rose from all cold bare ground and not only from below ice, so 20 to 70 g fell on each m² of Baffin Island in a year, a thousand times what its ice holds.
+- **Fix:** silt comes from meltwater, and stays near it.
+- **Test:** `dust_settles_where_it_does`.
+
+### The scatter of a whole year, used for summer
+- **Seen:** snow lines 230 m too high on average and 400 m in the Arctic.
+- **Cause:** days scatter around the mean, so some melt snow even where the mean is below freezing. The usual 5 °C of scatter are those of a whole year with its winter storms. In summer beside melting ice it is 2 to 3.5 °C.
+- **Fix:** 2.75 °C.
+- **Test:** `snow_lasts_above_its_real_heights`, at fifteen glaciers.
+
 ### A hair less than no water
 - **Seen:** two of four planets crashed somewhere in their history, deep in the code for lakes. All 236 quick tests had passed.
 - **Cause:** ice sheets may turn all the snow a place gets into ice. The amount went from metres to km³ and back, which rounds it, so now and then the ice took a ten-millionth more than there was. The river there got less than no water. A hollow with less than
   nothing coming in is never full, so it was treated as a lake that is still filling, though it had no ground to fill.
 - **Why it hid:** the test for it allowed 0.4001 m of ice from 0.4 m of snow, to be kind to rounding errors. They were the bug.
 - **Fix:** ice and rivers count the same water in the same unit, with no rounding between them.
-- **Test:** `ice_gives_back_all_its_snow` and `the_last_ice_age_covers_canada_and_scandinavia`, now without any room to spare. Whole histories found it, so they stay part of every larger change.
+- **Test:** `ice_gives_back_all_its_snow` and `ice_ages_come_with_the_orbit`, now without any room to spare. Whole histories found it, so they stay part of every larger change.
 
 ### Ice that never made up its mind
 - **Seen:** by timing. Working out today's ice took a quarter more time per step, far too much for some hundred cells.

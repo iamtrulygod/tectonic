@@ -16,6 +16,7 @@ mod crust;
 mod dig;
 pub mod finer;
 mod forces;
+mod ice_ages;
 mod impacts;
 mod kinematics;
 mod life;
@@ -384,6 +385,8 @@ pub const NOPLATE: u16 = u16::MAX;
 pub struct Season {
     air: water::Air,
     vapour: Vec<f32>,
+    /// Warmth of the air when the vapour was last worked out, C.
+    warm: Vec<f32>,
     rain: Vec<f32>,
     evap: Vec<f32>,
     /// What the air could take up, m/yr.
@@ -395,7 +398,7 @@ pub struct Season {
     /// Push of the wind on the sea on the coarse grid, N/m^2.
     push: Vec<V3>,
 }
-crate::fields!(Season { air, vapour, rain, evap, need, spare, damp, push });
+crate::fields!(Season { air, vapour, warm, rain, evap, need, spare, damp, push });
 
 #[derive(Clone)]
 pub struct Sim {
@@ -505,6 +508,8 @@ pub struct Sim {
     pub coal: f64,
     /// Thickness of the ice at its greatest, now or in the last ice ages, km.
     pub ice_age: Vec<f32>,
+    /// The planet in the swings of its orbit.
+    pub ages: ice_ages::IceAges,
     /// Where the columns of each plate stand on the map.
     feet: Vec<Vec<dig::Foot>>,
     /// What this step's wear takes from each cell, and what each column owes for it: sediment, felsic crust and basalt, km.
@@ -563,7 +568,7 @@ pub struct Sim {
 crate::fields!(Sim {
     p, t, dt, steps, rng, plates, next_id, polarity, over, own, col, z, btype, conv, overriding, vel, fcell, drag, mantle, clim, sea_level, water,
     deep_water, from_space, to_space, temp, precip, evap, spare, damp, banks, plain, lake_evap, rain_closure, seasons, swing, air, press, warmth, snow,
-    melt, ice_gain, ice_melt, calved, wind, cover, felled, life_stage, ice, discharge, lake, gorge, valley, fjord, swamp, delta, coal, ice_age,
+    melt, ice_gain, ice_melt, calved, wind, cover, felled, life_stage, ice, discharge, lake, gorge, valley, fjord, swamp, delta, coal, ice_age, ages,
     soft_sand, sand_flux, ice_wear, blur, lake_water, plant_water, soil_water, sea, shelter, summer_flow, runoff, sed_flux, sol_flux, inland, flow,
     erosion, heat, veg, craters, known_done, pending_impacts, impacts_total, events, stats, books, area_new, area_sub, volc_total, impact_energy,
     super_state, super_avg, last_reorg,
@@ -597,7 +602,7 @@ impl Sim {
             temp: vec![15.0; n], precip: vec![0.5; n], evap: vec![0.5; n], lake_evap: vec![0.0; n], spare: vec![0.0; n], damp: vec![0.7; n], banks: vec![0.0; n], plain: vec![0.0; n], rain_closure: 1.0,
             seasons: std::array::from_fn(|_| Season { vapour: vec![0.02; n], ..Default::default() }), swing: vec![0.0; n], air: heat::Warmth::new(&cg), edges: Arc::new(heat::Edges::new(&cg)), press: Default::default(), cg, warmth: vec![0.0; n], #[cfg(test)] planted: None, snow: vec![0.0; n], melt: vec![0.0; n], ice_gain: 0.0, ice_melt: 0.0, calved: 0.0, wind: vec![V3::ZERO; n], cover: vec![Cover::default(); n], felled: vec![],
             life_stage: life::STAGES.iter().filter(|s| s.0 < p.t_start).count(), ice: vec![0.0; n],
-            discharge: vec![0.0; n], lake: vec![0.0; n], gorge: vec![0.0; n], valley: vec![Valley::default(); n], fjord: vec![0.0; n], swamp: vec![0.0; n], delta: vec![0.0; n], coal: 0.0, sand_flux: 0.0, ice_wear: 0.0, ice_age: vec![0.0; n], blur: vec![0.0; n], lake_water: 0.0, plant_water: 0.0, soil_water: 0.0, sea: vec![true; n], shelter: vec![0.0; n], summer_flow: vec![0.5; n], runoff: 0.0, sed_flux: 0.0, sol_flux: 0.0, inland: 0.0, flow: vec![6; n], erosion: vec![0.0; n], heat: vec![0.0; n], veg: vec![0.0; n],
+            discharge: vec![0.0; n], lake: vec![0.0; n], gorge: vec![0.0; n], valley: vec![Valley::default(); n], fjord: vec![0.0; n], swamp: vec![0.0; n], delta: vec![0.0; n], coal: 0.0, sand_flux: 0.0, ice_wear: 0.0, ice_age: vec![0.0; n], ages: Default::default(), blur: vec![0.0; n], lake_water: 0.0, plant_water: 0.0, soil_water: 0.0, sea: vec![true; n], shelter: vec![0.0; n], summer_flow: vec![0.5; n], runoff: 0.0, sed_flux: 0.0, sol_flux: 0.0, inland: 0.0, flow: vec![6; n], erosion: vec![0.0; n], heat: vec![0.0; n], veg: vec![0.0; n],
             craters: vec![], known_done: 0, pending_impacts: vec![], impacts_total: 0,
             events: vec![], stats: vec![], books: Books::default(),
             area_new: 0.0, area_sub: 0.0, volc_total: 0.0, impact_energy: 0.0, super_state: false, super_avg: 0.0,
