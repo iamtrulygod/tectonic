@@ -73,8 +73,11 @@ impl Cube {
         }
     }
     fn split(&self, i: usize) -> (usize, i32, i32) {
-        let n = self.n;
-        (i / (n * n), (i % n) as i32, (i / n % n) as i32)
+        // Divisions are slow, and this is asked for every neighbour of every pixel.
+        let (i, n) = (i as u32, self.n as u32);
+        let row = i / n;
+        let f = row / n;
+        (f as usize, (i - row * n) as i32, (row - f * n) as i32)
     }
     fn beside(&self, f: usize, x: i32, y: i32) -> V3 {
         let at = |x: i32| (x as f32 + 0.5) / self.n as f32 * 2.0 - 1.0;
@@ -918,7 +921,10 @@ impl Ground<'_> {
         if !go_on(0.8) {
             return None;
         }
-        let biome: Vec<u8> = (0..cube.len()).into_par_iter().map(|i| look.site(i, look.grain(i)).biome() as u8).collect();
+        let (biome, patches): (Vec<u8>, Vec<[f32; 2]>) = (0..cube.len()).into_par_iter().map(|i| {
+            let p = look.patches(i);
+            (look.site(i, p).biome() as u8, p)
+        }).unzip();
         if !go_on(0.88) {
             return None;
         }
@@ -933,7 +939,7 @@ impl Ground<'_> {
             smooth = (0..cube.len()).into_par_iter().map(|i| if icy(i) { 0.2 * smooth[i] + 0.1 * EIGHT.iter().map(|&(x, y)| smooth[cube.step(i, x, y)].max(0.0)).sum::<f32>() } else { smooth[i] }).collect();
         }
         look.h = &smooth;
-        let (color, snow) = paint(&look);
+        let (color, snow) = paint(&look, &patches);
         let (wash, cover) = if cube.window.is_none() { tint(self, cube, &biome, &water) } else { (vec![], vec![]) };
         let isles = if cube.window.is_none() { lands(cube, &water) } else { vec![] };
         let sky = if cube.window.is_some() { Sky::clear() } else { Sky::new(self.f, if cube.n > QUICK { crate::sky::SIZE } else { crate::sky::QUICK }, self.seed as u64) };
@@ -994,9 +1000,10 @@ fn reach(c: Cube, start: Vec<u32>, most: f32) -> (Vec<f32>, Vec<u32>) {
             if (far[i] / bin) as usize != b {
                 continue;
             }
+            let nearest = c.dir(from[i] as usize);
             for (x, y) in EIGHT {
                 let j = c.step(i, x, y);
-                let d = (c.dir(j) - c.dir(from[i] as usize)).len() * R_EARTH;
+                let d = (c.dir(j) - nearest).len() * R_EARTH;
                 if d < far[j] - 0.01 {
                     (far[j], from[j]) = (d, from[i]);
                     bins[((d / bin) as usize).max(b)].push(j as u32);
@@ -1295,11 +1302,12 @@ impl Look<'_> {
         // New land at sea, such as a delta, has the soil and plants of the land beside it.
         s.mix_of(same, &v).unwrap_or_else(|| s.mix(|k| v(if self.g.across[k] == NONE { k } else { self.g.across[k] as usize })))
     }
-    fn grain(&self, i: usize) -> f32 {
-        self.rocks[i].noise(1.3 * R_EARTH / self.g.g.dx, self.seed + 71, 6)
+    /// What varies from place to place within a cell: its grain, and how well the soil holds water, in patches of all sizes up to some 700 km.
+    fn patches(&self, i: usize) -> [f32; 2] {
+        [self.rocks[i].noise(1.3 * R_EARTH / self.g.g.dx, self.seed + 71, 6), self.rocks[i].country(700.0, self.seed + 91, 7, 0.60)]
     }
     /// The cell's climate and plants, laid out over its hills and valleys.
-    fn site(&self, i: usize, grain: f32) -> Site {
+    fn site(&self, i: usize, [grain, soil]: [f32; 2]) -> Site {
         let on = |x: F| self.on(x, i);
         let (f, h, k) = (self.g.f, self.h[i], self.spots[i].id[0] as usize);
         let sea = self.water[i] == Water::Sea;
@@ -1315,8 +1323,7 @@ impl Look<'_> {
             let near = if wet > 1e-3 { (all / wet).min(1.0) } else { 0.0 };
             if by_water { near } else { ((all - wet * near) / (1.0 - wet).max(0.05)).clamp(0.0, 1.0) }
         };
-        // Some soils and rocks hold water better than others, in patches of all sizes up to some 700 km. It matters most where rain is neither short nor plenty.
-        let soil = self.rocks[i].country(700.0, self.seed + 91, 7, 0.60);
+        // Some soils and rocks hold water better than others. It matters most where rain is neither short nor plenty.
         let held = (0.42 * soil).exp();
         let shift = |share: f32| if share > 0.0 && share < 1.0 { 1.0 / (1.0 + (1.0 / share - 1.0) * (-1.5 * soil).exp()) } else { share };
         // High ground above the cell's mean may lie above the trees.
@@ -1653,15 +1660,15 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
 }
 
 /// Colours of a clear day in the growing season, close to those of cloud-free satellite pictures: the ground's own, under the plants of its biome.
-fn paint(l: &Look) -> (Vec<[u8; 4]>, Vec<u8>) {
+fn paint(l: &Look, patches: &[[f32; 2]]) -> (Vec<[u8; 4]>, Vec<u8>) {
     let c = l.c;
     let cell = l.g.g.dx / R_EARTH;
     let (color, white): (Vec<[u8; 4]>, Vec<u8>) = (0..c.len())
         .into_par_iter()
         .map(|i| {
-            let grain = l.grain(i);
+            let grain = patches[i][0];
             let fine = l.rocks[i].noise(9.0 / cell, l.seed + 72, 3);
-            let s = l.site(i, grain);
+            let s = l.site(i, patches[i]);
             let mut shine;
             let mut col;
             let mut white = 0.0;
