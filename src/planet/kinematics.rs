@@ -197,13 +197,18 @@ impl Sim {
             Gap::Ridge => self.books.from_mantle(books::BASALT, (c.ho * area) as f64),
             Gap::Rift => {
                 // The opening is filled by thinning the crust on both sides. The deltas take this
-                // off the neighbours; enter the new column here.
+                // off the neighbours, off each in proportion to the crust it has; enter the new column here.
                 self.books.from_mantle(books::FELSIC, (c.hc * area) as f64);
                 self.books.from_mantle(books::BASALT, (c.ho * area) as f64);
                 let nb: Vec<usize> = g.nb(i).iter().map(|&j| j as usize).filter(|&j| claim[j] != NOPLATE).collect();
-                let av = c.hc * area / nb.iter().map(|&j| g.area[j]).sum::<f32>();
-                for &j in &nb {
-                    self.d[j].hc -= av;
+                let held = |j: usize| {
+                    let p = &self.plates[claim[j] as usize];
+                    p.get(g.nearest(p.m.tmul(g.pos[j]))).map_or(0.0, |c| c.hc).max(1e-3)
+                };
+                let has: Vec<f32> = nb.iter().map(|&j| held(j)).collect();
+                let part = c.hc * area / nb.iter().zip(&has).map(|(&j, h)| g.area[j] * h).sum::<f32>();
+                for (&j, h) in nb.iter().zip(has) {
+                    self.d[j].hc -= part * h;
                     self.d[j].thin += 0.35;
                     self.d[j].weak += 0.5;
                     self.d[j].therm = 1.0;
@@ -718,6 +723,7 @@ mod tests {
 
     /// Stretching a continent moves crust into the rift. It once added the rift's crust without
     /// recording it, and the volume correction then thinned every continent to compensate.
+    /// Later all sides gave the same thickness, even one that had next to none.
     #[test]
     fn rifting_neither_makes_nor_loses_crust() {
         let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
@@ -739,6 +745,8 @@ mod tests {
                 s.plates[k].insert(j as u32, Col { hc: 36.0, lith: 120.0, ..Default::default() });
             }
         }
+        let bare = g.nb(i)[0];
+        s.plates[claim[bare as usize] as usize].get_mut(bare).unwrap().hc = 0.05;
         s.d.iter_mut().for_each(|d| *d = Delta::default());
         let before = s.books.clone();
         let (p, c, gap) = s.fill_gap(i, &claim, 7.0, 0.0).unwrap();
@@ -748,6 +756,10 @@ mod tests {
         let filled = (c.hc * g.area[y]) as f64;
         let taken: f64 = s.d.iter().zip(&g.area).map(|(d, a)| (d.hc * a) as f64).sum();
         assert!((filled + taken).abs() < 1e-3 * filled, "filled {filled}, taken {taken}");
+        for &j in g.nb(i) {
+            let (asked, has) = (-s.d[j as usize].hc, s.plates[claim[j as usize] as usize].get(j).unwrap().hc);
+            assert!(asked < has, "a side with {has} km of crust is asked for {asked} km");
+        }
         s.enter(None);
         let gain = s.books.due[books::FELSIC] - before.due[books::FELSIC];
         assert!(gain.abs() < 1e-3 * filled, "felsic crust changed by {gain} Gt");

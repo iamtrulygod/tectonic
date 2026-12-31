@@ -280,6 +280,14 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 
 ## Rock and mud
 
+### The sliver that had to pay for a rift
+- **Seen:** the test that no rock is made or lost failed after a change that only concerned ice. One planet in twelve lost a hundred thousand times its usual rounding error, all in a single step.
+- **Cause:** where a continent tears, the gap is floored with crust from the cells around it, and each gave the same thickness. One of them was a scrap of plate, five cells of sea floor with hardly any continental crust. It was asked for a kilometre, no cell of its plate could help out, and the books spread the debt over all continents.
+  The ice had nothing to do with it. It only changed the planet's course, so that such a scrap lay beside a rift.
+- **Fix:** each side gives in proportion to the crust it has.
+- **Test:** `rifting_neither_makes_nor_loses_crust` now has a side with 50 m of crust. By the old rule it is asked for 1.1 km.
+- **Lesson:** a failure after a change need not come from it. Asking who could not pay found the place at once.
+
 ### Mountains that got sharper on finer grids
 - **Seen:** on the 120 km grid, valleys more than a kilometre deep covered 29% of the land, against 20–24% on the 240 km grid.
 - **Cause:** a stiff plate spreads the weight of a mountain over its surroundings. The rule did that between neighbouring cells, once per step, and its limit was set per cell. With cells half as wide, less than half of the spreading was left.
