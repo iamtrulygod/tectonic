@@ -1,58 +1,98 @@
 //! Regression tests for behaviour that went wrong while the model was being built.
 use super::*;
+use std::sync::OnceLock;
+
+/// A newborn planet after 500 Myr. Growing one takes minutes, so all tests of young planets look at the same two.
+pub(super) struct Young {
+    pub first: Sim,
+    pub last: Sim,
+    /// The largest share of all rock that the books missed after any step.
+    rock_off: f64,
+    /// The least that any reservoir of rock was due after any step, Gt.
+    least_due: f64,
+    eroded: f32,
+    /// The largest shares by which the inner heat that reached the air, and that on the map, differed from what left the mantle.
+    pub sky_off: f64,
+    pub map_off: f64,
+}
+
+/// The first comes under heavy fire, the second is one as anybody would start it.
+pub(super) fn young() -> &'static [Young] {
+    static GROWN: OnceLock<Vec<Young>> = OnceLock::new();
+    GROWN.get_or_init(|| [(1, 3.0), (2, Params::default().impact_flux)].into_par_iter().map(|(seed, impact_flux)| {
+        let mut s = Sim::new(Params { level: 4, seed, impact_flux, ..Default::default() });
+        // What is not a number is as wrong as can be.
+        let worse = |a: f64, b: f64| a.max(if b.is_finite() { b.abs() } else { f64::INFINITY });
+        let (first, mut rock_off, mut least_due, mut eroded, mut sky_off, mut map_off) = (s.clone(), 0.0, f64::MAX, 0.0, 0.0, 0.0);
+        while s.t < -3500.0 {
+            if seed == 1 && s.steps < 150 && s.steps % 40 == 5 {
+                s.pending_impacts.push((s.g.pos[s.steps as usize], 2500.0));
+            }
+            s.step();
+            eroded += s.sed_flux + s.sol_flux;
+            let b = &s.books;
+            rock_off = worse(rock_off, (b.due.iter().sum::<f64>() + b.mantle) / b.start - 1.0);
+            least_due = b.due.iter().fold(least_due, |a, &x| if x.is_finite() { a.min(x) } else { f64::NEG_INFINITY });
+            let left = s.mantle.q_total as f64;
+            sky_off = worse(sky_off, s.clim.inner as f64 * 510.0 / left - 1.0);
+            map_off = worse(map_off, s.heat.iter().zip(&s.g.area).map(|(q, a)| (q * a) as f64 * 1e-9).sum::<f64>() / left - 1.0);
+        }
+        Young { first, last: s, rock_off, least_due, eroded, sky_off, map_off }
+    }).collect())
+}
+
+/// A planet without impacts after 150 steps, some 200 Myr old, grown once for all tests that start from one.
+pub(super) fn quiet() -> Sim {
+    static GROWN: OnceLock<Sim> = OnceLock::new();
+    GROWN.get_or_init(|| {
+        let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+        (0..150).for_each(|_| s.step());
+        s
+    }).clone()
+}
 
 /// Rock and sediment once leaked: buried sediment vanished, rifts got sediment from nowhere, rivers
 /// carried rock that was never eroded and plankton rained out of nothing. Every gigatonne must now
 /// sit in the crust or have been exchanged with the mantle.
 #[test]
 fn no_rock_is_made_or_lost() {
-    let mut s = Sim::new(Params { level: 4, impact_flux: 3.0, ..Default::default() });
-    let mut eroded = 0.0;
-    while s.t < -3600.0 {
-        s.step();
-        eroded += s.sed_flux + s.sol_flux;
-        let b = &s.books;
-        let held: f64 = b.due.iter().sum::<f64>() + b.mantle;
-        assert!((held / b.start - 1.0).abs() < 1e-9, "the books do not balance: {held} of {}", b.start);
+    for y in young() {
+        assert!(y.rock_off < 1e-9, "the books do not balance: they are off by {:.1e} of all rock", y.rock_off);
+        // Plates may trade cells after the books are settled, but only in the last step.
+        assert!(y.least_due >= 0.0, "a reservoir was due {:.3e} Gt", y.least_due);
+        assert!(y.eroded > 0.0, "nothing was eroded, so nothing was tested");
+        // Rounding alone reaches 1.1e-8 in one planet of twelve, and is typically 6e-10.
+        let mut s = y.last.clone();
+        assert!(s.books.worst < 3e-8, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
+        s.reconcile();
+        let have = s.mass();
         for k in 0..3 {
-            // Plates may trade cells after the books are settled, but only in the last step.
-            assert!(b.due[k] >= 0.0 && b.due[k].is_finite());
+            assert!((have[k] / s.books.due[k] - 1.0).abs() < 1e-3, "reservoir {k} holds {:.4e} Gt, the books say {:.4e}", have[k], s.books.due[k]);
         }
-    }
-    assert!(eroded > 0.0, "nothing was eroded, so nothing was tested");
-    // Rounding alone reaches 1.1e-8 in one planet of twelve, and is typically 6e-10.
-    assert!(s.books.worst < 3e-8, "a process that only moves rock changed the total by {:.1e} of the step's changes", s.books.worst);
-    s.reconcile();
-    let have = s.mass();
-    for k in 0..3 {
-        assert!((have[k] / s.books.due[k] - 1.0).abs() < 1e-3, "reservoir {k} holds {:.4e} Gt, the books say {:.4e}", have[k], s.books.due[k]);
-    }
-    // What is corrected each step must be rounding error. It once hid real losses of 1 to 35 parts in
-    // 10,000: columns asked for more rock than they held, and slivers lost when plates merged.
-    for k in 0..3 {
-        let per_step = s.books.fixed_abs[k] / s.steps as f64;
-        assert!(per_step < 1e-7, "reservoir {k} drifts {per_step:.1e} per step");
+        // What is corrected each step must be rounding error. It once hid real losses of 1 to 35 parts in
+        // 10,000: columns asked for more rock than they held, and slivers lost when plates merged.
+        for k in 0..3 {
+            let per_step = s.books.fixed_abs[k] / s.steps as f64;
+            assert!(per_step < 1e-7, "reservoir {k} drifts {per_step:.1e} per step");
+        }
     }
 }
 
 /// The ocean once shrank or grew without the mantle noticing. Only space may add or take any.
 #[test]
 fn no_water_is_made_or_lost() {
-    let mut s = Sim::new(Params { level: 4, ..Default::default() });
-    let all = s.water + s.deep_water;
-    for _ in 0..200 {
-        s.step();
+    for Young { first, last: s, .. } in young() {
+        let off = (s.water + s.deep_water + s.to_space - s.from_space) / (first.water + first.deep_water) - 1.0;
+        assert!(off.abs() < 1e-9, "{off:.1e} of all water came from nowhere");
+        assert!(s.from_space > 0.0 && s.to_space > 0.0, "nothing came from or went to space, so little was tested");
+        assert!(s.lake_water >= 0.0 && s.lake_water < 0.05 * s.water, "lakes hold {:.1e} km3", s.lake_water);
     }
-    assert!(((s.water + s.deep_water + s.to_space - s.from_space) / all - 1.0).abs() < 1e-9);
-    assert!(s.from_space > 0.0 && s.to_space > 0.0, "nothing came from or went to space, so little was tested");
-    assert!(s.lake_water >= 0.0 && s.lake_water < 0.05 * s.water, "lakes hold {:.1e} km3", s.lake_water);
 }
 
 /// Water held by ice, lakes, soil and plants must be missing from the ocean.
 #[test]
 fn stored_water_leaves_the_ocean() {
-    let mut s = Sim::new(Params { level: 4, ..Default::default() });
-    (0..60).for_each(|_| s.step());
+    let mut s = young()[1].last.clone();
     let ocean = |s: &Sim| -> f64 { (0..s.g.n).filter(|&i| s.sea[i]).map(|i| ((s.sea_level - s.z[i]) * s.g.area[i]) as f64).sum() };
     let part = 0.05 * s.water;
     let mut left = Vec::new();
@@ -190,13 +230,10 @@ fn neighbours_settle_what_a_column_cannot() {
 /// Hot early settings once froze the planet into a single motionless lid for good.
 #[test]
 fn young_planet_keeps_its_plates_moving() {
-    for seed in 1..=2 {
-        let mut s = Sim::new(Params { level: 4, seed, ..Default::default() });
-        while s.t < -3500.0 {
-            s.step();
-        }
+    for (seed, Young { last: s, .. }) in (1..).zip(young()) {
         let late: Vec<&Stat> = s.stats.iter().filter(|k| k.t > -3700.0).collect();
         let v = late.iter().map(|k| k.v_rms).sum::<f32>() / late.len() as f32;
+        println!("seed {seed}: plates at {v:.1} mm/yr, {:.2} of today's crust", s.crust_volume() / CRUST_KM3);
         assert!(v > 10.0, "seed {seed}: plates crawl at {v:.1} mm/yr");
         assert!(late.iter().any(|k| k.subduct_rate > 0.5), "seed {seed}: nothing subducts");
         assert!(s.events.iter().any(|e| e.kind == EventKind::Subduction), "seed {seed}: no new trench ever formed");
@@ -208,7 +245,7 @@ fn young_planet_keeps_its_plates_moving() {
 /// then hid as much flooded continent.
 #[test]
 fn island_arcs_do_not_hide_flooded_continents() {
-    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
+    let mut s = quiet();
     let sum = |s: &Sim, f: &dyn Fn(usize) -> bool| (0..s.g.n).filter(|&i| f(i)).map(|i| s.g.area[i]).sum::<f32>();
     // Look at ten moments with an arc above the sea. At any single one there may be none.
     let mut shown = 0;
@@ -330,10 +367,7 @@ fn a_plume_thins_the_plate_as_much_whatever_the_step() {
 /// land does not evaporate must reach the sea or a lake.
 #[test]
 fn the_water_cycle_closes() {
-    let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
-    for _ in 0..150 {
-        s.step();
-    }
+    let mut s = quiet();
     let sum = |f: &dyn Fn(usize) -> f32| (0..s.g.n).map(|i| (f(i) * 1e-3 * s.g.area[i]) as f64).sum::<f64>();
     let (rain, evap) = (sum(&|i| s.precip[i]), sum(&|i| s.evap[i]));
     assert!((rain / evap - 1.0).abs() < 1e-4, "rain {rain:.0}, evaporation {evap:.0} km3/yr");

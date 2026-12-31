@@ -300,24 +300,17 @@ mod tests {
     /// The core's heat was once set by a formula of time and came from nowhere, and the heat of melt went nowhere.
     #[test]
     fn inner_heat_is_what_it_was_plus_what_came_less_what_left() {
-        let mut s = Sim::new(Params { level: 4, seed: 3, ..Default::default() });
-        let (start, core) = (s.mantle.stored(), s.mantle.core);
-        for k in 0..150 {
-            if k % 40 == 5 {
-                s.pending_impacts.push((s.g.pos[k], 2500.0));
-            }
-            s.step();
-            let from_sky = s.clim.inner * 510.0 / s.mantle.q_total;
-            assert!((from_sky - 1.0).abs() < 1e-3, "{} TW leave the ground, {} reach the air", s.mantle.q_total, s.clim.inner * 510.0);
-            let shown: f64 = s.heat.iter().zip(&s.g.area).map(|(q, a)| (q * a) as f64 * 1e-9).sum();
-            assert!((shown / s.mantle.q_total as f64 - 1.0).abs() < 1e-3, "{shown} TW on the map, {} in all", s.mantle.q_total);
+        for y in crate::planet::tests::young() {
+            assert!(y.sky_off < 1e-3, "what leaves the ground and what reaches the air differ by {:.1e}", y.sky_off);
+            assert!(y.map_off < 1e-3, "what leaves the ground and what the map shows differ by {:.1e}", y.map_off);
+            let (start, core, now, m) = (y.first.mantle.stored(), y.first.mantle.core, y.last.mantle.stored(), &y.last.mantle);
+            let h = m.heat;
+            let off = now - start - (h.made + h.hits - h.lost);
+            println!("{h:?} stored {start:.0} -> {now:.0}, off by {off:.4}, core {core:.0} -> {:.0} C, {:.1} TW", m.core, m.q_core);
+            assert!(h.made > 0.0 && h.hits > 0.0 && h.lost > 0.0);
+            assert!(off.abs() < 1e-6 * h.lost, "{off} TW Myr came from nowhere");
+            assert!(m.core < core, "a core that warms the mantle has to cool");
         }
-        let (now, h) = (s.mantle.stored(), s.mantle.heat);
-        let off = now - start - (h.made + h.hits - h.lost);
-        eprintln!("{h:?} stored {start:.0} -> {now:.0}, off by {off:.4}, core {core:.0} -> {:.0} C, {:.1} TW", s.mantle.core, s.mantle.q_core);
-        assert!(h.made > 0.0 && h.hits > 0.0 && h.lost > 0.0);
-        assert!(off.abs() < 1e-6 * h.lost, "{off} TW Myr came from nowhere");
-        assert!(s.mantle.core < core, "a core that warms the mantle has to cool");
     }
     #[test]
     fn a_core_as_cold_as_the_rock_above_gives_no_heat() {

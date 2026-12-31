@@ -400,10 +400,7 @@ mod tests {
     /// Dry hollows deeper than 1 km once got deep-sea mud that no river had brought.
     #[test]
     fn deep_sea_mud_stays_in_the_sea() {
-        let mut s = Sim::new(Params { level: 4, impact_flux: 0.0, ..Default::default() });
-        for _ in 0..150 {
-            s.step();
-        }
+        let mut s = crate::planet::tests::quiet();
         let hollow: Vec<usize> = (0..s.g.n).filter(|&i| s.z[i] < s.sea_level - 2.0).step_by(40).collect();
         assert!(hollow.len() > 10);
         hollow.iter().for_each(|&i| s.sea[i] = false);
