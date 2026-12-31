@@ -376,10 +376,10 @@ impl Air {
 }
 
 impl Sky {
-    /// An empty sky.
+    /// No sky has been worked out.
     pub fn clear() -> Sky {
         let cube = Cube::new(1);
-        Sky { cube, kinds: vec![[0; 4]; 6], ease: 1.0, #[cfg(test)] from: vec![V3::ZERO; 6] }
+        Sky { cube, kinds: vec![], ease: 1.0, #[cfg(test)] from: vec![] }
     }
     pub fn new(f: &Frame, n: usize, seed: u64) -> Sky {
         let mut clock = Clock::new();

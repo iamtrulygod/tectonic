@@ -6,9 +6,10 @@ use crate::history::{Frame, F};
 use crate::math::*;
 use crate::planet::valleys::is_canyon;
 use rayon::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[repr(usize)]
 pub enum Sign {
     Peak,
@@ -112,14 +113,28 @@ pub struct Symbol {
     pub clear: f32,
 }
 
+/// Spreads the keys of `Near`. The usual hash is safe against made-up keys and took most of the time.
+#[derive(Default)]
+struct Mix(u64);
+impl Hasher for Mix {
+    fn write(&mut self, bytes: &[u8]) {
+        bytes.iter().for_each(|&b| self.write_i32(b as i32));
+    }
+    fn write_i32(&mut self, x: i32) {
+        self.0 = (self.0.rotate_left(21) ^ x as u32 as u64).wrapping_mul(0x9e3779b97f4a7c15);
+    }
+    fn finish(&self) -> u64 {
+        self.0 ^ self.0 >> 32
+    }
+}
 /// Points on a sphere, found by place.
 struct Near {
     size: f32,
-    bins: HashMap<(i32, i32, i32), Vec<V3>>,
+    bins: HashMap<(i32, i32, i32), Vec<V3>, BuildHasherDefault<Mix>>,
 }
 impl Near {
     fn new(size: f32) -> Near {
-        Near { size, bins: HashMap::new() }
+        Near { size, bins: HashMap::default() }
     }
     fn key(&self, q: V3) -> (i32, i32, i32) {
         let k = |x: f32| (x / self.size).floor() as i32;
@@ -288,7 +303,8 @@ fn white(a: &Atlas, summit: usize) -> f32 {
 /// Every symbol there may be, those that show at the smallest scale first.
 pub fn symbols(f: &Frame, a: &Atlas, seed: u64) -> Vec<Symbol> {
     let s = sight(f, a, (a.cube.n / 384).max(1));
-    let mut kinds: HashMap<Sign, Vec<(V3, f32, Sign, usize)>> = HashMap::new();
+    // In a fixed order, or those with the same claim would come out in another one on every run.
+    let mut kinds: BTreeMap<Sign, Vec<(V3, f32, Sign, usize)>> = BTreeMap::new();
     let dice = |i: usize, k: u64| Rng::new(seed ^ (i as u64) << 8 ^ k).f();
     for (own, q) in places(f, &s, dice) {
         let i = s.c.at(q);

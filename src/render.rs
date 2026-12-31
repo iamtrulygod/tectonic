@@ -339,39 +339,50 @@ fn pipeline(d: &wgpu::Device, format: wgpu::TextureFormat, layout: &wgpu::BindGr
     })
 }
 
-/// The finished planet as the graphics card wants it: each picture followed by ever smaller copies.
+/// A picture as the graphics card wants it, followed by ever smaller copies.
+type Copies = Arc<Vec<Vec<u8>>>;
+const PAIR: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+const FOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const ONE: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// Where views.wgsl looks for each picture of the whole planet: height and distance to the shore, colours, wash, cover, clouds of the day (see sky.rs), sizes of
+/// lands, and the usual share of clouds.
+const WIDE: [(u32, wgpu::TextureFormat); 7] = [(1, PAIR), (2, FOUR), (3, FOUR), (5, FOUR), (9, FOUR), (10, ONE), (11, ONE)];
+/// And those of the closer look: height and distance to the shore, and colours.
+const NEAR: [(u32, wgpu::TextureFormat); 2] = [(6, PAIR), (7, FOUR)];
+
+/// The finished planet for the graphics card.
 pub struct Pictures {
-    /// Height and distance to the shore as pairs of half-precision numbers.
-    relief: Vec<Vec<[u16; 2]>>,
-    color: Vec<Vec<[u8; 4]>>,
-    wash: Vec<Vec<[u8; 4]>>,
-    cover: Vec<Vec<[u8; 4]>>,
-    isles: Vec<Vec<u8>>,
-    /// Clouds of the day, see sky.rs.
-    day: Vec<Vec<[u8; 4]>>,
+    all: [Copies; WIDE.len()],
     ease: f32,
 }
 /// A window's height, distance to the shore and colours, see `Atlas::closer`.
 pub struct Close {
     pub window: Window,
-    relief: Vec<Vec<[u16; 2]>>,
-    color: Vec<Vec<[u8; 4]>>,
+    /// Pixels along its edge.
+    n: usize,
+    all: [Copies; NEAR.len()],
 }
 impl Close {
     pub fn new(a: &Atlas) -> Option<Close> {
-        Some(Close { window: a.cube.window?, relief: reliefs(a), color: colors(a.cube.n, &a.color) })
+        Some(Close { window: a.cube.window?, n: a.cube.n, all: [reliefs(a), colors(&a.color, 1)] })
     }
     /// Ground that a pixel covers, radians.
     pub fn pixel(&self) -> f32 {
-        2.0 * self.window.half / (self.color[0].len().isqrt() as f32)
+        2.0 * self.window.half / self.n as f32
     }
 }
-fn reliefs(a: &Atlas) -> Vec<Vec<[u16; 2]>> {
-    let relief = a.height.iter().zip(&a.coast).map(|(&h, &c)| [h, c]).collect();
-    halved(a.cube.n, relief, |v| [0, 1].map(|k| v.iter().map(|p| p[k]).sum::<f32>() * 0.25)).into_iter().map(|v| v.into_iter().map(|p| p.map(half)).collect()).collect()
+fn bytes<T: bytemuck::Pod>(v: Vec<Vec<T>>) -> Copies {
+    Arc::new(v.iter().map(|v| bytemuck::cast_slice(v).to_vec()).collect())
 }
-fn colors(n: usize, v: &[[u8; 4]]) -> Vec<Vec<[u8; 4]>> {
-    halved(n, v.to_vec(), |v| std::array::from_fn(|k| (v.iter().map(|p| p[k] as u32).sum::<u32>() / 4) as u8))
+fn reliefs(a: &Atlas) -> Copies {
+    let relief = a.height.iter().zip(&a.coast).map(|(&h, &c)| [h, c]).collect();
+    bytes(halved(a.cube.n, relief, |v| [0, 1].map(|k| v.iter().map(|p| p[k]).sum::<f32>() * 0.25)).into_iter().map(|v| v.into_iter().map(|p| p.map(half)).collect()).collect())
+}
+fn colors(v: &[[u8; 4]], faces: usize) -> Copies {
+    bytes(halved((v.len() / faces).isqrt(), v.to_vec(), |v| std::array::from_fn(|k| (v.iter().map(|p| p[k] as u32).sum::<u32>() / 4) as u8)))
+}
+fn shares(v: &[u8]) -> Copies {
+    bytes(halved((v.len() / 6).isqrt(), v.to_vec(), |v| ((v.iter().map(|&x| x as u32).sum::<u32>() + 2) / 4) as u8))
 }
 /// Halve square pictures, six or one, until nothing is left to halve. Each result holds one size of all.
 fn halved<T: Copy + Send + Sync>(n: usize, first: Vec<T>, mean: impl Fn([T; 4]) -> T + Sync) -> Vec<Vec<T>> {
@@ -402,8 +413,18 @@ fn half(x: f32) -> u16 {
 }
 impl Pictures {
     pub fn new(a: &Atlas) -> Pictures {
-        let n = a.cube.n;
-        Pictures { relief: reliefs(a), color: colors(n, &a.color), wash: colors(n / 4, &a.wash), cover: colors(n / 4, &a.cover), isles: halved((a.isles.len() / 6).isqrt(), a.isles.clone(), |v| ((v.iter().map(|&x| x as u32).sum::<u32>() + 2) / 4) as u8), day: colors(a.sky.cube.n, &a.sky.kinds), ease: a.sky.ease }
+        // What has not been worked out is black, a pixel to each face.
+        Pictures { all: WIDE.map(|(_, f)| Arc::new(vec![vec![0; 6 * f.block_copy_size(None).unwrap() as usize]])), ease: 1.0 }.and(a)
+    }
+    /// The same with what `a` has besides.
+    pub fn and(&self, a: &Atlas) -> Pictures {
+        let new = |k: usize| match k {
+            0 => (!a.height.is_empty()).then(|| reliefs(a)),
+            5 => (!a.isles.is_empty()).then(|| shares(&a.isles)),
+            6 => (!a.cloudy.is_empty()).then(|| shares(&a.cloudy)),
+            _ => Some([&a.color, &a.wash, &a.cover, &a.sky.kinds][k - 1]).filter(|v| !v.is_empty()).map(|v| colors(v, 6)),
+        };
+        Pictures { all: std::array::from_fn(|k| new(k).unwrap_or_else(|| self.all[k].clone())), ease: if a.sky.kinds.is_empty() { self.ease } else { a.sky.ease } }
     }
 }
 
@@ -423,7 +444,7 @@ impl Views {
             },
             count: None,
         };
-        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 11, _>(|b| entry(b as u32)) });
+        let layout = d.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("views"), entries: &std::array::from_fn::<_, 12, _>(|b| entry(b as u32)) });
         let code = concat!(include_str!("sphere.wgsl"), include_str!("views.wgsl")).to_string();
         // Tests can try out a changed shader without a new build.
         #[cfg(test)]
@@ -447,8 +468,8 @@ impl Views {
         if same && self.of.as_ref().is_some_and(|o| match (&o.1, close) { (Some(a), Some(b)) => Arc::ptr_eq(a, b), (None, None) => true, _ => false }) {
             return;
         }
-        self.of = None;
-        let picture = |format: wgpu::TextureFormat, levels: Vec<&[u8]>, faces: u32| {
+        let old = self.of.take().map(|o| o.0);
+        let picture = |format: wgpu::TextureFormat, levels: &[Vec<u8>], faces: u32| {
             let bytes = format.block_copy_size(None).unwrap();
             let edge = (levels[0].len() / (bytes * faces) as usize).isqrt() as u32;
             let size = wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: faces };
@@ -470,19 +491,16 @@ impl Views {
             }
             tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(if faces == 6 { wgpu::TextureViewDimension::Cube } else { wgpu::TextureViewDimension::D2 }), ..Default::default() })
         };
-        const PAIR: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
-        const FOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-        if !same {
-            self.wide = vec![picture(PAIR, p.relief.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)];
-            self.wide.extend([&p.color, &p.wash, &p.cover, &p.day].map(|v| picture(FOUR, v.iter().map(|v| bytemuck::cast_slice(v)).collect(), 6)));
-            self.wide.push(picture(wgpu::TextureFormat::R8Unorm, p.isles.iter().map(|v| &v[..]).collect(), 6));
+        for (k, (_, format)) in WIDE.into_iter().enumerate() {
+            // Those on the card already stay there.
+            if old.as_ref().is_none_or(|o| !Arc::ptr_eq(&o.all[k], &p.all[k])) {
+                let view = picture(format, &p.all[k], 6);
+                if k < self.wide.len() { self.wide[k] = view } else { self.wide.push(view) }
+            }
         }
-        let near = match close {
-            Some(c) => [picture(PAIR, c.relief.iter().map(|v| bytemuck::cast_slice(v)).collect(), 1), picture(FOUR, c.color.iter().map(|v| bytemuck::cast_slice(v)).collect(), 1)],
-            None => [PAIR, FOUR].map(|f| picture(f, vec![&[0; 4]], 1)),
-        };
+        let near: Vec<_> = NEAR.into_iter().enumerate().map(|(k, (_, format))| close.map_or_else(|| picture(format, &[vec![0; 4]], 1), |c| picture(format, &c.all[k], 1))).collect();
         let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }, wgpu::BindGroupEntry { binding: 8, resource: self.window.as_entire_binding() }];
-        entries.extend([1, 2, 3, 5, 9, 10, 6, 7].iter().zip(self.wide.iter().chain(&near)).map(|(&binding, v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
+        entries.extend(WIDE.iter().chain(&NEAR).zip(self.wide.iter().chain(&near)).map(|(&(binding, _), v)| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) }));
         entries.push(wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.smp) });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("views"), layout: &self.layout, entries: &entries });
         self.of = Some((p.clone(), close.cloned(), bind));
@@ -914,10 +932,10 @@ mod tests {
             let side: Vec<f32> = (0..cube.len()).map(|i| along(cube.dir(i))).collect();
             let small = crate::atlas::Cube::new(n / 4);
             let a = Atlas {
-                t: 0.0, cube, height: side.clone(), water: vec![], biome: vec![], coast: side.iter().map(|x| x * 6371.0).collect(), rivers: vec![], delta: vec![],
+                height: side.clone(), coast: side.iter().map(|x| x * 6371.0).collect(),
                 color: side.iter().map(|&x| if x > 0.0 { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(),
                 wash: (0..small.len()).map(|i| if along(small.dir(i)) > 0.0 { [250, 120, 40, 0] } else { [168, 196, 194, 0] }).collect(),
-                cover: vec![[0; 4]; small.len()], snow: vec![], isles: vec![255; small.len()], sky: crate::sky::Sky::clear(),
+                cover: vec![[0; 4]; small.len()], isles: vec![255; small.len()], ..Atlas::empty(0.0, cube)
             };
             let p = Arc::new(Pictures::new(&a));
             for kind in [Kind::Satellite, Kind::Fantasy] {
@@ -958,8 +976,8 @@ mod tests {
         let picture = |cube: crate::atlas::Cube, land: &dyn Fn(V3) -> bool| {
             let on: Vec<bool> = (0..cube.len()).map(|i| land(cube.dir(i))).collect();
             Atlas {
-                t: 0.0, cube, height: on.iter().map(|&l| if l { 0.3 } else { -3.0 }).collect(), water: vec![], biome: vec![], coast: on.iter().map(|&l| if l { 500.0 } else { -500.0 }).collect(), rivers: vec![],
-                delta: vec![], color: on.iter().map(|&l| if l { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(), wash: vec![[0; 4]; 6 * 16 * 16], cover: vec![[0; 4]; 6 * 16 * 16], snow: vec![], isles: vec![255; 6 * 16 * 16], sky: crate::sky::Sky::clear(),
+                height: on.iter().map(|&l| if l { 0.3 } else { -3.0 }).collect(), coast: on.iter().map(|&l| if l { 500.0 } else { -500.0 }).collect(),
+                color: on.iter().map(|&l| if l { [180, 90, 20, 0] } else { [10, 40, 120, 255] }).collect(), wash: vec![[0; 4]; 6 * 16 * 16], cover: vec![[0; 4]; 6 * 16 * 16], isles: vec![255; 6 * 16 * 16], ..Atlas::empty(0.0, cube)
             }
         };
         let wide = Arc::new(Pictures::new(&picture(crate::atlas::Cube::new(64), &|_| false)));
@@ -1041,8 +1059,8 @@ mod tests {
         let cube = crate::atlas::Cube::new(512);
         let coast: Vec<f32> = (0..cube.len()).map(|i| isles.iter().map(|m| radius - m.dot(cube.dir(i)).clamp(-1.0, 1.0).acos()).fold(-0.11, f32::max) * 6371.0).collect();
         let a = Atlas {
-            t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[90; 4]; cube.len()],
-            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], snow: vec![], isles: vec![255; 6 * 128 * 128], coast, sky: crate::sky::Sky::clear(),
+            height: coast.iter().map(|d| d * 1e-3).collect(), color: vec![[90; 4]; cube.len()],
+            wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(128).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(128).len()], isles: vec![255; 6 * 128 * 128], coast, ..Atlas::empty(0.0, cube)
         };
         let p = Arc::new(Pictures::new(&a));
         let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
@@ -1096,8 +1114,8 @@ mod tests {
         let sizes = crate::atlas::lands(cube, &water);
         let picture = |isles: Vec<u8>| {
             let a = Atlas {
-                t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
-                wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(192).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(192).len()], snow: vec![], isles, coast: coast.clone(), sky: crate::sky::Sky::clear(),
+                height: coast.iter().map(|d| d * 1e-3).collect(), color: vec![[255; 4]; cube.len()],
+                wash: vec![[250, 245, 235, 0]; crate::atlas::Cube::new(192).len()], cover: vec![[0; 4]; crate::atlas::Cube::new(192).len()], isles, coast: coast.clone(), ..Atlas::empty(0.0, cube)
             };
             let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
             offscreen::view(Arc::new(Pictures::new(&a)), Kind::Fantasy, view, show, w, h).unwrap()
@@ -1135,8 +1153,8 @@ mod tests {
             let picture = |isles: Vec<u8>| {
                 let small = crate::atlas::Cube::new(96).len();
                 let a = Atlas {
-                    t: 0.0, cube, height: coast.iter().map(|d| d * 1e-3).collect(), water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
-                    wash: vec![[250, 245, 235, 0]; small], cover: vec![[0; 4]; small], snow: vec![], isles, coast: coast.clone(), sky: crate::sky::Sky::clear(),
+                    height: coast.iter().map(|d| d * 1e-3).collect(), color: vec![[255; 4]; cube.len()],
+                    wash: vec![[250, 245, 235, 0]; small], cover: vec![[0; 4]; small], isles, coast: coast.clone(), ..Atlas::empty(0.0, cube)
                 };
                 let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };
                 offscreen::view(Arc::new(Pictures::new(&a)), Kind::Fantasy, view, show, w, h).unwrap()
@@ -1166,10 +1184,9 @@ mod tests {
         let (n, cube, small) = (640u32, crate::atlas::Cube::new(384), crate::atlas::Cube::new(96).len());
         let r = Rect::from_min_size(Pos2::ZERO, egui::vec2(n as f32, n as f32));
         let a = Atlas {
-            t: 0.0, cube, height: vec![-4.0; cube.len()], water: vec![], biome: vec![], rivers: vec![], delta: vec![], color: vec![[255; 4]; cube.len()],
-            wash: vec![[90, 140, 165, 0]; small], cover: vec![[0; 4]; small], snow: vec![], isles: vec![0; crate::atlas::lands(cube, &vec![crate::atlas::Water::Sea; cube.len()]).len()],
-            coast: vec![-crate::atlas::FAR; cube.len()],
-            sky: crate::sky::Sky::clear(),
+            height: vec![-4.0; cube.len()], color: vec![[255; 4]; cube.len()],
+            wash: vec![[90, 140, 165, 0]; small], cover: vec![[0; 4]; small], isles: vec![0; crate::atlas::lands(cube, &vec![crate::atlas::Water::Sea; cube.len()]).len()],
+            coast: vec![-crate::atlas::FAR; cube.len()], ..Atlas::empty(0.0, cube)
         };
         let pictures = Arc::new(Pictures::new(&a));
         let show = Overlays { boundaries: false, rivers: false, graticule: false, coast: false, detail: false, relief: 1.0, floor: 0.0, clouds: 0.0 };

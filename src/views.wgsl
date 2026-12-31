@@ -1,7 +1,7 @@
 // The two views of the finished planet, after sphere.wgsl. Both read pictures baked on the faces of a cube, see atlas.rs.
 @group(0) @binding(1) var relief: texture_cube<f32>;  // height (km), distance to the nearest shore (km, positive on land)
 @group(0) @binding(2) var color: texture_cube<f32>;   // seen from orbit; a = how much the surface shines
-@group(0) @binding(3) var wash: texture_cube<f32>;    // the map's watercolours; a = share of the sky under clouds
+@group(0) @binding(3) var wash: texture_cube<f32>;    // the map's watercolours
 @group(0) @binding(4) var smp: sampler;
 @group(0) @binding(5) var cover: texture_cube<f32>;   // shares of the land under grass, thick forest, sand and ice
 
@@ -10,6 +10,7 @@
 @group(0) @binding(7) var close_color: texture_2d<f32>;
 @group(0) @binding(10) var isles: texture_cube<f32>;  // the size of the land with the nearest shore, see `lands` in atlas.rs
 @group(0) @binding(9) var day: texture_cube<f32>;     // clouds: margins of fronts, towers, low sheets and cells, see sky.rs
+@group(0) @binding(11) var cloudy: texture_cube<f32>; // the share of the sky that clouds usually cover
 struct Window {
     mid: vec4f,     // w = half its width, as the tangent of the angle
     east: vec4f,    // w = how far it has faded in, 0 for no window
@@ -91,7 +92,7 @@ fn heads(q: vec3f, wide: f32, px: f32) -> f32 {
 fn fewer(q: vec3f) -> vec2f {
     let share = u.back.w;
     if share >= 1.0 { return vec2f(0.0, 1.0); }
-    let usual = clamp(textureSampleLevel(wash, smp, q, 0.0).a, 0.02, 0.98);
+    let usual = clamp(textureSampleLevel(cloudy, smp, q, 0.0).r, 0.02, 0.98);
     let under = 1.0 - sqrt(1.0 - usual * vec2f(1.0, share));
     // Where the edges of clouds lie on a bell curve (Tukey's lambda), and beyond them the thicker half of the clouds.
     let share_of = vec4f(under, 0.5 * under);

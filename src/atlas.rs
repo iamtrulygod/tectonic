@@ -9,6 +9,7 @@ use crate::biome::{Biome, Site};
 use crate::grid::{Grid, R_EARTH};
 use crate::history::{Frame, F};
 use crate::math::*;
+use crate::planet::cloud;
 use crate::sky::Sky;
 use rayon::prelude::*;
 use std::cmp::Reverse;
@@ -175,6 +176,31 @@ pub struct River {
     bed: Vec<(u32, f32)>,
 }
 
+/// What of a detailed planet is on show. Its land, waters, biomes and snow are always worked out, the rest only for those who look at it.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Parts {
+    /// The colours seen from orbit.
+    pub orbit: bool,
+    /// The clouds over them.
+    pub clouds: bool,
+    /// The paint of the fantasy map.
+    pub map: bool,
+}
+impl Parts {
+    pub const ALL: Parts = Parts { orbit: true, clouds: true, map: true };
+    /// What is in this one and not in the other.
+    pub fn without(self, o: Parts) -> Parts {
+        Parts { orbit: self.orbit && !o.orbit, clouds: self.clouds && !o.clouds, map: self.map && !o.map }
+    }
+    pub fn and(self, o: Parts) -> Parts {
+        Parts { orbit: self.orbit || o.orbit, clouds: self.clouds || o.clouds, map: self.map || o.map }
+    }
+    pub fn none(self) -> bool {
+        self == Parts::default()
+    }
+}
+
+/// What nobody has asked for is empty.
 pub struct Atlas {
     pub t: f32,
     pub cube: Cube,
@@ -187,19 +213,29 @@ pub struct Atlas {
     pub coast: Vec<f32>,
     /// What kind of country each pixel is, as a `Biome`.
     pub biome: Vec<u8>,
-    /// What a camera in orbit sees, sRGB. The last value is how much it shines: 255 for the sea, 250 for lakes.
+    /// What a camera in orbit sees, sRGB. The last value is how much it shines: 255 for the sea, 250 for lakes. It is there even if the colours are not, as it
+    /// tells the fantasy map where ice lies on the sea.
     pub color: Vec<[u8; 4]>,
     /// How much of each pixel lies under snow or ice there: 255 for all of it.
     pub snow: Vec<u8>,
-    /// Watercolours of the fantasy map, as what they leave of the paper's light, on a cube a quarter as fine. The last value is the share of sky under clouds.
+    /// Watercolours of the fantasy map, as what they leave of the paper's light, on a cube a quarter as fine. The last value has no meaning.
     pub wash: Vec<[u8; 4]>,
     /// On the same cube, how much of the land is grass, thick forest, sand and ice.
     pub cover: Vec<[u8; 4]>,
     /// How large the land with the nearest shore is, see `lands`.
     pub isles: Vec<u8>,
     pub rivers: Vec<River>,
-    /// Clouds of a day, for the whole planet only.
-    pub sky: crate::sky::Sky,
+    /// Clouds of a day, for the whole planet only, and on the cube of `wash` the share of the sky that they usually cover.
+    pub sky: Sky,
+    pub cloudy: Vec<u8>,
+    /// What it takes to work out the colours later.
+    pub(crate) kept: Option<Kept>,
+}
+/// See `Look`.
+pub(crate) struct Kept {
+    flow: Vec<f32>,
+    dry: Vec<f32>,
+    plain: Vec<f32>,
 }
 
 /// Where the land is, in one bit for each pixel. Lakes count as land.
@@ -524,6 +560,12 @@ impl<'a> Ground<'a> {
         let region = self.rock(self.g.pos[i]).country(1500.0, self.seed + 57, 2, 0.5);
         (0.6 * (1.0 + iced) * (0.9 * region).exp() * lerp(1.4, 1.0, waves) * (1.0 - 0.6 * waves * sand * (1.0 - iced))).min(4.0)
     }
+    /// The rock at each pixel, and the cells around it.
+    fn places(&self, c: Cube) -> (Vec<Rock>, Vec<Spot>) {
+        let rocks: Vec<Rock> = (0..c.len()).into_par_iter().map(|i| self.rock(self.f.under(c.dir(i)))).collect();
+        let spots = (0..c.len()).into_par_iter().map(|i| self.spot(c.dir(i), &rocks[i])).collect();
+        (rocks, spots)
+    }
     /// The rock at a place on the grid.
     fn rock(&self, p: V3) -> Rock {
         let (id, w) = self.g.bary(p);
@@ -637,19 +679,49 @@ fn drain(c: Cube, h: &[f32], water: &[Water], sinks: &[u32], bumps: &[f32]) -> D
 }
 
 impl Atlas {
+    /// Everything there is to see.
     pub fn new(f: &Frame, n: usize, seed: u64) -> Atlas {
-        Atlas::unless(f, n, seed, |_| true).unwrap()
+        Atlas::unless(f, n, seed, Parts::ALL, |_| true).unwrap()
     }
     /// `go_on` hears how far the work is, 0..1, and says whether it is still wanted.
-    pub fn unless(f: &Frame, n: usize, seed: u64, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
+    pub fn unless(f: &Frame, n: usize, seed: u64, parts: Parts, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
         let Land { ground, spots, rocks, nearest, shaped, rivers } = Land::unless(f, n, seed, &go_on)?;
-        ground.finish(Cube::new(n), &spots, &rocks, &nearest, shaped, rivers, go_on)
+        ground.finish(Cube::new(n), &spots, &rocks, &nearest, shaped, rivers, parts, go_on)
+    }
+    /// Work out parts that were left out before, the same as they would have been then. Nothing else is in the result.
+    pub fn more(&self, f: &Frame, seed: u64, parts: Parts, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
+        let (c, ground) = (self.cube, Ground::new(f, mixed(seed)));
+        let mut color = vec![];
+        if let (true, Some(k)) = (parts.orbit, &self.kept) {
+            let (rocks, spots) = ground.places(c);
+            if !go_on(0.3) {
+                return None;
+            }
+            let look = Look { g: &ground, c, spots: &spots, rocks: &rocks, h: &self.height, water: &self.water, coast: &self.coast, flow: &k.flow, dry: &k.dry, plain: &k.plain, delta: &self.delta, seed: ground.seed, alive: alive(f) };
+            let patches: Vec<[f32; 2]> = (0..c.len()).into_par_iter().map(|i| look.patches(i)).collect();
+            if !go_on(0.5) {
+                return None;
+            }
+            color = paint(&look, &patches, true).0;
+        }
+        if !go_on(0.8) {
+            return None;
+        }
+        let rest = ground.rest(c, &self.biome, &self.water, parts);
+        go_on(1.0).then_some(Atlas { color, ..rest })
+    }
+    /// Nothing but its size.
+    pub(crate) fn empty(t: f32, cube: Cube) -> Atlas {
+        Atlas {
+            t, cube, height: vec![], delta: vec![], water: vec![], coast: vec![], biome: vec![], color: vec![], snow: vec![], wash: vec![], cover: vec![], isles: vec![], rivers: vec![],
+            sky: Sky::clear(), cloudy: vec![], kept: None,
+        }
     }
     /// The same planet seen from close by: a window of `n` by `n` pixels with all that the wide picture `a` shows, and what is too small for it.
     /// Its coasts, woods and hills have finer bends, and water digs small valleys on its way to the rivers that are already there.
     pub fn closer(f: &Frame, a: &Atlas, w: Window, n: usize, seed: u64, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
         let c = Cube { n, window: Some(w) };
-        let seed = (seed as u32).wrapping_mul(2654435761) >> 8;
+        let seed = mixed(seed);
         let ground = Ground::new(f, seed);
         let (wide, fine) = (a.cube.pixel(), c.pixel());
         let all = |v: &(dyn Fn(usize) -> f32 + Sync)| (0..c.len()).into_par_iter().map(v).collect::<Vec<f32>>();
@@ -758,8 +830,13 @@ impl Atlas {
         // The window does not know shores beyond its edge, but the wide picture does.
         let near = shores(c, &water, FAR);
         let coast = all(&|i| if water[i] == Water::Land { near[i].min(shore[i].max(0.0) + wide * R_EARTH) } else { near[i].max(shore[i].min(0.0) - wide * R_EARTH) });
-        ground.finish(c, &spots, &rocks, &nearest, Shaped { height, water, coast, flow, delta }, vec![], go_on)
+        ground.finish(c, &spots, &rocks, &nearest, Shaped { height, water, coast, flow, delta }, vec![], Parts { orbit: true, ..Default::default() }, go_on)
     }
+}
+
+/// Neighbouring seeds give quite different noise.
+fn mixed(seed: u64) -> u32 {
+    (seed as u32).wrapping_mul(2654435761) >> 8
 }
 
 /// The ground and its water, before it gets colours and a sky.
@@ -776,11 +853,10 @@ struct Land<'a> {
 impl<'a> Land<'a> {
     fn unless(f: &'a Frame, n: usize, seed: u64, go_on: &(impl Fn(f32) -> bool + Sync)) -> Option<Land<'a>> {
         let cube = Cube::new(n);
-        let seed = (seed as u32).wrapping_mul(2654435761) >> 8;
+        let seed = mixed(seed);
         let ground = Ground::new(f, seed);
         let g = &*f.grid;
-        let rocks: Vec<Rock> = (0..cube.len()).into_par_iter().map(|i| ground.rock(f.under(cube.dir(i)))).collect();
-        let spots: Vec<Spot> = (0..cube.len()).into_par_iter().map(|i| ground.spot(cube.dir(i), &rocks[i])).collect();
+        let (rocks, spots) = ground.places(cube);
         if !go_on(0.15) {
             return None;
         }
@@ -914,10 +990,12 @@ impl Ground<'_> {
     }
     /// Work out what grows on the land and paint it.
     #[allow(clippy::too_many_arguments)]
-    fn finish(&self, cube: Cube, spots: &[Spot], rocks: &[Rock], nearest: &[u32], s: Shaped, mut rivers: Vec<River>, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
+    fn finish(&self, cube: Cube, spots: &[Spot], rocks: &[Rock], nearest: &[u32], s: Shaped, mut rivers: Vec<River>, parts: Parts, go_on: impl Fn(f32) -> bool + Sync) -> Option<Atlas> {
         let Shaped { height, water, coast, flow, delta } = s;
-        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: vec![], plain: plains(cube, &flow, &water, &height), delta: &delta, seed: self.seed, alive: alive(self.f) };
-        look.dry = look.rank(nearest);
+        let plain = plains(cube, &flow, &water, &height);
+        let mut look = Look { g: self, c: cube, spots, rocks, h: &height, water: &water, coast: &coast, flow: &flow, dry: &[], plain: &plain, delta: &delta, seed: self.seed, alive: alive(self.f) };
+        let dry = look.rank(nearest);
+        look.dry = &dry;
         if !go_on(0.8) {
             return None;
         }
@@ -939,14 +1017,27 @@ impl Ground<'_> {
             smooth = (0..cube.len()).into_par_iter().map(|i| if icy(i) { 0.2 * smooth[i] + 0.1 * EIGHT.iter().map(|&(x, y)| smooth[cube.step(i, x, y)].max(0.0)).sum::<f32>() } else { smooth[i] }).collect();
         }
         look.h = &smooth;
-        let (color, snow) = paint(&look, &patches);
-        let (wash, cover) = if cube.window.is_none() { tint(self, cube, &biome, &water) } else { (vec![], vec![]) };
-        let isles = if cube.window.is_none() { lands(cube, &water) } else { vec![] };
-        let sky = if cube.window.is_some() { Sky::clear() } else { Sky::new(self.f, if cube.n > QUICK { crate::sky::SIZE } else { crate::sky::QUICK }, self.seed as u64) };
+        let (color, snow) = paint(&look, &patches, parts.orbit);
+        let rest = self.rest(cube, &biome, &water, parts);
         if !go_on(1.0) {
             return None;
         }
-        Some(Atlas { t: self.f.t, delta, cube, height: smooth, water, coast, biome, color, snow, wash, cover, isles, rivers, sky })
+        let kept = (!parts.orbit).then_some(Kept { flow, dry, plain });
+        Some(Atlas { height: smooth, delta, water, coast, biome, color, snow, rivers, kept, ..rest })
+    }
+    /// The clouds and the paint of the fantasy map, as far as `parts` asks for them.
+    fn rest(&self, c: Cube, biome: &[u8], water: &[Water], parts: Parts) -> Atlas {
+        let mut a = Atlas::empty(self.f.t, c);
+        if parts.map {
+            (a.wash, a.cover) = tint(c, biome, water);
+            a.isles = lands(c, water);
+        }
+        if parts.clouds {
+            a.sky = Sky::new(self.f, if c.n > QUICK { crate::sky::SIZE } else { crate::sky::QUICK }, self.seed as u64);
+            let (small, damp) = (Cube::new(c.n / 4), |k: usize| self.f.get(F::Damp, k));
+            a.cloudy = (0..small.len()).into_par_iter().map(|i| small.dir(i)).map(|q| (sat(cloud(self.spot(q, &self.rock(self.f.under(q))).mix(damp))) * 255.0) as u8).collect();
+        }
+        a
     }
 }
 
@@ -1216,9 +1307,9 @@ struct Look<'a> {
     coast: &'a [f32],
     flow: &'a [f32],
     /// Place of each pixel in its cell, from the wettest, 0, to the driest, 1.
-    dry: Vec<f32>,
+    dry: &'a [f32],
     /// See `plains`.
-    plain: Vec<f32>,
+    plain: &'a [f32],
     delta: &'a [bool],
     seed: u32,
     /// How much of what could be green is, and how much of what could be forest.
@@ -1527,7 +1618,7 @@ fn mix(a: V3, b: V3, t: f32) -> V3 {
 
 /// What the painter of the fantasy map lays under the ink: the wash of each biome and what covers it, on land without the sea beside it, and
 /// the other way round.
-fn tint(g: &Ground, c: Cube, biome: &[u8], water: &[Water]) -> (Vec<[u8; 4]>, Vec<[u8; 4]>) {
+fn tint(c: Cube, biome: &[u8], water: &[Water]) -> (Vec<[u8; 4]>, Vec<[u8; 4]>) {
     let small = Cube::new(c.n / 4);
     let block = |i: usize| {
         let (f, x, y) = small.split(i);
@@ -1553,10 +1644,7 @@ fn tint(g: &Ground, c: Cube, biome: &[u8], water: &[Water]) -> (Vec<[u8; 4]>, Ve
         .into_par_iter()
         .map(|i| {
             let v = all[i].or_else(|| of(i, true)).unwrap().map(|x| x as u8);
-            let q = small.dir(i);
-            let s = g.spot(q, &g.rock(g.f.under(q)));
-            let clouds = (sat(crate::planet::cloud(s.mix(|k| g.f.get(F::Damp, k)))) * 255.0) as u8;
-            ([v[0], v[1], v[2], clouds], [v[3], v[4], v[5], v[6]])
+            ([v[0], v[1], v[2], 0], [v[3], v[4], v[5], v[6]])
         })
         .unzip()
 }
@@ -1659,22 +1747,40 @@ fn trace(c: Cube, d: &Drains, flow: &[f32], water: &[Water], coast: &[f32]) -> V
     out
 }
 
-/// Colours of a clear day in the growing season, close to those of cloud-free satellite pictures: the ground's own, under the plants of its biome.
-fn paint(l: &Look, patches: &[[f32; 2]]) -> (Vec<[u8; 4]>, Vec<u8>) {
+/// How much of a pixel lies under snow or ice, and how much it shines, see `Atlas::color`.
+fn glare(l: &Look, i: usize, s: &Site, grain: f32, fine: f32) -> (f32, f32) {
+    if s.sea {
+        let ice = smooth(0.0, 0.02, l.on(F::Ice, i)).max(smooth(-6.0, -8.0, s.temp)) * smooth(-0.5, -5.0, s.temp + grain * 3.0);
+        let floes = sat(ice * 1.6 - 0.25 * (1.0 - (fine * 5.0).abs().min(1.0)));
+        (floes, 255.0 * (1.0 - floes))
+    } else if s.lake > 0.004 {
+        let frozen = smooth(-6.0, -8.0, s.temp);
+        // A little less than the sea, so that no chart of the sea floor is laid over lakes that lie below its level.
+        (frozen, 250.0 - 210.0 * frozen)
+    } else {
+        // Snow lies where the year is cold, first on high ground, unless a warm summer melts it.
+        let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(13.0, 8.0, s.temp + s.swing) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
+        let white = smooth(0.03, 0.07, s.ice).max(snow);
+        (white, 90.0 * l.stream(i) * (1.0 - white))
+    }
+}
+/// Colours of a clear day in the growing season, close to those of cloud-free satellite pictures: the ground's own, under the plants of its biome. And how
+/// white the land is. Without `all` the colours stay black, and only how much each pixel shines is worked out.
+fn paint(l: &Look, patches: &[[f32; 2]], all: bool) -> (Vec<[u8; 4]>, Vec<u8>) {
     let c = l.c;
     let cell = l.g.g.dx / R_EARTH;
-    let (color, white): (Vec<[u8; 4]>, Vec<u8>) = (0..c.len())
+    let (color, snow): (Vec<[u8; 4]>, Vec<u8>) = (0..c.len())
         .into_par_iter()
         .map(|i| {
             let grain = patches[i][0];
-            let fine = l.rocks[i].noise(9.0 / cell, l.seed + 72, 3);
             let s = l.site(i, patches[i]);
-            let mut shine;
-            let mut col;
-            let mut white = 0.0;
-            if s.sea {
+            let fine = if all || s.sea { l.rocks[i].noise(9.0 / cell, l.seed + 72, 3) } else { 0.0 };
+            let (white, shine) = glare(l, i, &s, grain, fine);
+            let col = if !all {
+                V3::ZERO
+            } else if s.sea {
                 let deep = -l.h[i];
-                col = l.sea(i, &s);
+                let mut col = l.sea(i, &s);
                 // Coral wants warm, clear water: it lines the edges of shelves and rings islands, and leaves muddy bays alone.
                 let coral = smooth(16.0, 19.0, s.temp - s.swing) * smooth(35.0, 32.0, s.temp + s.swing) * smooth(0.06, 0.02, deep) * l.clear(i, s.temp, 0.0);
                 if coral > 0.0 {
@@ -1685,30 +1791,19 @@ fn paint(l: &Look, patches: &[[f32; 2]]) -> (Vec<[u8; 4]>, Vec<u8>) {
                 }
                 // Mud off river mouths.
                 let mud = l.on(F::Delta, i) * 3.0 * smooth(120.0, 0.0, -l.coast[i] + grain * 80.0);
-                col = mix(col, v3(120.0, 103.0, 64.0), mud * 0.7);
-                shine = 255.0;
-                let ice = smooth(0.0, 0.02, l.on(F::Ice, i)).max(smooth(-6.0, -8.0, s.temp)) * smooth(-0.5, -5.0, s.temp + grain * 3.0);
-                let floes = sat(ice * 1.6 - 0.25 * (1.0 - (fine * 5.0).abs().min(1.0)));
-                col = mix(col, v3(226.0, 234.0, 240.0), floes * 0.95);
-                shine *= 1.0 - floes;
+                mix(mix(col, v3(120.0, 103.0, 64.0), mud * 0.7), v3(226.0, 234.0, 240.0), white * 0.95)
             } else if s.lake > 0.004 {
-                let frozen = smooth(-6.0, -8.0, s.temp);
-                col = mix(l.lake(i, &s), v3(216.0, 226.0, 234.0), frozen);
-                // A little less than the sea, so that no chart of the sea floor is laid over lakes that lie below its level.
-                shine = 250.0 - 210.0 * frozen;
+                mix(l.lake(i, &s), v3(216.0, 226.0, 234.0), white)
             } else {
-                col = l.land(i, &s, grain, fine);
-                shine = 90.0 * l.stream(i);
-                // Snow lies where the year is cold, first on high ground, unless a warm summer melts it.
-                let snow = smooth(-5.0, -10.0, s.temp + grain * 4.0) * smooth(13.0, 8.0, s.temp + s.swing) * smooth(0.0, 0.05, s.rain) * (1.0 - 0.8 * smooth(0.15, 0.6, s.veg));
-                white = smooth(0.03, 0.07, s.ice).max(snow);
-                col = mix(col, v3(236.0, 241.0, 246.0) * (1.0 - 0.04 * sat(fine + 0.5)), white);
-                shine *= 1.0 - white;
-            }
+                mix(l.land(i, &s, grain, fine), v3(236.0, 241.0, 246.0) * (1.0 - 0.04 * sat(fine + 0.5)), white)
+            };
             let b = |x: f32| x.clamp(0.0, 255.0) as u8;
-            ([b(col.x), b(col.y), b(col.z), b(shine)], b(white * 255.0))
+            ([b(col.x), b(col.y), b(col.z), b(shine)], if l.water[i] == Water::Land { b(white * 255.0) } else { 0 })
         })
         .unzip();
+    if !all {
+        return (color, snow);
+    }
     // A pixel at the water's edge shows some of both sides, or shores look cut out with scissors.
     let wet = |i: usize| l.water[i] != Water::Land;
     let soft = (0..c.len()).into_par_iter().map(|i| {
@@ -1720,7 +1815,7 @@ fn paint(l: &Look, patches: &[[f32; 2]]) -> (Vec<[u8; 4]>, Vec<u8>) {
         (0..3).for_each(|k| out[k] = (0.5 * color[i][k] as f32 + 0.5 * near(k)) as u8);
         out
     }).collect();
-    (soft, white)
+    (soft, snow)
 }
 
 #[cfg(test)]
@@ -1954,7 +2049,34 @@ mod tests {
             same += if (quick.water[j] == Water::Sea) == (fine.water[i] == Water::Sea) { a } else { 0.0 };
         }
         assert!(same / all > 0.96, "only {:.3} of the planet is the same", same / all);
-        assert!(Atlas::unless(&f, 96, 3, |x| x < 0.5).is_none(), "the work goes on though nobody wants it");
+        assert!(Atlas::unless(&f, 96, 3, Parts::ALL, |x| x < 0.5).is_none(), "the work goes on though nobody wants it");
+    }
+    /// The app works out only what the view on screen shows, and adds the rest when another one is chosen. No order may change a picture.
+    #[test]
+    fn what_is_added_later_is_the_same() {
+        let mut f = world();
+        for i in 0..f.grid.n {
+            // Ice at the poles and lakes in a third of the land.
+            let y = f.grid.pos[i].y;
+            f.f[F::Temp as usize][i] = 26.0 - 50.0 * y * y;
+            f.f[F::Ice as usize][i] = if y.abs() > 0.85 { 1.0 } else { 0.0 };
+            f.f[F::Lake as usize][i] = if i % 3 == 0 && f.land(i) { 0.05 } else { 0.0 };
+        }
+        let all = Atlas::new(&f, 96, 3);
+        let (orbit, clouds, map) = (Parts { orbit: true, ..Default::default() }, Parts { clouds: true, ..Default::default() }, Parts { map: true, ..Default::default() });
+        assert!(all.color.iter().any(|c| c[3] < 40 && c[0] > 200) && all.sky.kinds.iter().any(|k| k[0] > 100) && all.isles.iter().any(|&x| x > 0), "too little to see for a test");
+        for order in [[map, orbit.and(clouds)], [orbit, map.and(clouds)], [orbit.and(clouds), map], [clouds, orbit.and(map)]] {
+            let first = Atlas::unless(&f, 96, 3, order[0], |_| true).unwrap();
+            let shine = |a: &Atlas| a.color.iter().map(|c| c[3]).collect::<Vec<_>>();
+            assert!(first.height == all.height && first.biome == all.biome && first.snow == all.snow && shine(&first) == shine(&all), "{order:?}: another land");
+            let more = first.more(&f, 3, order[1], |_| true).unwrap();
+            for (a, has) in [(&first, order[0]), (&more, order[1])] {
+                assert!(if has.orbit { a.color == all.color } else { a.color.iter().all(|c| c[..3] == [0; 3]) }, "{order:?}: other colours");
+                assert!(if has.clouds { a.sky.kinds == all.sky.kinds && a.sky.ease == all.sky.ease && a.cloudy == all.cloudy } else { a.sky.kinds.is_empty() && a.cloudy.is_empty() }, "{order:?}: other clouds");
+                assert!(if has.map { a.wash == all.wash && a.cover == all.cover && a.isles == all.isles } else { a.wash.is_empty() && a.cover.is_empty() && a.isles.is_empty() }, "{order:?}: another map");
+            }
+            assert!(first.more(&f, 3, order[1], |_| false).is_none(), "the work goes on though nobody wants it");
+        }
     }
     /// A closer look adds what is too small for the wide picture. It may not move what is already on it, or the land would jump as one zooms in.
     #[test]

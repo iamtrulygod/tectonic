@@ -4,7 +4,7 @@ use eframe::egui::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
-use tectonic::atlas::{self, Atlas, Outline, Window};
+use tectonic::atlas::{self, Atlas, Outline, Parts, Window};
 use tectonic::biome::{self, Biome, Site};
 use tectonic::history::*;
 use tectonic::layers::*;
@@ -43,15 +43,32 @@ struct Finished {
     of: Arc<Frame>,
     /// Pixels along the edge of a face of its pictures.
     size: usize,
+    /// What has been worked out so far.
+    parts: Parts,
     pictures: Arc<Pictures>,
-    symbols: Arc<Vec<Symbol>>,
-    outline: Outline,
-    atlas: Atlas,
+    /// What the pen draws on the fantasy map, and where the land is.
+    ink: Option<Arc<(Arc<Vec<Symbol>>, Outline)>>,
+    atlas: Arc<Atlas>,
+}
+impl Finished {
+    /// Work out `parts` of a moment, or add them to what there is of it. None if `go_on` says that they are no longer wanted.
+    fn new(of: &Arc<Frame>, size: usize, parts: Parts, base: Option<&Finished>, seed: u64, go_on: impl Fn(f32) -> bool + Sync) -> Option<Finished> {
+        let (atlas, pictures) = match base {
+            Some(d) => (d.atlas.clone(), d.pictures.and(&d.atlas.more(of, seed, parts, go_on)?)),
+            None => {
+                let a = Atlas::unless(of, size, seed, parts, go_on)?;
+                let pictures = Pictures::new(&a);
+                (Arc::new(a), pictures)
+            }
+        };
+        let ink = if parts.map { Some(Arc::new((Arc::new(symbols(of, &atlas, seed)), atlas.outline()))) } else { base.and_then(|d| d.ink.clone()) };
+        Some(Finished { of: of.clone(), size, parts: base.map_or(parts, |d| d.parts.and(parts)), pictures: Arc::new(pictures), ink, atlas })
+    }
 }
 /// Finer ground for the part in view, or its making.
 struct Closer {
     /// The planet it belongs to.
-    of: Arc<Finished>,
+    of: Arc<Atlas>,
     window: Window,
     /// Ground that a pixel covers, radians.
     pixel: f32,
@@ -64,6 +81,7 @@ struct Closer {
 struct Work {
     of: Arc<Frame>,
     size: usize,
+    parts: Parts,
     /// Share done, in thousandths.
     done: Arc<AtomicU32>,
     /// It is no longer wanted.
@@ -75,7 +93,8 @@ struct Work {
 pub struct App {
     w: Worker,
     work: Option<Work>,
-    drawn: Option<Arc<Finished>>,
+    /// The detailed planet of one moment: drawn quickly, and finely. The quick one stays, as another view is soon added to it.
+    drawn: [Option<Arc<Finished>>; 2],
     /// The closer look on screen, and the next one while it is being made.
     close: Option<Closer>,
     closing: Option<Closer>,
@@ -228,7 +247,7 @@ impl App {
         }
         let (shot, open) = match shot { Some(s) if s.jobs[0].path.is_empty() => (None, s.jobs[0].set.clone()), s => (s, vec![]) };
         let mut app = App {
-            w, work: None, drawn: None, close: None, closing: None, held: (View { kind: Projection::Globe, lon: 0.0, lat: 0.0, zoom: 1.0 }, Instant::now()), owed: 0.0, want: None, since: Instant::now(), pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
+            w, work: None, drawn: [None, None], close: None, closing: None, held: (View { kind: Projection::Globe, lon: 0.0, lat: 0.0, zoom: 1.0 }, Instant::now()), owed: 0.0, want: None, since: Instant::now(), pen: Default::default(), biomes: vec![], edit: used.clone(), time: Playback::new(used.t_start, until), used,
             frame: None, scene: None, shown: (0, 0), near: vec![], painter: Painter::default(),
             view: View { kind: Projection::Globe, lon: 20.0, lat: 15.0, zoom: 1.0 },
             layer: 0,
@@ -301,7 +320,7 @@ impl App {
         }
         self.detail(ctx);
         // All that is on screen shows one moment.
-        self.frame = self.drawn.as_ref().filter(|_| detailed).map(|d| d.of.clone()).or(self.want.clone());
+        self.frame = self.finished().map(|d| d.of.clone()).or(self.want.clone());
         if let Some(f) = &self.frame {
             let key = (Arc::as_ptr(f) as usize, self.layer);
             if self.shown != key || self.scene.is_none() {
@@ -318,53 +337,71 @@ impl App {
     fn detail(&mut self, ctx: &Context) {
         if let Some(w) = &self.work {
             if let Some(d) = w.out.lock().unwrap().take() {
-                self.drawn = d.map(Arc::new).or(self.drawn.take());
-            } else if w.size == atlas::SIZE && self.want.as_ref().is_none_or(|f| f.t != w.of.t) {
-                w.stop.store(true, Relaxed);
-                return;
+                if let Some(d) = d.map(Arc::new) {
+                    if self.drawn.iter().flatten().any(|old| old.of.t != d.of.t) {
+                        self.drawn = [None, None];
+                    }
+                    let k = (d.size == atlas::SIZE) as usize;
+                    self.drawn[k] = Some(d);
+                }
             } else {
+                // A fine picture takes long, too long to wait for if it is of another moment or of another view.
+                let there = self.drawn[1].as_ref().filter(|d| d.of.t == w.of.t).map_or(w.parts, |d| w.parts.and(d.parts));
+                if w.size == atlas::SIZE && (self.want.as_ref().is_none_or(|f| f.t != w.of.t) || !self.parts().without(there).none()) {
+                    w.stop.store(true, Relaxed);
+                }
                 return;
             }
             self.work = None;
         }
         let Some(of) = self.want.clone() else { return };
-        let have = self.drawn.as_ref().filter(|d| d.of.t == of.t).map_or(0, |d| d.size);
+        let now = |d: &Arc<Finished>| d.of.t == of.t;
         if !LAYERS[self.layer].finished() {
             // The view may come back to the same moment.
-            if have == 0 {
-                self.drawn = None;
+            if !self.drawn.iter().flatten().any(now) {
+                self.drawn = [None, None];
             }
             return;
         }
         let still = !self.time.moving(self.head()) && self.since.elapsed().as_secs_f32() > 0.3;
-        let size = match have {
-            0 => atlas::QUICK,
-            atlas::QUICK if still => atlas::SIZE,
-            atlas::QUICK => return ctx.request_repaint_after_secs(0.1),
-            _ => return,
+        let all = self.parts();
+        let [quick, fine] = self.drawn.clone().map(|d| d.filter(now));
+        let (size, base) = match self.finished().filter(now) {
+            None => (atlas::QUICK, quick),
+            // Only its clouds are missing.
+            Some(d) if !all.without(d.parts).none() => (d.size, Some(d)),
+            Some(d) if d.size == atlas::SIZE => return,
+            _ if still => (atlas::SIZE, fine),
+            _ => return ctx.request_repaint_after_secs(0.1),
         };
+        let parts = base.as_ref().map_or(all, |d| all.without(d.parts));
         let (done, stop, out) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-        self.work = Some(Work { of: of.clone(), size, done: done.clone(), stop: stop.clone(), out: out.clone() });
+        self.work = Some(Work { of: of.clone(), size, parts, done: done.clone(), stop: stop.clone(), out: out.clone() });
         let (seed, ctx) = (self.used.seed, ctx.clone());
         std::thread::Builder::new().name("detailed planet".into()).spawn(move || {
             let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
             let pool = rayon::ThreadPoolBuilder::new().num_threads((cores - 1).max(1)).build().unwrap();
-            let made = pool.install(|| {
-                let a = Atlas::unless(&of, size, seed, |x| {
-                    done.store((x * 900.0) as u32, Relaxed);
-                    ctx.request_repaint();
-                    !stop.load(Relaxed)
-                })?;
-                let (symbols, pictures) = (Arc::new(symbols(&of, &a, seed)), Arc::new(Pictures::new(&a)));
-                Some(Finished { of: of.clone(), size, pictures, symbols, outline: a.outline(), atlas: a })
-            });
+            let made = pool.install(|| Finished::new(&of, size, parts, base.as_deref(), seed, |x| {
+                done.store((x * 900.0) as u32, Relaxed);
+                ctx.request_repaint();
+                !stop.load(Relaxed)
+            }));
             *out.lock().unwrap() = Some(made);
             ctx.request_repaint();
         }).unwrap();
     }
-    /// The detailed planet, if the layer chosen shows it.
+    /// What the layer chosen shows of the detailed planet.
+    fn parts(&self) -> Parts {
+        match LAYERS[self.layer].kind {
+            Kind::Satellite => Parts { orbit: true, clouds: self.show.clouds > 0.0, map: false },
+            Kind::Fantasy => Parts { map: true, ..Default::default() },
+            _ => Parts::default(),
+        }
+    }
+    /// The detailed planet, if the layer chosen shows it. Its clouds may still be missing.
     fn finished(&self) -> Option<Arc<Finished>> {
-        self.drawn.clone().filter(|_| LAYERS[self.layer].finished())
+        let parts = Parts { clouds: false, ..self.parts() };
+        self.drawn.iter().rev().flatten().find(|d| !parts.none() && parts.without(d.parts).none()).cloned()
     }
     /// Once the satellite view stands still, work out finer ground for what is in view, if the picture of the whole planet is too coarse for that.
     /// Returns the finer ground there is and how far it has faded in.
@@ -374,7 +411,7 @@ impl App {
         }
         let d = self.finished().filter(|d| LAYERS[self.layer].kind == Kind::Satellite && d.size == atlas::SIZE);
         for c in [&mut self.close, &mut self.closing] {
-            if c.as_ref().is_some_and(|c| d.as_ref().is_none_or(|d| !Arc::ptr_eq(d, &c.of))) {
+            if c.as_ref().is_some_and(|c| d.as_ref().is_none_or(|d| !Arc::ptr_eq(&d.atlas, &c.of))) {
                 c.take().unwrap().stop.store(true, Relaxed);
             }
         }
@@ -401,7 +438,7 @@ impl App {
                     let n = ((2.0 * half / thin) as usize).clamp(256, atlas::SIZE);
                     let window = Window { mid, east, north, half };
                     let (stop, out) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
-                    self.closing = Some(Closer { of: d.clone(), window, pixel: 2.0 * half / n as f32, stop: stop.clone(), out: out.clone(), since: None });
+                    self.closing = Some(Closer { of: d.atlas.clone(), window, pixel: 2.0 * half / n as f32, stop: stop.clone(), out: out.clone(), since: None });
                     let (seed, ctx) = (self.used.seed, ctx.clone());
                     std::thread::Builder::new().name("closer look".into()).spawn(move || {
                         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -427,7 +464,7 @@ impl App {
             w.stop.store(true, Relaxed);
         }
         self.near.clear();
-        (self.frame, self.want, self.drawn) = (None, None, None);
+        (self.frame, self.want, self.drawn) = (None, None, [None, None]);
     }
 
     fn go(&mut self, t: f32) {
@@ -1090,18 +1127,24 @@ impl App {
         let kind = LAYERS[self.layer].kind;
         let finished = self.finished();
         let close = self.closer(ui.ctx(), rect, area);
-        render::paint(ui, rect, area, s, finished.as_ref().map(|f| (kind, f.pictures.clone())), close, self.view, self.show, self.pick);
+        // Until the clouds are there, it is a clear day.
+        let missing = finished.as_ref().map(|d| self.parts().without(d.parts));
+        let show = if missing.is_some_and(|m| m.clouds) { Overlays { clouds: 0.0, ..self.show } } else { self.show };
+        render::paint(ui, rect, area, s, finished.as_ref().map(|f| (kind, f.pictures.clone())), close, self.view, show, self.pick);
         let p = ui.painter_at(rect);
         match &finished {
-            Some(d) if kind == Kind::Fantasy => self.pen.draw(ui, rect, area, &self.view, &d.symbols, &d.atlas.rivers, &d.outline),
+            Some(d) if kind == Kind::Fantasy => {
+                let ink = d.ink.as_ref().expect("a map without ink");
+                self.pen.draw(ui, rect, area, &self.view, &ink.0, &d.atlas.rivers, &ink.1);
+            }
             Some(_) => self.line(&p, area),
             None => {
                 self.line(&p, area);
                 self.marks(&p, area, &f);
             }
         }
-        if LAYERS[self.layer].finished() && finished.is_none() {
-            let s = format!("Drawing: {:.0}%", self.work.as_ref().map_or(0.0, |w| w.done.load(Relaxed) as f32 / 10.0));
+        if LAYERS[self.layer].finished() && missing.is_none_or(|m| !m.none()) {
+            let s = if missing.is_some() { "Drawing the clouds".into() } else { format!("Drawing: {:.0}%", self.work.as_ref().map_or(0.0, |w| w.done.load(Relaxed) as f32 / 10.0)) };
             p.text(pos2(rect.center().x, rect.top() + 50.0), Align2::CENTER_TOP, s, FontId::proportional(14.0), ui.visuals().strong_text_color());
         }
         let mouse = resp.hover_pos().filter(|_| self.shot.is_none()).and_then(|p| self.view.unproject(area, p));
@@ -1343,13 +1386,14 @@ impl App {
     /// Apply scripted settings and take pictures.
     fn script(&mut self, ctx: &Context) {
         let head = self.head();
+        let (all, drawn) = (self.parts(), self.finished());
         let Some(s) = &mut self.shot else { return };
         if head < s.to || s.open.is_some() || self.frame.is_none() {
             s.wait = 0;
             return;
         }
         // Wait for the detailed planet if the picture shows it.
-        let fine = self.drawn.as_ref().is_some_and(|d| self.want.as_ref().is_some_and(|w| w.t == d.of.t) && (d.size == atlas::SIZE || self.time.moving(head)));
+        let fine = drawn.is_some_and(|d| self.want.as_ref().is_some_and(|w| w.t == d.of.t) && all.without(d.parts).none() && (d.size == atlas::SIZE || self.time.moving(head)));
         // And for the closer look, which starts a moment after the view has come to rest and then fades in.
         let near = LAYERS[self.layer].kind != Kind::Satellite
             || self.held.1.elapsed().as_secs_f32() > 0.5 && self.closing.is_none() && self.close.as_ref().is_none_or(|c| c.since.is_some_and(|t| t.elapsed().as_secs_f32() > 0.4));
