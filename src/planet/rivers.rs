@@ -18,8 +18,10 @@ pub(super) const REBOUND: f32 = 0.1303;
 pub(super) const REBOUND_SED: f32 = 0.303;
 /// Runoff at which G is defined, m/yr: today's mean over land.
 const R0: f64 = 0.25;
-/// Share of eroded rock carried in solution (about 4 of 21 Gt/yr today).
-pub(super) const DISSOLVED: f64 = 0.17;
+/// Share of what leaves the land that does so in solution: 2.9 of 20.7 Gt a year (Summerfield & Hulton 1994 in Wilkinson & McElroy 2007, and 17.8 of sediment). The 4 Gt
+/// that rivers carry in all also hold CO2 from the air. It counts once, where rivers end, however often mud was laid down and picked up again on its way. The sea
+/// floor gets both, so old sea floor that wears down holds this share of limestone, as is right.
+pub(super) const DISSOLVED: f64 = 0.14;
 /// Lakes hundreds of kilometres long catch nearly all sediment that enters.
 const LAKE_TRAP: f64 = 0.95;
 const ITERATIONS: usize = 6;
@@ -150,8 +152,6 @@ pub struct Carried {
     pub caught: Vec<f64>,
     /// Sediment arriving at each sea cell.
     pub sea: Vec<f64>,
-    /// Dissolved load reaching the sea.
-    pub solution: f64,
     /// How much of `drop` and `sea` is sand, if asked for.
     pub sand: Vec<f64>,
     pub sea_sand: Vec<f64>,
@@ -484,24 +484,24 @@ impl Rivers {
                 l.room = self.basin.get(i).copied().unwrap_or(0.0);
                 // Discharge as an area of average runoff.
                 let reach = (self.q[i] as f64 * 1e3 / R0).max(0.02 * a);
-                l.slows = 1.0 + self.hold[i] as f64 * a / reach;
+                // What will be dissolved by the end stays in the water. Lakes keep it with their mud, as marl.
+                l.slows = 1.0 + self.hold[i] as f64 * (1.0 - DISSOLVED) * a / reach;
             }
             l
         }).collect()
     }
-    /// Carry each cell's eroded and dissolved mass (Gt) downstream. Nothing is made or lost.
+    /// Carry the mass (Gt) that each cell loses downstream. Nothing is made or lost.
     #[cfg(test)]
-    pub fn carry(&self, g: &Grid, z: &[f32], solid: &[f64], dissolved: &[f64]) -> Carried {
-        self.sort(g, z, &self.links(g, z), solid.to_vec(), dissolved.to_vec(), vec![])
+    pub fn carry(&self, g: &Grid, z: &[f32], load: &[f64]) -> Carried {
+        self.sort(g, z, &self.links(g, z), load.to_vec(), vec![])
     }
-    /// The same, and keep track of the part of `load` that is sand, `grit`. An empty list saves the work, as it does for the dissolved mass, `sol`.
-    pub fn sort(&self, g: &Grid, z: &[f32], links: &[Link], mut load: Vec<f64>, mut sol: Vec<f64>, mut grit: Vec<f64>) -> Carried {
+    /// The same, and keep track of the part of `load` that is sand, `grit`. An empty list saves the work.
+    pub fn sort(&self, g: &Grid, z: &[f32], links: &[Link], mut load: Vec<f64>, mut grit: Vec<f64>) -> Carried {
         let (mut drop, mut caught, mut laid) = (vec![0f64; g.n], vec![0f64; if self.basin.is_empty() { 0 } else { g.n }], vec![0f64; grit.len()]);
-        let (salty, sorted) = (!sol.is_empty(), !grit.is_empty());
+        let sorted = !grit.is_empty();
         for l in links.iter().rev() {
             let i = l.i as usize;
             let mut pass = std::mem::take(&mut load[i]);
-            let mut salt = if salty { std::mem::take(&mut sol[i]) } else { 0.0 };
             let had = pass;
             let mut coarse = if sorted { std::mem::take(&mut grit[i]) } else { 0.0 };
             if l.lake {
@@ -516,13 +516,13 @@ impl Rivers {
                         let s = sand::sift_river(had - pass, had, coarse);
                         laid[i] += s;
                         let was: Vec<f64> = floor.iter().map(|&j| drop[j as usize]).collect();
-                        level_out(g, z, floor, pass + salt, &mut drop);
-                        let part = (coarse - s) / (pass + salt).max(1e-9);
+                        level_out(g, z, floor, pass, &mut drop);
+                        let part = (coarse - s) / pass.max(1e-9);
                         floor.iter().zip(was).for_each(|(&j, w)| laid[j as usize] += (drop[j as usize] - w) * part);
                         continue;
                     }
-                    level_out(g, z, floor, pass + salt, &mut drop);
-                    (pass, salt) = (0.0, 0.0);
+                    level_out(g, z, floor, pass, &mut drop);
+                    pass = 0.0;
                 }
             } else {
                 if l.room > 0.0 {
@@ -542,9 +542,6 @@ impl Rivers {
             // Single-precision shares add up to one only to seven digits.
             for (&to, &share) in l.to.iter().zip(&l.share).filter(|x| *x.0 != NONE) {
                 load[to as usize] += pass * share as f64 / l.all;
-                if salty {
-                    sol[to as usize] += salt * share as f64 / l.all;
-                }
                 if sorted {
                     grit[to as usize] += coarse * share as f64 / l.all;
                 }
@@ -552,7 +549,7 @@ impl Rivers {
         }
         caught.resize(g.n, 0.0);
         // Only sea cells still hold anything.
-        Carried { drop, caught, solution: sol.iter().sum(), sea: load, sand: laid, sea_sand: grit }
+        Carried { drop, caught, sea: load, sand: laid, sea_sand: grit }
     }
 
     /// Thickness (km) each land cell loses, before anything settles there. `k` is erodibility times
@@ -591,8 +588,8 @@ impl Rivers {
                 zn[i] = ((top + b) / (1.0 + all)).min(top);
                 e[i] = other[i] + (top - zn[i]) / rebound[i];
             }
-            let solid: Vec<f64> = cells().map(|i| (e[i] * g.area[i]) as f64 * rho[i] as f64 * (1.0 - DISSOLVED)).collect();
-            let drop = self.sort(g, z, links, solid, vec![], vec![]).drop;
+            let load: Vec<f64> = cells().map(|i| (e[i] * g.area[i]) as f64 * rho[i] as f64).collect();
+            let drop = self.sort(g, z, links, load, vec![]).drop;
             settled = cells().map(|i| (drop[i] / (g.area[i] as f64 * RHO[SEDIMENT])) as f32).collect();
         }
         e
@@ -636,7 +633,7 @@ mod tests {
     }
 
     /// Under steady uplift U and even runoff, theory gives slope = (1 + G') U / (K Q^m), where G' is G
-    /// corrected for the dissolved share and the density change (Yuan et al. 2019, eq. 7).
+    /// corrected for the density change (Yuan et al. 2019, eq. 7).
     #[test]
     fn slopes_reach_the_theoretical_steady_state() {
         let g = Grid::new(5);
@@ -653,14 +650,14 @@ mod tests {
             let v = rivers(&g, &z, &below(&z), 0.0, &run, &loss);
             let e = v.incise(&g, &z, &v.links(&g, &z), 0.0, &k, &reb, &rho, &no);
             let m: Vec<f64> = (0..n).map(|i| (e[i] * g.area[i]) as f64 * RHO[0]).collect();
-            let c = v.carry(&g, &z, &m.iter().map(|m| m * (1.0 - DISSOLVED)).collect::<Vec<_>>(), &m.iter().map(|m| m * DISSOLVED).collect::<Vec<_>>());
+            let c = v.carry(&g, &z, &m);
             for &i in &v.order {
                 let i = i as usize;
                 let d = (c.drop[i] / (g.area[i] as f64 * RHO[SEDIMENT])) as f32;
                 z[i] += (up - e[i] + d * as_rock) * REBOUND;
             }
             if step == 3999 {
-                left = (c.sea.iter().sum::<f64>() + c.solution, v.order.iter().map(|&i| (up * g.area[i as usize]) as f64 * RHO[0]).sum());
+                left = (c.sea.iter().sum::<f64>(), v.order.iter().map(|&i| (up * g.area[i as usize]) as f64 * RHO[0]).sum());
                 let mut worst = 0f32;
                 // The rivers' work is done before the next increment of uplift.
                 let cut = |i: usize| if z[i] > 0.0 { z[i] - up * REBOUND } else { 0.0 };
@@ -696,12 +693,12 @@ mod tests {
                 let v = rivers(&g, &z, &below(&z), 0.0, &run, &loss);
                 let e = v.incise(&g, &z, &v.links(&g, &z), 0.0, &k, &reb, &rho, &no);
                 let m: Vec<f64> = (0..n).map(|i| (e[i] * g.area[i]) as f64 * RHO[0]).collect();
-                let c = v.carry(&g, &z, &m.iter().map(|m| m * (1.0 - DISSOLVED)).collect::<Vec<_>>(), &m.iter().map(|m| m * DISSOLVED).collect::<Vec<_>>());
+                let c = v.carry(&g, &z, &m);
                 for &i in &v.order {
                     let i = i as usize;
                     z[i] += (up - e[i] + (c.drop[i] / (g.area[i] as f64 * RHO[0])) as f32) * REBOUND;
                 }
-                left = (c.sea.iter().sum::<f64>() + c.solution, v.order.iter().map(|&i| (up * g.area[i as usize]) as f64 * RHO[0]).sum());
+                left = (c.sea.iter().sum::<f64>(), v.order.iter().map(|&i| (up * g.area[i as usize]) as f64 * RHO[0]).sum());
             }
             assert!((left.0 / left.1 - 1.0).abs() < 0.05, "level {level} is not in balance: {:.0} of {:.0} Gt leave", left.0, left.1);
             let land: Vec<usize> = (0..n).filter(|&i| z[i] > 0.0).collect();
@@ -726,7 +723,7 @@ mod tests {
             let k: Vec<f32> = z.iter().map(|&z| if z > 1.0 { hard } else { 8.0 }).collect();
             let e = v.incise(&g, &z, &v.links(&g, &z), 0.0, &k, &vec![REBOUND_SED; n], &vec![RHO[SEDIMENT] as f32; n], &vec![0.0; n]);
             let m: Vec<f64> = (0..n).map(|i| (e[i] * g.area[i]) as f64 * RHO[SEDIMENT]).collect();
-            let c = v.carry(&g, &z, &m, &vec![0.0; n]);
+            let c = v.carry(&g, &z, &m);
             (0..n).filter(|&i| z[i] > 0.0 && z[i] < 1.0).map(|i| c.drop[i] - m[i]).sum::<f64>()
         };
         assert!(net(8.0) > 0.0, "the plain should grow");
@@ -743,8 +740,7 @@ mod tests {
         let run = vec![0.1; n];
         let rain: f64 = (0..n).filter(|&i| z[i] > 0.0).map(|i| (0.1e-3 * g.area[i]) as f64).sum();
         let mass: Vec<f64> = (0..n).map(|i| if z[i] > 0.0 { g.area[i] as f64 } else { 0.0 }).collect();
-        let salt: Vec<f64> = mass.iter().map(|m| m * 0.2).collect();
-        let supply: f64 = mass.iter().sum::<f64>() * 1.2;
+        let supply: f64 = mass.iter().sum();
         let mut depths = vec![];
         for loss in [0.0, 0.5, 4.0] {
             let mut v = rivers(&g, &z, &below(&z), 0.0, &run, &vec![loss; n]);
@@ -753,15 +749,15 @@ mod tests {
             assert_eq!(l.closed, loss > 0.0);
             assert_eq!(v.inland > 0.0, l.closed);
             depths.push(v.depth.iter().fold(0f32, |a, &b| a.max(b)));
-            let c = v.carry(&g, &z, &mass, &salt);
-            let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>() + c.solution;
+            let c = v.carry(&g, &z, &mass);
+            let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>();
             assert!((end / supply - 1.0).abs() < 1e-9, "mass is conserved: {end} of {supply}");
             assert!((0..n).all(|i| z[i] <= 0.0 || c.sea[i] == 0.0), "no load is left on land");
             // The same with basins dug by ice, which catch mud on its way, and with sand counted.
             v.basin = mass.iter().map(|m| m * 0.5).collect();
             let sand: Vec<f64> = (0..n).map(|i| mass[i] * (i % 3) as f64 * 0.2).collect();
-            let c = v.sort(&g, &z, &v.links(&g, &z), mass.clone(), salt.clone(), sand.clone());
-            let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>() + c.solution;
+            let c = v.sort(&g, &z, &v.links(&g, &z), mass.clone(), sand.clone());
+            let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>();
             assert!(c.caught.iter().sum::<f64>() > 0.01 * supply, "basins should catch mud");
             assert!((end / supply - 1.0).abs() < 1e-9, "basins make or lose mud: {end} of {supply}");
             let (had, kept) = (sand.iter().sum::<f64>(), c.sand.iter().sum::<f64>() + c.sea_sand.iter().sum::<f64>());
@@ -903,9 +899,9 @@ mod tests {
                 let gone: f64 = (0..g.n).map(|i| (v.lake_evap[i] * 1e-3 * g.area[i]) as f64).sum();
                 assert!((gone / v.evaporated - 1.0).abs() < 1e-5, "{gone} of {} km3 evaporate somewhere", v.evaporated);
                 let mass: Vec<f64> = (0..g.n).map(|i| if v.sea[i] { 0.0 } else { g.area[i] as f64 }).collect();
-                let c = v.carry(g, &w.z, &mass, &mass);
-                let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>() + c.solution;
-                assert!((end / mass.iter().sum::<f64>() / 2.0 - 1.0).abs() < 1e-9, "{end} Gt are left on planet {seed}");
+                let c = v.carry(g, &w.z, &mass);
+                let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>();
+                assert!((end / mass.iter().sum::<f64>() - 1.0).abs() < 1e-9, "{end} Gt are left on planet {seed}");
             });
             assert!((land == 40 * 2562) == (height > 2.0), "{land} cells of land");
         }
@@ -920,7 +916,7 @@ mod tests {
         let l = v.lakes.iter().filter(|l| l.closed).max_by_key(|l| l.floor.len()).unwrap();
         assert!(l.floor.len() > 8 * l.cells.len(), "the basin has {} cells, its lake {}", l.floor.len(), l.cells.len());
         let mass: Vec<f64> = (0..g.n).map(|i| if v.sea[i] { 0.0 } else { 0.05 * g.area[i] as f64 * RHO[SEDIMENT] }).collect();
-        let c = v.carry(&g, &z, &mass, &vec![0.0; g.n]);
+        let c = v.carry(&g, &z, &mass);
         // Rivers also drop mud on their way, so look at the lowest ground only.
         let after = |i: u32| z[i as usize] + (c.drop[i as usize] / (g.area[i as usize] as f64 * RHO[SEDIMENT])) as f32 * REBOUND_SED;
         let low = &l.floor[..2 * l.cells.len()];
@@ -1017,9 +1013,9 @@ mod tests {
         let fell: f64 = (0..g.n).filter(|&i| land(i)).map(|i| (run[i] * 1e-3 * g.area[i]) as f64).sum();
         assert!(((v.to_sea + v.evaporated) / fell - 1.0).abs() < 1e-4, "water is conserved");
         let mass: Vec<f64> = (0..g.n).map(|i| if land(i) { g.area[i] as f64 } else { 0.0 }).collect();
-        let c = v.carry(&g, &z, &mass, &mass);
-        let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>() + c.solution;
-        assert!((end / mass.iter().sum::<f64>() / 2.0 - 1.0).abs() < 1e-9, "mass is conserved");
+        let c = v.carry(&g, &z, &mass);
+        let end = c.drop.iter().sum::<f64>() + c.sea.iter().sum::<f64>();
+        assert!((end / mass.iter().sum::<f64>() - 1.0).abs() < 1e-9, "mass is conserved");
     }
 
     /// Every dent in a plain once stayed a lake for good, and a tenth of all continents lay under them.

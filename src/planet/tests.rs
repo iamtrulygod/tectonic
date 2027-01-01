@@ -477,9 +477,14 @@ const TRENCHES: (f32, f32) = (87.0, 12.4);
 /// planet to planet. The Earth has 0.3. The versions and the grids differ no more than by luck.
 const FLOODED: (f32, f32) = (0.334, 0.123);
 
+/// When oxygen is first seen on 55 whole histories, of 15 versions, on cells of 240 and 120 km, billion years ago: mean, and standard deviation
+/// from planet to planet. The Earth has 2.4-2.9, so it comes late here, which is known; the test is there to notice if it comes later still.
+const FIRST_OXYGEN: (f32, f32) = (2.12, 0.17);
+
 /// Planets differ by luck, so the limits hold for the mean of `many` planets, and a single one may miss them by half of what lies between them.
 /// Trenches and flooded continents differ most, and the fewer the planets, the more their mean depends on luck: it may lie two standard errors off.
 /// Limits for any number of planets failed one sound planet in four on its trenches (95), and one in six on its flooded continents (0.45).
+/// Oxygen may come three standard errors late: a limit of 1.8 for any number failed 3 sound planets of 55, and so would two standard errors.
 fn ends_near_earth(level: u32, many: u64) {
     let all: Vec<Vec<(&str, f32, f32, f32)>> = (1..=many).into_par_iter().map(|seed| history_against_earth(level, seed)).collect();
     let mut bad = vec![];
@@ -490,6 +495,7 @@ fn ends_near_earth(level: u32, many: u64) {
         let [low, high] = match what {
             w if w.starts_with("length of trenches") => [low, luck(TRENCHES)[1]],
             w if w.starts_with("continent under sea") => luck(FLOODED),
+            w if w.starts_with("oxygen first seen") => [FIRST_OXYGEN.0 - 3.0 * FIRST_OXYGEN.1 / (many as f32).sqrt(), high],
             _ => [low, high],
         };
         println!("{mean:>9.3}  {what} [{low} to {high}] {each:.3?}");
@@ -581,7 +587,7 @@ fn history_against_earth(level: u32, seed: u64) -> Vec<(&'static str, f32, f32, 
         ("floodplains, share of land (0.066)", on_land(&|i| s.plain[i]), 0.02, 0.10),
         ("depth of the oceans, m (3700)", mean(|k| k.ocean_depth), 2900.0, 4400.0),
         ("river water to the sea, thousand km3/yr (36-46)", mean(|k| k.runoff), 25.0, 62.0),
-        ("dissolved rock to the sea, Gt/yr (4)", mean(|k| k.sol_flux), 2.0, 8.0),
+        ("dissolved rock to the sea, Gt/yr (2.9)", mean(|k| k.sol_flux), 1.5, 5.8),
         // 280 before people burnt coal, and more for most of the last 250 million years.
         // The means go over 250 million years, and for three quarters of them the Earth had some 1000 ppm (Landwehrs et al. 2021), not the 280 before people burnt coal.
         // The limit once was 750, which the real Earth would have failed. CO2 warms by its ratio, so both ends are off by a factor of 1.4.

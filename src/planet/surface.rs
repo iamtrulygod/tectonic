@@ -8,7 +8,7 @@ use super::wetlands;
 use super::*;
 
 /// Erodibility, km/Myr per (km^3/yr)^0.5 of discharge and unit slope. Tuned so rivers bring the
-/// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022), 4 Gt/yr in solution. Four planets bring 17.
+/// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022). Four planets bring 17.
 const K_RIVER: f32 = 1.65;
 /// Every cell counts as one stretch of river, but holds a web of streams of its own. Small streams cut less, and finer grids show more of them, so there
 /// land that rises as fast ends up higher: 1.2 times on cells half as wide, whether they were 480, 240 or 120 km, and for land 2600 or 5000 km across.
@@ -240,8 +240,9 @@ impl Sim {
 
         // Waves keep the sea open, less so where it is narrow or where much mud from rivers has drifted to. How much they bring is not known for certain before the
         // ground has been dug, but well enough for this.
-        let load: Vec<f64> = cells().map(|i| if wet(i) { 0.0 } else { (e[i] * rho[i]) as f64 * area(i) * (1.0 - DISSOLVED) }).collect();
-        let mut mud = v.sort(&g, z, &links, load, vec![], vec![]).sea;
+        let load: Vec<f64> = cells().map(|i| if wet(i) { 0.0 } else { (e[i] * rho[i]) as f64 * area(i) }).collect();
+        let mut mud = v.sort(&g, z, &links, load, vec![]).sea;
+        mud.iter_mut().for_each(|m| *m *= 1.0 - DISSOLVED);
         offshore::along_shelf(&g, &floor.shelf, [&mut mud]);
         let [a, b] = &self.seasons;
         let storms = self.ways.storms(&g, sea, |i| sl - z[i], |i| a.air.gust(i).hypot(b.air.gust(i)) * 0.5f32.sqrt(), |i| floor.shelf[i] || mud[i] > 0.0);
@@ -252,11 +253,11 @@ impl Sim {
         // Take the rock. Only what is really there joins the river.
         (self.dug, self.toll) = self.dig(&e);
         let (mut young, mut rotten, mut fresh) = (0f64, 0f64, 0f64);
-        let (mut solid, mut dissolved, mut coarse) = (vec![0f64; n], vec![0f64; n], vec![0f64; n]);
+        let (mut load, mut coarse) = (vec![0f64; n], vec![0f64; n]);
         let mut moved = 0.0;
         let cols = &self.col;
         let (soft_sand, temp) = (self.soft_sand, &self.temp);
-        let took: Vec<[f64; 4]> = self.d.par_iter_mut().zip(&mut self.erosion).zip(&self.dug).zip(&mut solid).zip(&mut dissolved).zip(&mut coarse).with_min_len(1024).enumerate().map(|(i, (((((d, wear), x), solid), dissolved), coarse))| {
+        let took: Vec<[f64; 4]> = self.d.par_iter_mut().zip(&mut self.erosion).zip(&self.dug).zip(&mut load).zip(&mut coarse).with_min_len(1024).enumerate().map(|(i, ((((d, wear), x), load), coarse))| {
             if wet(i) {
                 return [0.0; 4];
             }
@@ -265,14 +266,13 @@ impl Sim {
             d.hc -= x.hc;
             d.grit -= x.sed * (x.sand - cols[i].sand);
             let m = (x.sed as f64 * RHO[SEDIMENT] + x.ho as f64 * RHO[BASALT] + x.hc as f64 * RHO[FELSIC]) * area(i);
-            *solid = m * (1.0 - DISSOLVED);
-            *dissolved = m * DISSOLVED;
+            *load = m;
             // Sand itself hardly dissolves, but what is not quartz rots. Basalt makes none.
             let old = (x.sed * x.sand) as f64 * RHO[SEDIMENT] * area(i);
             let gone = old * (soft_sand * sand::rots(temp[i], runoff[i])) as f64;
             let rock = x.hc as f64 * RHO[FELSIC] * (1.0 - DISSOLVED) * area(i);
             let new = rock * sand::from_rock(temp[i], runoff[i]) as f64;
-            *coarse = (old - gone + new).min(*solid);
+            *coarse = (old - gone + new).min(m);
             *wear = x.all() / dt;
             [m, new, rock * sand::QUARTZ as f64, gone]
         }).collect();
@@ -283,7 +283,14 @@ impl Sim {
         }
         let all = self.sand() * RHO[SEDIMENT];
         self.soft_sand = ((self.soft_sand as f64 * all + young - rotten) / (all + fresh - rotten).max(1.0)).clamp(0.0, 1.0) as f32;
-        let Carried { drop, caught, sea: mut flux, solution, sand: laid_sand, mut sea_sand } = v.sort(&g, z, &links, solid, dissolved, coarse);
+        let Carried { drop, caught, sea: mut flux, sand: laid_sand, mut sea_sand } = v.sort(&g, z, &links, load, coarse);
+        // What reaches the sea has lost its dissolved part on the way. That comes out of the mud, for quartz hardly dissolves.
+        let mut solution = 0.0;
+        for (all, sand) in flux.iter_mut().zip(&sea_sand).filter(|x| *x.0 > 0.0) {
+            let gone = (*all * DISSOLVED).min(*all - sand).max(0.0);
+            solution += gone;
+            *all -= gone;
+        }
         self.sand_flux = (sea_sand.iter().sum::<f64>() / flux.iter().sum::<f64>().max(1e-9)) as f32;
         let km = |mass: &[f64]| -> Vec<f32> { cells().map(|i| (mass[i] / (area(i) * RHO[SEDIMENT])) as f32).collect() };
         let (laid, caught) = (km(&drop), km(&caught));
@@ -408,6 +415,22 @@ mod tests {
         let moved = s.surface();
         let net: f64 = s.tally().iter().sum();
         assert!(moved > 0.0 && net.abs() / moved < 1e-6, "{net:.2e} Gt appeared while {moved:.2e} Gt moved");
+    }
+
+    /// Mud once lost a sixth of itself to solution each time that a river picked it up, however often it had been laid down on the way. Of what reached the sea, 31% was dissolved.
+    #[test]
+    fn rock_dissolves_once_on_its_way_to_the_sea() {
+        let mut s = crate::planet::tests::quiet();
+        s.d.iter_mut().for_each(|d| *d = Default::default());
+        s.surface();
+        // Waves dig as well, in the sea.
+        let dug: f64 = s.dug.iter().zip(&s.g.area).zip(&s.sea).filter(|x| !*x.1).map(|((x, &a), _)| (x.sed as f64 * RHO[SEDIMENT] + x.ho as f64 * RHO[BASALT] + x.hc as f64 * RHO[FELSIC]) * a as f64).sum();
+        let (mud, gone) = (s.sed_flux as f64, s.sol_flux as f64);
+        let (share, left) = (gone / (mud + gone), (mud + gone) * s.dt as f64 * 1e6 / dug);
+        println!("{share:.4} of what leaves the land is dissolved, and {left:.2} of what rivers pick up leaves it");
+        assert!(left < 0.95, "too little settles on the way to tell");
+        // A load that is nearly all sand has less to lose.
+        assert!((share / DISSOLVED - 1.0).abs() < 0.01, "{share:.3} of what leaves the land is dissolved");
     }
 
     /// A lake that filled with mud within a step was still reported full of water. Such lakes popped up all over

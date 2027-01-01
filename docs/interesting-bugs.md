@@ -887,6 +887,13 @@ Typos, compile errors and plain mistuning are left out. Tests live in `src/`, ne
 - **Test:** `halving_the_cells_leaves_continents_as_high`, `a_river_silts_up_as_much_sea_on_any_grid`
 - **Lesson:** on four planets the first fix seemed to bring back half the land, on sixteen it was a tenth. When planets differ this much, count how many it takes before believing any of it.
 
+### Mud that dissolved again and again
+- **Seen:** 31% of the rock that rivers brought to the sea came dissolved, though the program takes only 17% of it. It looked as if rivers brought too little mud.
+- **Cause:** the 17% were taken whenever a river dug something up. Nearly half of that settles again on plains farther down, and paid once more each time that it was moved.
+- **Fix:** rock pays once, where the river ends. The sea floor gets both parts, so it holds as much limestone as the land has lost, and that dissolves when the sea floor is worn down as land.
+- **Test:** `rock_dissolves_once_on_its_way_to_the_sea`
+- **Lesson:** the real figure was wrong as well. Of the 4 Gt that rivers carry in solution, some 1.1 are carbon dioxide from the air and salt from the sea. And a rate that holds for a whole journey must not be charged at every stop.
+
 ### Streams that no grid shows
 - **Seen:** the finer the cells, the more slowly land wore down, by a sixth for cells half as wide.
 - **Cause:** every cell counts as one stretch of river. On finer cells most of them are the headwaters of small streams, which cut less. Coarse cells hold as many small streams, out of sight. It is the coastline again, whose length depends on the ruler.

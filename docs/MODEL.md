@@ -686,7 +686,8 @@ which is also close to the ~140 t/km²/yr of denudation measured by
 [Wittmann et al. 2020](https://b2find.eudat.eu/dataset/5c04ac65-97e7-5408-a0c7-c5fcad0e8166).
 Every cell counts as one stretch of river, but holds a web of small streams that no grid shows, and those cut less. So K grows by a factor of 1.2 each time cells are half as wide, which keeps the same land under the same uplift equally high
 on cells of 480 to 60 km ([measured](results.md#rivers-that-wear-land-down-alike-on-any-grid)).
-A sixth of eroded rock dissolves (†) and settles as shells.
+A seventh of what leaves the land does so in solution, and settles as shells. Real rivers carry 2.9 Gt of dissolved rock a year to the sea (Summerfield & Hulton 1994, in [Wilkinson & McElroy 2007](https://www.rpgroup.caltech.edu/aph150_human_impacts/assets/pdfs/Wilkinson_2007.pdf)).
+The 4 Gt often given (†) also hold carbon dioxide from the air. The model counts it once, where a river ends, however often mud was laid down and picked up again on its way. Sea floor then holds the same share as limestone, so old sea floor that wears down on land rightly loses it again.
 
 **Mud in the sea** (`offshore.rs`) settles over a travel distance. Most models of the sea floor use diffusion, with
 [100 m²/yr](https://landlab.readthedocs.io/en/latest/generated/api/landlab.components.marine_sediment_transport.simple_submarine_diffuser.html)
@@ -977,34 +978,35 @@ Four planets (seeds 1–4, 240 km cells), averaged over their last 250 million y
 | Mantle temperature, °C | 1350 | 1323–1333 |
 | Heat loss, TW | 46 | 41–46 |
 | Plate speed, mm/yr | 40 today, 50–100 over 200 million years | 43–52 |
-| Continents, % of surface | 41 | 46–48 |
-| Continental crust volume | 1 | 1.06–1.14 |
-| Land, % of surface | 29 | 31–41 |
-| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 17–33 |
-| Continent under lakes, % | ~2 † | 2.3–3.5 |
-| Mean height of the ground on land, m | ~650 without the ice sheets | 660–740 |
-| Mean ocean depth, m | 3700 | 3630–4000 |
-| Surface temperature, °C | 14 | 12.1–13.8 |
-| CO₂, ppm | 280 before people burnt coal, about 1000 for much of the last 250 million years | 420–490 |
-| Oxygen, today's air = 1 | 1 | 1.3–1.4 |
-| Ice, % of surface | 10 | 11–15 |
-| Mean seafloor age, Myr | 64 | 48–62 |
-| Rain on land, m/yr | 0.8 | 0.71–0.96 |
-| River water to the sea, thousand km³/yr | 36–46 † | 50–55 |
-| Sediment to the sea, Gt/yr | 17.8 | 11–14 |
-| Forest, % of land | ~40 before farming † | 25–34 |
-| Land under 0.25 m of rain a year, % (today) | 20–33 † | 14–33 |
-| Land draining to closed lakes, % | ~18 † | 17–20 |
-| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 2.5–3.8 |
-| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 2.5–5.4 |
+| Continents, % of surface | 41 | 42–46 |
+| Continental crust volume | 1 | 1.01–1.09 |
+| Land, % of surface | 29 | 34–37 |
+| [Continent under the sea](https://zendy.io/title/10.1029/rg022i002p00101), % | 31 | 18–24 |
+| Continent under lakes, % | ~2 † | 1.9–4.7 |
+| Mean height of the ground on land, m | ~650 without the ice sheets | 740–865 |
+| Mean ocean depth, m | 3700 | 3770–3810 |
+| Surface temperature, °C | 14 | 12.5–15.9 |
+| CO₂, ppm | 280 before people burnt coal, about 1000 for much of the last 250 million years | 380–680 |
+| Oxygen, today's air = 1 | 1 | 1.2–1.3 |
+| Ice, % of surface | 10 | 9–15 |
+| Mean seafloor age, Myr | 64 | 47–90 |
+| Rain on land, m/yr | 0.8 | 0.70–0.83 |
+| River water to the sea, thousand km³/yr | 36–46 † | 46–51 |
+| Sediment to the sea, Gt/yr | 17.8 | 12–15 |
+| Dissolved rock to the sea, Gt/yr | 2.9 | 2.0–2.5 |
+| Forest, % of land | ~40 before farming † | 28–36 |
+| Land under 0.25 m of rain a year, % (today) | 20–33 † | 19–22 |
+| Land draining to closed lakes, % | ~18 † | 15–24 |
+| [Floodplains](https://essd.copernicus.org/articles/16/3873/2024/), % of land (today) | 6.6 | 3.0–3.9 |
+| [Swamps](https://essd.copernicus.org/articles/11/189/2019/), % of land (today) | 6–10 | 3.2–4.2 |
 | [River deltas](https://www.nature.com/articles/s41467-020-18531-4), million km² (today) | 0.85 | 0.4–0.6 |
 | Sand in what rivers bring to the sea, % (today) | 20 | 20–22 |
 | Sandstone in the ground, and in all sediment, % (today) | [30](https://thecanadianencyclopedia.ca/en/article/sedimentary-rock) and 13 (calculated, same source) to [25](https://ocw.mit.edu/courses/12-110-sedimentary-geology-spring-2007/6f0f15dd329fb557b8dcdc7f66299f5b_ch4.pdf) | 32–35 and 18–22 sand |
 | Water in plants, km³ (today) | 484 above ground | 620–830 |
-| Water in soil, thousand km³ (today) | 16.5 † | 12–16 |
+| Water in soil, thousand km³ (today) | 16.5 † | 14–20 |
 
 Several constants were tuned with these seeds, so this shows that the pieces fit together, not that the
-model predicts them. Events that nothing schedules are a better test. By 3 Ga, 72–85% of today's crust exists (published: 60–80%).
+model predicts them. Events that nothing schedules are a better test. By 3 Ga, 70–82% of today's crust exists (published: 60–80%).
 What follows was counted before trenches could spread along coasts. Supercontinents form five to eight times. The first whiffs of oxygen come 2.59–2.23 billion years ago and the first large rise 2.22–2.03,
 but on all four planets volcanic gases use it up again at least once, on one of them as late as 1.46 billion years ago. On Earth it rose about
 2.4 billion years ago and also came and went until about 2.2 (†), so the model is late.
@@ -1015,21 +1017,21 @@ Seeds 2 and 3 ended with 370 and 410 ppm of CO₂ and a mean land height of 610�
 
 **What does not match:**
 
-- **Trenches** are too long by a third to a half, and plates close there at 44 mm a year instead of 55. They retreat by 7 mm a year on average where 11–15 are measured
+- **Trenches** are too long by a quarter to a third, and plates close there at 45 mm a year instead of 55. They retreat by 7 mm a year on average where 11–15 are measured
   (see [the plates of the last 200 million years](results.md#plates-through-time)).
-- **Deserts** are still a little too rare: 20% of land gets under 0.25 m of rain a year (14 to 33 on single planets), against 20–33% (†). On the map of the Earth it is 19% of the land instead of 20%, but the real deserts get 0.28 m where they get 0.12.
+- **Deserts** are still a little too rare: 20% of land gets under 0.25 m of rain a year (19 to 22 on single planets), against 20–33% (†). On the map of the Earth it is 19% of the land instead of 20%, but the real deserts get 0.28 m where they get 0.12.
   Those far from the equator are off the most: Iran, Central Asia and the western USA get two to three times their rain, most of it in winter, when the model's storms reach them too easily.
 - **Warm eastern coasts and India** are too dry, see [above](#winds-and-the-water-cycle).
 - **Too much river water** on the map of the Earth, 50 thousand km³ a year: the wettest places get most of their real rain, and what falls there mostly runs off.
 - **Antarctica** is about 10 °C too warm on the map of the Earth, and the sea north of Norway far too cold. [Salt was tried](#ocean-currents) and does not help. Ice sheets lack the thin layer of
   cold, heavy air that lies on them in winter, which may be part of it.
-- **Rivers** carry 1.2 to 1.6 times the dissolved rock (5.1–6.4 Gt a year against 4), and a third too little mud. Land wears down by 36 m per million years instead of 50.
+- **Rivers** carry a quarter too little mud and dissolved rock. Land stands 800 m high instead of 650 and wears down by 32 m per million years instead of 50, so they [seem to cut too weakly](results.md#rock-that-dissolves-once).
 - **No snowball** came in these four histories, from four billion years ago until today. Earth had two or three (†).
-- **Continents** are flooded about as much as on Earth on average, 33% on 28 planets against 31, but single planets range [from 10 to 61%](results.md#how-much-of-the-continents-is-flooded-by-luck).
-- **CO₂** is higher than before people burnt coal, 449 ppm on average against 280, but lower than it was: about [1000 ppm](https://pmc.ncbi.nlm.nih.gov/articles/PMC8251552/) is a fair middle value for most of the time of the dinosaurs (Landwehrs et al. 2021).
-- **Warm times are too rare.** The planets average 13 °C over their last 250 million years, close to today. The Earth averaged [24 ± 5 °C](https://par.nsf.gov/servlets/purl/10587582) over the last 485 million (Judd et al. 2024).
+- **Continents** are flooded about as much as on Earth on average, 33% on 28 planets against 31. The last 24 have only 23%, and [the cause is open](results.md#ice-ages-by-the-ordinary-rules). Single planets range [from 10 to 61%](results.md#how-much-of-the-continents-is-flooded-by-luck).
+- **CO₂** is higher than before people burnt coal, 535 ppm on average against 280, but lower than it was: about [1000 ppm](https://pmc.ncbi.nlm.nih.gov/articles/PMC8251552/) is a fair middle value for most of the time of the dinosaurs (Landwehrs et al. 2021).
+- **Warm times are too rare.** The planets average 14 °C over their last 250 million years, close to today. The Earth averaged [24 ± 5 °C](https://par.nsf.gov/servlets/purl/10587582) over the last 485 million (Judd et al. 2024).
 - **Low land goes under when 240 km cells are halved**, 1% of the planet's surface ([open](ROADMAP.md#also-open-low-land-when-240-km-cells-are-halved)). From 120 to 60 km, as in the app, none does. Waves take a quarter less rock on 120 km cells than on 240 km.
-- **Swamps and deltas** are too small: 4.4% of land against 6–10, and 0.5 million km² against 0.85.
+- **Swamps and deltas** are too small: 3.7% of land against 6–10, and 0.5 million km² against 0.85.
 - **Seafloor** is about the right age on average, 65 ± 3 million years over twelve histories against 64, but 8% of it is older than 180 million years, which on Earth is next to none.
 - **Plates** number 19–30, about 26 on average. The [most detailed count](https://webarchive.library.unt.edu/web/20121010044626/http://peterbird.name/publications/2003_PB2002/2003_PB2002.htm) for the Earth has 52, of which 14 are large; only a search excerpt of it was read. About 15 plates cover more than 1% of the surface each, against 11–13 on Earth: the missing ones are small.
 
