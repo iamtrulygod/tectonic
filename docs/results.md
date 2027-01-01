@@ -1005,8 +1005,22 @@ Four whole planets on 240 km cells, their last 250 million years, ± standard er
 So the dissolved part is now about right, a quarter too low where it was twice too high, and there is hardly more mud. It had been expected to reach 15 Gt. But on a plain a river carries as much mud as its slope allows, whatever dissolves, and the old rule let the plains leak away on top of that.
 Without the leak the land stands higher than the real one and wears down too slowly. Both say that rivers cut too weakly: their strength had been set while the leak helped them.
 
-One planet on 120 km cells (seed 1), before and now: 5.4 and 2.1 Gt of dissolved rock a year, 13.2 and 13.0 Gt of mud, wear of 38 and 39 m per million years, land 831 and 684 m high. The land went the other way than on 240 km cells, but one planet says little:
-the four before lay between 625 and 873 m. That planet first had oxygen 1.76 billion years ago, where the test asked for 1.8 or earlier. Three more have it 1.95, 2.13 and 2.02 billion years ago, so the four average 1.97, against 1.98 before: it was chance.
+Four whole planets on 120 km cells:
+
+| | Earth | Before | Now | Change |
+|---|---|---|---|---|
+| Dissolved rock to the sea, Gt a year | 2.9 | 4.7 ± 0.6 | 2.2 ± 0.2 | **−2.6 ± 0.6** |
+| Mud to the sea, Gt a year | 17.8 | 11.3 ± 1.4 | 13.3 ± 1.2 | +1.9 ± 1.8 |
+| Wear of land, m per million years | 50 | 34 ± 4 | 36 ± 1 | +2 ± 4 |
+| Height of land without ice, m | 650 | 756 ± 58 | 816 ± 85 | +59 ± 102 |
+| Land, % of surface | 29 | 34 ± 1 | 31 ± 2 | −3 ± 2 |
+| Continents under the sea, % | 31 | 21 ± 5 | 29 ± 7 | +7 ± 9 |
+| Surface temperature, °C | 14 | 12.5 ± 0.4 | 13.6 ± 0.3 | +1.1 ± 0.5 |
+
+The fine planets say the same about dissolved rock and mud. Their land is as high on average as on 240 km cells, but two stand at 655 and 684 m and two at 958 and 965 m, so four are too few to tell whether the fix raised it there.
+The two low ones have large continents with 36 and 45% under the sea, the two high ones small continents with 15 and 18%. Wear did not drop.
+
+The first of these planets had oxygen 1.76 billion years ago, where the test asked for 1.8 or earlier. The others have it 1.95, 2.13 and 2.02 billion years ago, so the four average 1.97, against 1.98 before: it was chance.
 On all 55 whole histories on record the date scatters by 0.17 billion years around 2.12, and three sound planets lie below 1.8. So the limit now depends on how many planets are averaged, as for trenches and flooded continents:
 1.61 for one planet, 1.86 for four, which is stricter than before. The Earth has 2.4 to 2.9, so oxygen comes late here, with the fix as without it.
 
