@@ -8,8 +8,9 @@ use super::wetlands;
 use super::*;
 
 /// Erodibility, km/Myr per (km^3/yr)^0.5 of discharge and unit slope. Tuned so rivers bring the
-/// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022). Four planets bring 17.
-const K_RIVER: f32 = 1.65;
+/// sea about as much as today: 17.8 Gt/yr of sediment (Cohen et al. 2022). Sixteen planets bring 16, and their land
+/// stands 690 m high on average (Earth 650), which wasn't tuned.
+const K_RIVER: f32 = 2.7;
 /// Every cell counts as one stretch of river, but holds a web of streams of its own. Small streams cut less, and finer grids show more of them, so there
 /// land that rises as fast ends up higher: 1.2 times on cells half as wide, whether they were 480, 240 or 120 km, and for land 2600 or 5000 km across.
 const STREAMS: f32 = 0.263;

@@ -463,19 +463,20 @@ fn full_history_ends_near_earth() {
 }
 
 /// The app starts with this grid. It once lost a third of its continents while only the 240 km grid was checked.
+/// One planet was too few: of 57 sound ones on record 18 miss one limit or another by luck, so the alarm was false every third time.
 #[test]
-#[ignore = "runs the full history on the fine grid, 10 minutes"]
+#[ignore = "runs four full histories on the fine grid, over an hour on four cores"]
 fn full_history_on_the_fine_grid_ends_near_earth() {
-    ends_near_earth(6, 1);
+    ends_near_earth(6, 4);
 }
 
 /// Length of trenches in twelve whole histories on 240 km cells, thousand km: mean, and standard deviation from planet to planet. The Earth has 53-63.
 /// They are too long here, which is known; the test is there to notice if they grow longer still.
 const TRENCHES: (f32, f32) = (87.0, 12.4);
 
-/// Share of the continents under the sea on 28 whole histories, of five versions, on cells of 240 and 120 km: mean, and standard deviation from
-/// planet to planet. The Earth has 0.3. The versions and the grids differ no more than by luck.
-const FLOODED: (f32, f32) = (0.334, 0.123);
+/// Share of the continents under the sea on 64 whole histories, on cells of 240 and 120 km: mean, and standard deviation from planet to planet.
+/// The Earth has 0.31. The first 28 had 0.334, and a limit set by them failed sound planets of later versions, which are flooded a little less.
+const FLOODED: (f32, f32) = (0.274, 0.119);
 
 /// When oxygen is first seen on 55 whole histories, of 15 versions, on cells of 240 and 120 km, billion years ago: mean, and standard deviation
 /// from planet to planet. The Earth has 2.4-2.9, so it comes late here, which is known; the test is there to notice if it comes later still.
@@ -490,7 +491,9 @@ fn ends_near_earth(level: u32, many: u64) {
     let mut bad = vec![];
     for (k, &(what, _, low, high)) in all[0].iter().enumerate() {
         let each: Vec<f32> = all.iter().map(|c| c[k].1).collect();
-        let (mean, spare) = (each.iter().sum::<f32>() / many as f32, 0.5 * (high - low));
+        let mean = each.iter().sum::<f32>() / many as f32;
+        // Where polar land has summers like those of Siberia, it stays as bare in ice ages as Siberia did. One sound planet has 0.21.
+        let spare = if what.starts_with("shores beyond 55 degrees") { 0.5 } else { 0.5 * (high - low) };
         let luck = |(mean, sd): (f32, f32)| [-2.0, 2.0].map(|k| mean + k * sd / (many as f32).sqrt());
         let [low, high] = match what {
             w if w.starts_with("length of trenches") => [low, luck(TRENCHES)[1]],

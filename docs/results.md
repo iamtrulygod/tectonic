@@ -66,6 +66,7 @@ The model's climate on a map of today's Earth against measurements (`src/planet/
 | Ice ages by the ordinary rules, with the real swings of the orbit; sunlight sent back as satellites measure it; ice that melts as the land beside it is warm ([figures](#ice-ages-by-the-ordinary-rules)) | 260 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
 | Only the map on screen is worked out, and a step takes 6 to 10% less work; the planets are the same ([figures](#speed)) | 260 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
 | Rock dissolves once on its way to the sea, not each time a river picks it up ([figures](#rock-that-dissolves-once)) | 261 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
+| Rivers cut 1.6 times as hard ([figures](#rivers-that-cut-harder)) | 261 pass | 4.1 | 2.5 | 0.59 / 0.61 | 0.67 / 0.45 | 1.12 / 0.70 | 0.82 / 0.66 | 15 | 0.30 |
 
 The satellite view beside the Blue Marble, from the [slower tests](MODEL.md#the-satellite-view-and-the-fantasy-map) that only run when asked for: at 68 places the colours are off by 38.1 of 255 (root mean square), and by 27.0 at the 33 places where the simulated rain is within a factor of
 1.5 of the real one. How much brightness changes over 5 to 160 km is off by a factor of 1.90. Bare rock is about three times too smooth up close.
@@ -1026,6 +1027,71 @@ On all 55 whole histories on record the date scatters by 0.17 billion years arou
 
 It costs no time: a step takes 135 thousandths of a second of processor time, against 137 to 141 before.
 
+### Rivers that cut harder
+
+Rivers were too weak: land stood too high, wore down too slowly and lost too little mud. Their strength (K in the law of wear) is tuned, and it had been set while [a leak](#rock-that-dissolves-once) helped them.
+
+**Four strengths** were tried on 240 km cells. Eight planets went on from 600 million years ago with each, and the same eight were grown from the very beginning with 1.66, 2.1 and 2.7. Their last 250 million years, ± standard error.
+The 16 planets in the first column have 1.65 or 1.66, which is as good as the same:
+
+| | Earth | 1.65, before | 2.1 | **2.7, now** | 3.5 |
+|---|---|---|---|---|---|
+| Planets | | 16 | 16 | 16 | 8 |
+| Mud to the sea, Gt a year | 17.8 | 13.5 ± 0.4 | 15.5 ± 0.5 | **16.4 ± 0.5** | 16.9 ± 0.7 |
+| Dissolved rock to the sea, Gt a year | 2.9 | 2.2 ± 0.1 | 2.5 ± 0.1 | **2.7 ± 0.1** | 2.8 ± 0.1 |
+| Wear of land, m per million years | 50 | 32 ± 1 | 42 ± 2 | **45 ± 2** | 44 ± 2 |
+| Height of land without ice, m | 650 | 795 ± 20 | 728 ± 28 | **688 ± 25** | 643 ± 29 |
+| Land over 1 km high, % | 21 | 27 ± 1 | 24 ± 1 | **23 ± 1** | 21 ± 1 |
+| over 2 km | 6 | 9.7 ± 0.4 | 8.7 ± 0.6 | **7.6 ± 0.5** | 7.0 ± 0.6 |
+| over 3 km | 3 | 3.4 ± 0.2 | 3.2 ± 0.4 | **2.7 ± 0.3** | 2.4 ± 0.3 |
+| Land, % of surface | 29 | 35 ± 1 | 32 ± 1 | **32 ± 1** | 33 ± 1 |
+| Continents under the sea, % | 31 | 21 ± 2 | 29 ± 3 | **31 ± 3** | 29 ± 2 |
+| Wear on the steepest tenth of land, % of all | over 50, with a fine ruler | 23 ± 0.4 | 23 ± 0.5 | **24 ± 0.6** | 26 ± 0.6 |
+
+Only mud and wear were tuned for. Height, land area and flooding followed by themselves: more mud fills the sea and lowers the land, so more of the continents goes under. 3.5 is hardly different from 2.7 and was not tried on whole histories, so the smaller change was taken.
+The real heights leave out Antarctica and are worked out from [a table of ETOPO5](https://stevedutch.net/usefuldata/earthhypso5min.htm), with Greenland's part estimated.
+
+**One comparison would have misled.** The first eight planets showed nearly the whole change between 1.65 and 2.1 and none after. Eight more at 1.66 stand at 756 m, not 834: the first ones were high by luck. With 16 of each the change is smooth.
+
+**Large continents stand lower.** At the same strength, one more percent of the surface under continents goes with land that is 41 m lower (correlation −0.74). They cover 44% here instead of 41, so some of the match in height is owed to that.
+
+**What got worse.** Land with less than 0.25 m of rain a year fell from 20 ± 1% to 14 ± 1% on four planets (Earth 20–33). There is less land and more shallow sea on the continents, and rain on land rose from 0.80 ± 0.02 to 0.88 ± 0.02 m a year on 16 planets (Earth 0.8). So the model rains too much on land, which too much dry land had hidden.
+On the same four, land with valleys over 1 km deep fell from 20 ± 1% to 16 ± 2% (Earth 21), since a river can only cut down as far as the sea lies below the land. Land that drains to no sea went from 17 ± 1 to 15 ± 1% (Earth about 18).
+**What got better on the side,** on the same four: swamps 3.7 to 6.0% of land (6–10), deltas 0.46 to 0.63 million km² (0.85), sea less than 10 m deep 0.4 to 0.8% (roughly 1).
+
+**What is left:** the steepest tenth of the land gives a quarter of all wear, whatever the strength. On Earth it is [more than half](https://resolver.caltech.edu/CaltechAUTHORS:20140904-094055173) (Larsen et al. 2014, a model fitted to measurements). That is counted with far finer slopes, and cells of 240 km average most of them away, so how much of the gap is real is open.
+Here wear grows in proportion to slope, while many real rivers [answer more strongly than that](https://esurf.copernicus.org/articles/11/865/2023/) (Ruetenik et al. 2023).
+
+**On 120 km cells** the same holds, but it took a fair comparison to see it. Eight whole planets at 2.7 stand at 792 ± 39 m, wear down by 36 ± 2 m per million years and bring the sea 14.2 ± 0.9 Gt of mud, against 816 ± 85, 36 ± 1 and 13.3 ± 1.2 for four at 1.65: no clear gain. But planets differ so much that such a comparison could hardly have shown one.
+So eight planets had their cells halved 600 million years ago and went on with each strength. Last 250 million years:
+
+| | Earth | 1.65 | **2.7** | Change, planet by planet |
+|---|---|---|---|---|
+| Height of land without ice, m | 650 | 956 ± 67 | **760 ± 27** | **−196 ± 52** |
+| Land over 1 km high, % | 21 | 34 ± 3 | **25 ± 1** | **−9 ± 3** |
+| over 2 km | 6 | 14 ± 2 | **9 ± 0.5** | **−4 ± 1** |
+| over 3 km | 3 | 5.5 ± 0.9 | **3.5 ± 0.3** | **−2.0 ± 0.7** |
+| Continents under the sea, % | 31 | 21 ± 3 | **28 ± 4** | **+7 ± 2** |
+| Wear of land, m per million years | 50 | 36 ± 3 | **41 ± 2** | +5 ± 2.5 |
+| Mud to the sea, Gt a year | 17.8 | 14.8 ± 0.8 | **15.9 ± 0.7** | +1.1 ± 0.8 |
+| Wear on the steepest tenth of land, % of all | over 50, with a fine ruler | 33 ± 1 | **37 ± 1** | **+4 ± 1** |
+
+Everything moves towards the Earth, height and flooding by more than three times their error. Wear and mud gain less than on 240 km cells, and not for certain. All sixteen fine planets at 2.7 together stand at about 780 m, wear down by 38 m per million years and bring 15 Gt of mud, against 688 m, 45 and 16 on 240 km cells. That difference between the grids is open.
+On the eight whole ones 20 ± 3% of land gets under 0.25 m of rain a year, so the lack of dry land shows on 240 km cells only.
+The steepest tenth of the land gives more of the wear on finer cells, as it should if coarse ones average slopes away.
+
+**The test on 120 km cells failed twice, and both times the test was wrong.**
+
+- *First* it looked at one planet, which missed two of 50 limits: its sea floor is 118 million years old (limit 115), and its shores are 1.10 times as long with a fine ruler (limit 1.15). It is a quiet planet with slow plates.
+  Of 57 sound planets on record, 18 miss one limit or another for a single planet, so the alarm was false every third time. Limits had been loosened one by one for it. Now it grows four planets and looks at their mean, like the test on 240 km cells.
+- *Then* those four had 19% of their continents under the sea, where 21% was asked. Four more have 38, 31, 35 and 22%, so it was luck. The limit came from the [first 28 planets](#how-much-of-the-continents-is-flooded-by-luck), with 33% on average. The 52 on record before this change have 27% with a standard deviation of 12, and with the 12 new ones it is the same.
+  Set by all 64, the limits are 16 to 39% for the mean of four, where they were 21 to 46%: moved, not widened.
+- *And* planet 4 had ice on only 21% of its shores beyond 55° in the ice ages (Earth 92), where at least a quarter was asked of any one planet. It was followed through its last 250 million years: 98% at first, and less and less as its polar land drifts from −30 to −12 °C.
+  At the end 338 of its 453 shores have summers above 8 °C, 0.36 m of rain and snow a year and low ground, as in Siberia, which stayed bare. Where summers stay below 4 °C, every shore had ice. So a single planet may now have any share, and the mean of four at least half, as before.
+  On the map of the Earth ice shapes too few of the shores with such summers, 72% of those with 8 to 12 °C where it was 84, and 14% of those with 12 to 16 °C where it was 85. That is the [known lack of ice in Europe](#ice-ages-by-the-ordinary-rules).
+
+A step costs as much as before, since only a number changed.
+
 ### Seas, old and new
 
 Rivers used to fill all seas to the brim, and waves kept shelves deep only near the open ocean. Now the simulated wind and the open water before it make the waves, these stir up mud down to the depth they reach, and mud
@@ -1172,6 +1238,8 @@ Run by hand, because each takes from a minute to hours.
 | | Whole history on 120 km cells ends near the Earth | Failed first: 55% of the continents under the sea (limit 45%), the other 49 quantities in range. The version before floods as much, and [the limit was wrong](#how-much-of-the-continents-is-flooded-by-luck). It is now 58% for one planet, and with it all 50 are in range. Trenches 77.7 thousand km, erosion 57 m per million years |
 | Rock dissolves once on its way to the sea | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. [What changed](#rock-that-dissolves-once) |
 | | Whole history on 120 km cells ends near the Earth | Missed one of 50 first: oxygen first seen 1.76 billion years ago (limit 1.8). [That was chance](#rock-that-dissolves-once), and the limit, now 1.61 for one planet, allows for it. Held against the limits as they are now, all 50 are in range; it was not run again. Erosion 39 m per million years, 13.0 Gt of mud and 2.1 Gt of dissolved rock a year, 36% of the continents under the sea |
+| Rivers that cut harder | Whole history on 240 km cells ends near the Earth | Pass: all 50 quantities in range, mean of four planets. Erosion 51 m per million years, 17.2 Gt of mud and 2.8 Gt of dissolved rock a year, land 679 m high, 36% of the continents under the sea. [What changed](#rivers-that-cut-harder) |
+| | Whole history on 120 km cells ends near the Earth | Failed twice, on two of 50 quantities each time, and [the test was wrong](#rivers-that-cut-harder). It now takes the mean of four planets instead of one. Held against the limits as they are now, all 50 are in range; it was not run again. Erosion 34 m per million years, 14.8 Gt of mud and 2.4 Gt of dissolved rock a year, land 846 m high, 19% of the continents under the sea |
 
 Together, hot ground and the changes to the climate looked at first as if they took land from young planets. One on 480 km cells had fewer than half as many stretches of river as with either change alone, and failed its test.
 It was chance: 12 planets that had no part in raising the alarm, between 3 and 2.4 billion years ago, have 390 ± 1,730 stretches fewer than before either change, out of 24,000. The test now asks for 5,000 stretches instead of

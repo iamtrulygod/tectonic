@@ -4,7 +4,9 @@ What may come next, most useful first. Nothing here is built yet. † marks fact
 
 ## Set aside: higher land
 
-The land is too low: 545 m on average over the last billion years of four planets, where the Earth has about 650 m without its ice sheets. Three remedies were tried one by one and together, each over whole histories, and none is better than what is built in:
+**No longer needed:** land now stands [about 690 m high on 240 km cells and 780 on 120 km](results.md#rivers-that-cut-harder), where the Earth has about 650 m without its ice sheets.
+
+The land was too low when this was tried: 545 m on average over the last billion years of four planets. Three remedies were tried one by one and together, each over whole histories, and none is better than what is built in:
 
 - **[Squeezing the ground above trenches](results.md#squeezing-tried-and-left-out)** by a measured law leaves land as low as it was.
 - **[Mud that builds new ground](results.md#mud-that-builds-new-ground-tried-and-left-out)** in front of coasts makes continents too large and too low. With squeezing they keep their size, but the land is still lower than now.
@@ -38,6 +40,15 @@ Still off, on twelve histories of 500 million years with 240 km cells:
   - **Mud that builds new ground does not make up for it**, nor does squeezing, see the previous section.
   - The trials are kept on the branch `trenches-that-fall-back`, which is not on GitHub.
 
+## Also open: how land wears down
+
+[Rivers now cut harder](results.md#rivers-that-cut-harder), and mud, wear, height and flooding came close to the Earth's. What is left:
+
+- **Too little dry land on 240 km cells.** 14% of land gets under 0.25 m of rain a year, against 20–33% on Earth and 20% on 120 km cells. With more shallow sea on the continents, more rain falls inland. So rain on land is what to look at, not the rivers.
+- **Steep land should wear faster.** The steepest tenth gives 24% of all wear on 240 km cells and 37% on 120 km, against over half on Earth. Here wear grows in proportion to slope, and many real rivers answer more strongly.
+  First to find out: what share the real Earth would give if its heights were averaged over cells as wide. That needs a small file of real heights.
+- **Land on finer cells stands higher,** by about 90 m on 120 km than on 240 km, and wears down by a seventh more slowly. Stronger rivers changed its wear little, which is a first hint.
+
 ## Also open: low land when 240 km cells are halved
 
 When the app halves its cells from 120 to 60 km, no land goes under ([what it was](results.md#low-land-when-the-cells-are-halved)). From 240 to 120 km, 1% of the planet's surface still does within 10 million years.
@@ -70,7 +81,7 @@ the map of the Earth, and keep only what helps. So far only descriptions and som
 | Field | Project | Licence | What to look for |
 |---|---|---|---|
 | Water cycle | [WTM](https://github.com/KCallaghan/WTM) | GPL | Done, as far as it matters. Its question, how long groundwater holds water back, was answered with measurements: weeks, not half a year ([MODEL.md](MODEL.md#what-the-seasons-do-to-the-ground)). Water that flows underground from cell to cell is left out |
-| Erosion | [Landlab](https://github.com/landlab/landlab) | MIT | Many small parts. Landslides were there already: walls steeper than 35° slide. More of them would lower the land, which is a quarter too low. Still to look at: tidal marshes |
+| Erosion | [Landlab](https://github.com/landlab/landlab) | MIT | Many small parts. Landslides were there already: walls steeper than 35° slide. More of them are not needed for its height, which is about right. Still to look at: tidal marshes |
 | Ice | [Yelmo](https://github.com/palma-ice/yelmo) | GPL | How ice sheets flow |
 | Impacts | [Cratermaker](https://github.com/MintonGroup/cratermaker) | GPL | The shapes of craters and how they wear down. Written in Rust |
 | Plants | [BIOME4](https://github.com/jedokaplan/BIOME4) | GPL | Biomes worked out from the climate |
